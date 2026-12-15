@@ -33,7 +33,7 @@ The Linux ZIP is not an AppImage or a fully static bundle. It targets Ubuntu
 22.04 x64 (glibc 2.35+) and compatible systems with these runtime dependencies:
 
 ```sh
-sudo apt-get install ca-certificates libx11-6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
+sudo apt-get install ca-certificates libx11-6 libxext6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
   libfontconfig1 libjpeg-turbo8 libpng16-16 libwebp7 libcurl4 libssl3 libglib2.0-0
 ```
 
@@ -71,7 +71,7 @@ closes without network access or credentials. Unset it before normal use.
 On Debian/Ubuntu:
 
 ```sh
-sudo apt-get install build-essential cmake pkg-config libx11-dev libcairo2-dev \
+sudo apt-get install build-essential cmake pkg-config libx11-dev libxext-dev libcairo2-dev \
   libpango1.0-dev libfontconfig1-dev libjpeg-dev libpng-dev \
   libcurl4-openssl-dev libssl-dev libglib2.0-dev
 

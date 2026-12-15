@@ -51,6 +51,7 @@ typedef enum {
     ICON_EXTERNAL_LINK,
     ICON_SPEAKER,
     ICON_PHONE,
+    ICON_MINI_PLAYER,
     ICON_MUTE
 } Icon;
 

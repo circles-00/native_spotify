@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "linux_media.h"
+#include "app_name.h"
 #include "platform.h"
 #include "ui.h"
 
@@ -260,7 +261,7 @@ static GVariant *handle_root_get(GDBusConnection *connection, const gchar *sende
     }
 
     if (!strcmp(property_name, "Identity")) {
-        return g_variant_new_string("Native Spotify");
+        return g_variant_new_string(NATIVE_APP_NAME);
     }
 
     if (!strcmp(property_name, "DesktopEntry")) {

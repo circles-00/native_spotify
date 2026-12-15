@@ -1,8 +1,10 @@
 #define COBJMACROS
 
 #include "app.h"
+#include "app_name.h"
 #include "canvas.h"
 #include "controller.h"
+#include "mini_player.h"
 #include "platform.h"
 #include "ui.h"
 #include "win32_canvas.h"
@@ -22,6 +24,16 @@ static float scene_scale = 1.0f;
 static UiController controller;
 static WindowsCanvas backend;
 static WindowsBuffer paint_buffer;
+static HWND mini_window;
+static MiniPlayer mini;
+static WindowsCanvas mini_backend;
+static WindowsBuffer mini_buffer;
+static const wchar_t mini_class[] = L"NativeSpotifyMiniPlayer";
+static bool mini_tracking;
+static SIZE mini_region;
+static int mini_region_diameter;
+
+static void sync_mini_window(void);
 
 typedef enum { CAPTION_NONE, CAPTION_MINIMIZE, CAPTION_MAXIMIZE, CAPTION_CLOSE } CaptionButton;
 
@@ -149,7 +161,7 @@ static void update_thumb_buttons(void) {
 
 static void sync_timer(void) {
     // The taskbar preview is still interactive while the window is minimized.
-    int delay = app_tick(!IsIconic(window) || thumb_added);
+    int delay = app_tick(!IsIconic(window) || thumb_added || mini_window);
 
     if (delay < 0) {
         KillTimer(window, 2);
@@ -278,6 +290,8 @@ static void draw_caption(HWND hwnd, Canvas *canvas) {
 }
 
 static void animate(void) {
+    sync_mini_window();
+
     if (lyrics_fullscreen != controller.scene.lyrics_fullscreen) {
         lyrics_fullscreen = controller.scene.lyrics_fullscreen;
         caption_hover = CAPTION_NONE;
@@ -500,6 +514,249 @@ static void paint(HWND hwnd) {
     EndPaint(hwnd, &state);
 }
 
+static void close_mini(void) {
+    DestroyWindow(mini_window);
+    controller.scene.mini_player_open = false;
+    InvalidateRect(window, NULL, FALSE);
+}
+
+static void round_mini(HWND hwnd, float scale) {
+    RECT rect;
+    GetWindowRect(hwnd, &rect);
+    int diameter = (int)(2 * MINI_CORNER_RADIUS * scale + .5f);
+    SIZE size = {rect.right - rect.left, rect.bottom - rect.top};
+
+    if (size.cx == mini_region.cx && size.cy == mini_region.cy && diameter == mini_region_diameter) {
+        return;
+    }
+
+    mini_region = size;
+    mini_region_diameter = diameter;
+    HRGN shape = CreateRoundRectRgn(0, 0, size.cx + 1, size.cy + 1, diameter, diameter);
+
+    if (shape && !SetWindowRgn(hwnd, shape, TRUE)) {
+        DeleteObject(shape);
+    }
+}
+
+static LRESULT CALLBACK mini_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    const UINT mini_dpi = GetDpiForWindow(hwnd);
+    const float factor = (mini_dpi ? mini_dpi : 96) / 96.0f;
+
+    switch (message) {
+    case WM_NCCALCSIZE:
+        return 0;
+    case WM_NCHITTEST: {
+        POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        ScreenToClient(hwnd, &point);
+        MiniFrameHit hit = mini_player_frame_hit(&mini, point.x / factor, point.y / factor);
+
+        switch (hit) {
+        case MINI_FRAME_LEFT:
+            return HTLEFT;
+        case MINI_FRAME_RIGHT:
+            return HTRIGHT;
+        case MINI_FRAME_TOP:
+            return HTTOP;
+        case MINI_FRAME_BOTTOM:
+            return HTBOTTOM;
+        default:
+            if (hit == (MINI_FRAME_TOP | MINI_FRAME_LEFT)) {
+                return HTTOPLEFT;
+            }
+            if (hit == (MINI_FRAME_TOP | MINI_FRAME_RIGHT)) {
+                return HTTOPRIGHT;
+            }
+            if (hit == (MINI_FRAME_BOTTOM | MINI_FRAME_LEFT)) {
+                return HTBOTTOMLEFT;
+            }
+            if (hit == (MINI_FRAME_BOTTOM | MINI_FRAME_RIGHT)) {
+                return HTBOTTOMRIGHT;
+            }
+            return HTCLIENT;
+        }
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT state;
+        HDC screen = BeginPaint(hwnd, &state);
+        RECT client;
+        GetClientRect(hwnd, &client);
+
+        if (client.right > 0 && client.bottom > 0 &&
+            windows_buffer_resize(&mini_buffer, screen, client.right, client.bottom)) {
+            Canvas canvas;
+            mini_backend.native_text = true;
+            windows_canvas_begin(&mini_backend, &mini_buffer, factor, &canvas);
+            mini_player_draw(&mini, &canvas, client.right / factor, client.bottom / factor);
+            BitBlt(screen, 0, 0, client.right, client.bottom, mini_buffer.dc, 0, 0, SRCCOPY);
+        }
+
+        EndPaint(hwnd, &state);
+        return 0;
+    }
+    case WM_SIZE:
+        mini.width = LOWORD(lparam) / factor;
+        mini.height = HIWORD(lparam) / factor;
+        round_mini(hwnd, factor);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    case WM_GETMINMAXINFO: {
+        ((MINMAXINFO *)lparam)->ptMinTrackSize =
+            (POINT){(LONG)(MINI_MIN_WIDTH * factor), (LONG)(MINI_MIN_HEIGHT * factor)};
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        const RECT *bounds = (RECT *)lparam;
+        SetWindowPos(hwnd, NULL, bounds->left, bounds->top, bounds->right - bounds->left,
+                     bounds->bottom - bounds->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    }
+    case WM_ENTERSIZEMOVE:
+        mini.frame_dragging = true;
+        mini.scene.hot = HIT_NONE;
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    case WM_EXITSIZEMOVE: {
+        mini.frame_dragging = false;
+        POINT point;
+
+        if (GetCursorPos(&point) && WindowFromPoint(point) == hwnd && ScreenToClient(hwnd, &point)) {
+            mini_player_motion(&mini, point.x / factor, point.y / factor);
+            TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, hwnd, 0};
+            mini_tracking = TrackMouseEvent(&track) != 0;
+        } else {
+            mini_player_motion(&mini, -1, -1);
+        }
+
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    }
+    case WM_MOUSEMOVE:
+        if (mini.frame_dragging) {
+            return 0;
+        }
+
+        if (!mini_tracking) {
+            TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, hwnd, 0};
+            mini_tracking = TrackMouseEvent(&track) != 0;
+        }
+
+        if (mini_player_motion(&mini, GET_X_LPARAM(lparam) / factor, GET_Y_LPARAM(lparam) / factor)) {
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+        return 0;
+    case WM_MOUSELEAVE:
+        mini_tracking = false;
+        if (!mini.frame_dragging) {
+            mini_player_motion(&mini, -1, -1);
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+
+        return 0;
+    case WM_KILLFOCUS:
+        mini_player_blur(&mini);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    case WM_LBUTTONDOWN:
+        if (mini_player_frame_hit(&mini, GET_X_LPARAM(lparam) / factor, GET_Y_LPARAM(lparam) / factor) ==
+            MINI_FRAME_MOVE) {
+            POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            ClientToScreen(hwnd, &point);
+            return DefWindowProcW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(point.x, point.y));
+        }
+
+        SetCapture(hwnd);
+        mini_player_press(&mini, GET_X_LPARAM(lparam) / factor, GET_Y_LPARAM(lparam) / factor);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    case WM_LBUTTONUP: {
+        bool close =
+            mini_player_release(&mini, GET_X_LPARAM(lparam) / factor, GET_Y_LPARAM(lparam) / factor);
+        ReleaseCapture();
+
+        if (close) {
+            close_mini();
+        } else {
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        mini.scene.pressed = HIT_NONE;
+        return 0;
+    case WM_MOUSEWHEEL:
+        mini_player_scroll(&mini, GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? -1 : 1);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    case WM_KEYDOWN: {
+        SceneKey key;
+
+        if (mapped_key(wparam, &key) && ((key != KEY_ENTER && key != KEY_SPACE) || !(lparam & (1L << 30)))) {
+            if (mini_player_key(&mini, key, GetKeyState(VK_SHIFT) < 0)) {
+                close_mini();
+            } else {
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+        }
+
+        return 0;
+    }
+    case WM_CLOSE:
+        close_mini();
+        return 0;
+    case WM_DESTROY:
+        mini_tracking = false;
+        mini_region = (SIZE){0};
+        mini_region_diameter = 0;
+        mini_window = NULL;
+        mini_player_destroy(&mini);
+        windows_canvas_destroy(&mini_backend);
+        mini_backend = (WindowsCanvas){0};
+        windows_buffer_destroy(&mini_buffer);
+        return 0;
+    }
+
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+static void sync_mini_window(void) {
+    if (controller.scene.mini_player_open == (mini_window != NULL)) {
+        return;
+    }
+
+    if (mini_window) {
+        close_mini();
+        return;
+    }
+
+    if (!mini_player_init(&mini)) {
+        controller.scene.mini_player_open = false;
+        return;
+    }
+
+    const DWORD style = WS_POPUP | WS_SYSMENU | WS_THICKFRAME;
+    const DWORD extended = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+    int width = scale(MINI_WIDTH);
+    int height = scale(MINI_HEIGHT);
+    mini_window = CreateWindowExW(
+        extended, mini_class, L"" NATIVE_APP_NAME, style, monitor.rcWork.right - width - scale(20),
+        monitor.rcWork.bottom - height - scale(20), width, height, NULL, NULL, GetModuleHandleW(NULL), NULL);
+
+    if (!mini_window) {
+        mini_player_destroy(&mini);
+        controller.scene.mini_player_open = false;
+        return;
+    }
+
+    ShowWindow(mini_window, SW_SHOWNORMAL);
+}
+
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     // Explorer sends this again when it recreates the taskbar.
     if (taskbar_created && message == taskbar_created) {
@@ -571,6 +828,11 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         layout();
         update_thumb_buttons();
         win32_media_update(controller.snapshot);
+
+        if (mini_window) {
+            InvalidateRect(mini_window, NULL, FALSE);
+        }
+
         sync_timer();
         animate();
         return 0;
@@ -853,6 +1115,10 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
     }
 
     case WM_DESTROY:
+        if (mini_window) {
+            close_mini();
+        }
+
         win32_media_stop();
 
         if (taskbar) {
@@ -929,7 +1195,16 @@ int ui_run(bool smoke_test) {
         return 1;
     }
 
-    window = CreateWindowExW(0, type.lpszClassName, L"Native Spotify", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    WNDCLASSW mini_type = {.lpfnWndProc = mini_proc,
+                           .hInstance = instance,
+                           .hCursor = LoadCursorW(NULL, IDC_ARROW),
+                           .lpszClassName = mini_class};
+
+    if (!RegisterClassW(&mini_type)) {
+        return 1;
+    }
+
+    window = CreateWindowExW(0, type.lpszClassName, L"" NATIVE_APP_NAME, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                              CW_USEDEFAULT, scale(1280), scale(840), NULL, NULL, instance, NULL);
 
     if (!window) {

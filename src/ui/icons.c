@@ -328,6 +328,12 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
         path(canvas, rect, (Point[]){{11.46f, 8.72f}, {3.70f, 17.70f}, {6.30f, 20.30f}, {15.28f, 12.54f}}, 4,
              false, false, color);
         return;
+    case ICON_MINI_PLAYER:
+        path(canvas, rect, (Point[]){{2, 19}, {2, 5}, {22, 5}, {22, 10}, {18, 10}}, 5,
+             false, false, color);
+        path(canvas, rect, (Point[]){{2, 19}, {8, 19}}, 2, false, false, color);
+        path(canvas, rect, (Point[]){{11, 13}, {22, 13}, {22, 20}, {11, 20}}, 4, true, false, color);
+        return;
     case ICON_EXPAND:
     case ICON_COLLAPSE:
         for (int y = -1; y <= 1; y += 2) {

@@ -836,7 +836,8 @@ void app_reset_session(void) {
     app_state.view.artist_likes_failed = false;
     app_state.queue_visible = false;
     app_state.devices_visible = false;
-    app_state.lyrics_visible = false;
+    app_state.main_lyrics_visible = false;
+    app_state.lyrics_visible = app_state.mini_lyrics_visible;
     app_state.view.lyrics = (Lyrics){0};
     memset(&app_state.view.list, 0, sizeof(app_state.view.list));
     free(app_state.collection);
@@ -1261,8 +1262,16 @@ bool app_connect(void) {
     return true;
 }
 
-void app_lyrics_visible(bool visible) {
+static void lyrics_visible(bool visible, bool mini) {
     platform_lock();
+
+    if (mini) {
+        app_state.mini_lyrics_visible = visible;
+    } else {
+        app_state.main_lyrics_visible = visible;
+    }
+
+    visible = app_state.main_lyrics_visible || app_state.mini_lyrics_visible;
     bool changed = app_state.lyrics_visible != visible;
     app_state.lyrics_visible = visible;
 
@@ -1279,6 +1288,14 @@ void app_lyrics_visible(bool visible) {
     if (changed) {
         app_wake();
     }
+}
+
+void app_lyrics_visible(bool visible) {
+    lyrics_visible(visible, false);
+}
+
+void app_mini_lyrics_visible(bool visible) {
+    lyrics_visible(visible, true);
 }
 
 int app_tick(bool visible) {

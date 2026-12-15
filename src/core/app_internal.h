@@ -166,6 +166,8 @@ typedef struct {
     unsigned library_first;
     bool queue_visible;
     bool devices_visible;
+    bool main_lyrics_visible;
+    bool mini_lyrics_visible;
     bool lyrics_visible;
     uint64_t lyrics_next_request_ms;
     char radio_guarded_uri[128];

@@ -48,7 +48,7 @@ void lyrics_scene_layout(Scene *scene, const View *view) {
     if (active != scene->lyric_active) {
         if (scene->lyrics_follow && state == LYRICS_SYNCED) {
             scroll_to(scroll, active < 0 ? 0 : scene->lyric_y[active] - follow_y, platform_milliseconds(),
-                      scene->lyric_active != -2);
+                      scene->lyric_active != -2 && !scene->mini_lyrics);
             scene->animating = scene->animating || scroll->active;
         }
 
@@ -131,7 +131,7 @@ static void wrap(Canvas *canvas, const char *text, Rect box, float size, bool bo
     } while (*text);
 }
 
-void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
+void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas, bool show_controls) {
     Rect panel = scene->side_panel;
     Rect list = scene->lyric_list;
     const Lyrics *lyrics = &view->lyrics;
@@ -146,8 +146,11 @@ void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, (Rect){panel.x, panel.y, 1, panel.h}, 0, DARK_BORDER);
     }
 
-    canvas->text(canvas->context, "Lyrics", (Rect){panel.x + 18, panel.y + 11, panel.w - 100, 26}, 15,
-                 TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
+    if (!scene->mini_lyrics) {
+        canvas->text(canvas->context, "Lyrics", (Rect){panel.x + 18, panel.y + 11, panel.w - 100, 26}, 15,
+                     TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
+    }
+
     canvas->text(canvas->context, lyrics_track(&view->playback) ? view->playback.title : "Now playing",
                  (Rect){list.x, panel.y + 46, list.w, 27}, 19, TEXT_BOLD, DARK_TEXT);
     canvas->text(canvas->context, view->playback.artist, (Rect){list.x, panel.y + 75, list.w, 20}, 13, 0,
@@ -156,7 +159,7 @@ void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     const HitId buttons[] = {HIT_LYRICS_FULLSCREEN, HIT_PANEL_CLOSE};
     const Icon icons[] = {scene->lyrics_fullscreen ? ICON_COLLAPSE : ICON_EXPAND, ICON_CLOSE};
 
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; !scene->mini_lyrics && i < 2; ++i) {
         HitId id = buttons[i];
         Rect button = scene->hits[id].rect;
         canvas_icon(canvas, icons[i], (Rect){button.x + 4, button.y + 4, 18, 18},
@@ -213,7 +216,7 @@ void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                  (Rect){list.x, panel.y + panel.h - 29, 150, 18}, 11, 0, DARK_MUTED);
     Hit follow = scene->hits[HIT_LYRICS_FOLLOW];
 
-    if (follow.enabled) {
+    if (follow.enabled && show_controls) {
         canvas->box(canvas->context, follow.rect, 12, DARK_HOVER);
         canvas->text(canvas->context, "Follow playback", follow.rect, 11,
                      TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);

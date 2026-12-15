@@ -139,14 +139,14 @@ internal fun IntroScreen(authenticated: Boolean) {
     val label = if (authenticated) "Loading your music…" else "Connecting to Spotify…"
 
     Box(Modifier.fillMaxSize().background(Palette.body).semantics(mergeDescendants = true) {
-        contentDescription = "Native Spotify. $label"
+        contentDescription = "${BuildConfig.APP_NAME}. $label"
     }, contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(20.dp)).background(lerp(Palette.body, Palette.tile, 0.35f))
             .padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BrandLogo(92.dp)
             Spacer(Modifier.height(18.dp))
-            Text("Native Spotify", style = style(26, bold = true))
+            Text(BuildConfig.APP_NAME, style = style(26, bold = true))
             Spacer(Modifier.height(6.dp))
             Text(label, style = style(13, color = Palette.muted))
             Spacer(Modifier.height(28.dp))
@@ -185,7 +185,7 @@ internal fun LoginScreen(connecting: Boolean, status: String, login: () -> Unit)
             .padding(horizontal = 32.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BrandLogo(48.dp)
             Spacer(Modifier.height(8.dp))
-            Text("Native Spotify", style = style(21, bold = true))
+            Text(BuildConfig.APP_NAME, style = style(21, bold = true))
             Spacer(Modifier.height(24.dp))
             Text("Log in to Spotify", Modifier.semantics { heading() }, style = style(32, bold = true))
             Spacer(Modifier.height(12.dp))

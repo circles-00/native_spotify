@@ -14,6 +14,10 @@ val coreEnums = listOf("core/browse.h" to "BrowseKind", "core/browse.h" to "Item
     "core/lyrics.h" to "LyricsState", "ui/canvas.h" to "Icon").map { (header, type) -> cEnum(header, type) }
 val palette = providers.fileContents(layout.projectDirectory.file("../../src/ui/dark_palette.h")).asText.get()
 
+val appName = providers.fileContents(layout.projectDirectory.file("../../src/core/app_name.h")).asText.get()
+    .let { Regex("""(?m)^#define NATIVE_APP_NAME ("[^"]+")$""").find(it)?.groupValues?.get(1)
+        ?: error("Missing NATIVE_APP_NAME") }
+
 android {
     namespace = "app.nativespotify"
     compileSdk = 35
@@ -24,6 +28,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "APP_NAME", appName)
+        manifestPlaceholders["appName"] = appName.removeSurrounding("\"")
         ndk { abiFilters.add("arm64-v8a") }
         coreEnums.forEach { names -> names.forEachIndexed { index, name -> buildConfigField("int", name, "$index") } }
         listOf("BODY", "CHROME", "TILE", "HOVER", "SELECTED", "BORDER", "TEXT", "MUTED", "ACCENT",

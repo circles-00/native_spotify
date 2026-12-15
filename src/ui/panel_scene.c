@@ -305,7 +305,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     if (scene->panel == PANEL_LYRICS) {
-        lyrics_scene_draw(scene, view, canvas);
+        lyrics_scene_draw(scene, view, canvas, true);
         return;
     }
 

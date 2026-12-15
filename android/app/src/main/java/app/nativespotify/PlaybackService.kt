@@ -102,7 +102,7 @@ class PlaybackService : Service() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("playback", "Local playback", NotificationManager.IMPORTANCE_LOW))
-        media = MediaSession(this, "Native Spotify")
+        media = MediaSession(this, BuildConfig.APP_NAME)
 
         // System media controls send the same core actions as the app's buttons.
         media.setCallback(object : MediaSession.Callback() {
@@ -203,7 +203,7 @@ class PlaybackService : Service() {
 
     private fun notification(playback: PlaybackInfo): Notification = Notification.Builder(this, "playback")
         .setSmallIcon(android.R.drawable.ic_media_play)
-        .setContentTitle(playback.title.ifBlank { "Native Spotify" })
+        .setContentTitle(playback.title.ifBlank { BuildConfig.APP_NAME })
         .setContentText(playback.artist.ifBlank { "Playback engine" })
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .addAction(Notification.Action.Builder(null, "Quit", PendingIntent.getService(this, 1,

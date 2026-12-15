@@ -186,6 +186,7 @@ void app_queue_visible(bool visible);
 void app_devices_visible(bool visible);
 bool app_transfer_to(int index);
 void app_lyrics_visible(bool visible);
+void app_mini_lyrics_visible(bool visible);
 bool app_select(int index);
 bool app_activate(void);
 bool app_open_link(void);

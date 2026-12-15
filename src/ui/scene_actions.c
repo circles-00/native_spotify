@@ -688,6 +688,9 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_FRIENDS:
         panel_scene_toggle(scene, PANEL_FRIENDS);
         return;
+    case HIT_MINI_PLAYER:
+        scene->mini_player_open = !scene->mini_player_open;
+        return;
     case HIT_LYRICS:
         panel_scene_toggle(scene, PANEL_LYRICS);
         return;

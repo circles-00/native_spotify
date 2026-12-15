@@ -758,9 +758,9 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     hit(scene, HIT_ARTISTS, (Rect){150, 149, rail < 200 ? 38 : 58, 27}, expanded);
     hit(scene, HIT_TRACKS, (Rect){11, expanded ? 192 : 152, rail - 22, LIBRARY_ROW_HEIGHT}, true);
     hit(scene, HIT_LIBRARY_RESIZE, (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
-    hit(scene, HIT_QUEUE, (Rect){width - 195, height - 54, 26, 28}, true);
-    hit(scene, HIT_DEVICES, (Rect){width - 163, height - 54, 26, 28}, true);
-    hit(scene, HIT_LYRICS, (Rect){width - 227, height - 54, 26, 28}, true);
+    hit(scene, HIT_QUEUE, (Rect){width - 227, height - 54, 26, 28}, true);
+    hit(scene, HIT_DEVICES, (Rect){width - 195, height - 54, 26, 28}, true);
+    hit(scene, HIT_LYRICS, (Rect){width - 259, height - 54, 26, 28}, true);
 
     scroll_layout(&scene->library_scroll, view->playlists.count * LIBRARY_ROW_HEIGHT, scene->library_rows.h);
     scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);
@@ -829,8 +829,10 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         playback_can_command(&view->playback, "next"));
     hit(scene, HIT_SEEK, (Rect){(width - seek_w) / 2, height - 26, seek_w, 14},
         playback_can_seek(&view->playback));
-    hit(scene, HIT_MUTE, (Rect){width - 130, height - 54, 26, 28}, playback_can_volume(&view->playback));
-    hit(scene, HIT_VOLUME, (Rect){width - 96, height - 48, 82, 16}, playback_can_volume(&view->playback));
+    hit(scene, HIT_MUTE, (Rect){width - 162, height - 54, 26, 28}, playback_can_volume(&view->playback));
+    hit(scene, HIT_VOLUME, (Rect){width - 128, height - 48, 82, 16}, playback_can_volume(&view->playback));
+
+    hit(scene, HIT_MINI_PLAYER, (Rect){width - 38, height - 54, 26, 28}, true);
 
     panel_scene_layout(scene, view);
     hit(scene, HIT_PANEL_RESIZE, (Rect){scene->side_panel.x - 2, scene->side_panel.y, 6, scene->side_panel.h},

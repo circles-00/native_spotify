@@ -1,3 +1,4 @@
+#include "app_name.h"
 #include "scene_internal.h"
 #include "artwork_cache.h"
 #include "collection_scene.h"
@@ -56,7 +57,8 @@ static void button(Scene *scene, Canvas *canvas, HitId id, const char *label, Ic
     bool active = (id == HIT_QUEUE && scene->panel == PANEL_QUEUE) ||
                   (id == HIT_DEVICES && scene->panel == PANEL_DEVICES) ||
                   (id == HIT_FRIENDS && scene->panel == PANEL_FRIENDS) ||
-                  (id == HIT_LYRICS && scene->panel == PANEL_LYRICS);
+                  (id == HIT_LYRICS && scene->panel == PANEL_LYRICS) ||
+                  (id == HIT_MINI_PLAYER && scene->mini_player_open);
     Color rest = muted_rest ? color_mix(MUTED, WHITE, hover) : WHITE;
     Color foreground = active ? GREEN : (hit.enabled ? rest : 0x555555);
 
@@ -878,6 +880,8 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
     button(scene, canvas, HIT_DEVICES, NULL, ICON_SPEAKER, false, DARK_CHROME, 16, true);
     button(scene, canvas, HIT_LYRICS, NULL, ICON_LYRICS, false, DARK_CHROME, 15, true);
 
+    button(scene, canvas, HIT_MINI_PLAYER, NULL, ICON_MINI_PLAYER, false, DARK_CHROME, 18, true);
+
     Rect shuffle = scene->hits[HIT_SHUFFLE].rect;
     Color shuffle_color =
         !scene->hits[HIT_SHUFFLE].enabled
@@ -1013,7 +1017,7 @@ static void intro(Scene *scene, const View *view, Canvas *canvas) {
     canvas->box(canvas->context, (Rect){cx - 180, cy - 150, 360, 290}, 20,
                 color_mix(PANEL, DARK_TILE, 0.35f));
     canvas_brand_logo(canvas, (Rect){cx - 46, cy - 114, 92, 92});
-    centered_text(canvas, "Native Spotify", (Rect){cx - 160, cy - 4, 320, 36}, 26, true, WHITE);
+    centered_text(canvas, NATIVE_APP_NAME, (Rect){cx - 160, cy - 4, 320, 36}, 26, true, WHITE);
     centered_text(canvas, view->authenticated ? "Loading your music…" : "Connecting to Spotify…",
                   (Rect){cx - 160, cy + 36, 320, 24}, 13, false, MUTED);
 
@@ -1035,7 +1039,7 @@ static void login(Scene *scene, const View *view, Canvas *canvas) {
     canvas->gradient(canvas->context, panel, 16, DARK_TILE, PANEL);
     canvas->clip(canvas->context, panel, 16);
     canvas_brand_logo(canvas, (Rect){panel.x + panel.w / 2 - 24, panel.y + 24, 48, 48});
-    centered_text(canvas, "Native Spotify", (Rect){panel.x + 40, panel.y + 76, panel.w - 80, 26}, 20, true,
+    centered_text(canvas, NATIVE_APP_NAME, (Rect){panel.x + 40, panel.y + 76, panel.w - 80, 26}, 20, true,
                   WHITE);
     centered_text(canvas, "Log in to Spotify", (Rect){panel.x + 32, panel.y + 108, panel.w - 64, 40}, 28,
                   true, WHITE);

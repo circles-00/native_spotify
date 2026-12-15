@@ -38,7 +38,7 @@ internal object Termux {
 
         // Android only defines the permission if Termux was installed before this app.
         if (runCatching { packages.getPermissionInfo(permission, 0) }.isFailure) {
-            return "Android doesn't know Termux's command permission. Uninstall and reinstall Native Spotify, " +
+            return "Android doesn't know Termux's command permission. Uninstall and reinstall ${BuildConfig.APP_NAME}, " +
                 "then grant the permission. Your Termux setup is kept."
         }
 
@@ -58,7 +58,10 @@ internal object Termux {
         }
 
         val command = when (action) {
-            "check" -> "printf '%s\\n' 'Native Spotify can run commands in Termux.'"
+            "check" -> {
+                val appName = BuildConfig.APP_NAME.replace("'", "'\"'\"'")
+                "printf '%s\\n' '$appName can run commands in Termux.'"
+            }
             "setup" -> "set -e\n" + setupScript(context)
             "status" -> "set -e\n" + installScripts(context) + "\nexec bash \"$directory/player.sh\" status"
             "start" -> "set -e\n" + installScripts(context) + "\nexec bash \"$directory/player.sh\" start $port"
@@ -73,7 +76,7 @@ internal object Termux {
             .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", command))
             .putExtra("com.termux.RUN_COMMAND_BACKGROUND", !visible)
             .putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
-            .putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "Native Spotify $action")
+            .putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "${BuildConfig.APP_NAME} $action")
         if (key.isNotEmpty()) intent.putExtra("com.termux.RUN_COMMAND_STDIN", "$key\n")
         if (!quiet) {
             val callback = Intent(context, TermuxResult::class.java).putExtra("operation", action)

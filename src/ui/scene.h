@@ -50,6 +50,7 @@ typedef enum {
     HIT_NEXT,
     HIT_SEEK,
     HIT_VOLUME,
+    HIT_MINI_PLAYER,
     HIT_SHUFFLE,
     HIT_REPEAT,
     HIT_MUTE,
@@ -233,6 +234,8 @@ typedef struct {
     bool over_panel;
     bool panel_recent;
     bool lyrics_fullscreen;
+    bool mini_player_open;
+    bool mini_lyrics;
     bool lyrics_follow;
     int lyric_active;
     LyricsState lyric_state;

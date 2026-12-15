@@ -68,6 +68,7 @@ add_library(presentation STATIC
   src/ui/home_scene.c
   src/ui/panel_scene.c
   src/ui/lyrics_scene.c
+  src/ui/mini_player.c
   src/ui/collection_scene.c
   src/ui/settings_scene.c
   src/ui/scroll.c
@@ -115,7 +116,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
 
   pkg_check_modules(PLATFORM REQUIRED IMPORTED_TARGET libcurl openssl gio-2.0)
-  pkg_check_modules(UI REQUIRED IMPORTED_TARGET x11 cairo pangocairo fontconfig)
+  pkg_check_modules(UI REQUIRED IMPORTED_TARGET x11 xext cairo pangocairo fontconfig)
   pkg_check_modules(WEBP QUIET IMPORTED_TARGET libwebp)
   find_package(JPEG REQUIRED)
   find_package(PNG REQUIRED)
