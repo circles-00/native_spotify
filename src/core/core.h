@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "artwork.h"
 
+#define SIGN_IN_PROMPT "Connect to Spotify to get started."
 #define REDIRECT_URI "http://127.0.0.1:43821/callback"
 #define DEVICE_ID_CAPACITY 256
 #define AUTH_SCOPE                                                                                           \

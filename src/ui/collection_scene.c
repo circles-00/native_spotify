@@ -11,9 +11,9 @@ static void label(Canvas *canvas, const char *value, Rect rect, float size, bool
 }
 
 static void equalizer(Canvas *canvas, float x, float y) {
-    canvas->box(canvas->context, (Rect){x, y + 6, 2.5f, 8}, 1, 0x1ed760);
-    canvas->box(canvas->context, (Rect){x + 4.5f, y + 1, 2.5f, 13}, 1, 0x1ed760);
-    canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, 0x1ed760);
+    canvas->box(canvas->context, (Rect){x, y + 6, 2.5f, 8}, 1, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){x + 4.5f, y + 1, 2.5f, 13}, 1, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, DARK_ACCENT);
 }
 
 static void format_commas(uint64_t value, char *out, size_t capacity) {
@@ -161,7 +161,7 @@ static void cover(Canvas *canvas, const char *url, Rect rect, bool circle) {
         canvas->box(canvas->context, rect, radius, 0x343b3a);
         canvas_icon(canvas, circle ? ICON_USER : ICON_ALBUM,
                     (Rect){rect.x + rect.w * .3f, rect.y + rect.h * .3f, rect.w * .4f, rect.h * .4f},
-                    0xb3b3b3);
+                    DARK_MUTED);
     }
 }
 
@@ -190,7 +190,7 @@ static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, cons
         char number[24];
         snprintf(number, sizeof(number), "%u",
                  !popular && item->track_number ? item->track_number : index + 1);
-        label(canvas, number, (Rect){rect.x + 16, rect.y + 13, 28, 22}, 13, false, 0xb3b3b3);
+        label(canvas, number, (Rect){rect.x + 16, rect.y + 13, 28, 22}, 13, false, DARK_MUTED);
     }
 
     float left = rect.x + 52;
@@ -201,17 +201,17 @@ static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, cons
     left += 48;
 
     bool has_sub = item->explicit_content || item->disc_number > 1 || item->detail[0] != 0;
-    label(canvas, item->title, (Rect){left, rect.y + (has_sub ? 4 : 13), rect.x + rect.w - left - 103, 22}, 14,
-          false,
-          !item->playable ? 0x777777
-          : playing       ? 0x1ed760
-                          : 0xffffff);
+    label(canvas, item->title, (Rect){left, rect.y + (has_sub ? 4 : 13), rect.x + rect.w - left - 103, 22},
+          14, false,
+          !item->playable ? DARK_DISABLED
+          : playing       ? DARK_ACCENT
+                          : DARK_TEXT);
     float detail_x = left;
 
     if (item->explicit_content) {
-        canvas->box(canvas->context, (Rect){left, rect.y + 28, 13, 13}, 2, 0xa7a7a7);
+        canvas->box(canvas->context, (Rect){left, rect.y + 28, 13, 13}, 2, DARK_MUTED);
         canvas->text(canvas->context, "E", (Rect){left, rect.y + 28, 13, 13}, 9,
-                     TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, 0x121212);
+                     TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, DARK_BODY);
         detail_x += 20;
     }
 
@@ -224,12 +224,12 @@ static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, cons
 
     label(canvas, item->disc_number > 1 ? detail : item->detail,
           (Rect){detail_x, rect.y + 25, rect.x + rect.w - detail_x - 103, 20}, 12, false,
-          color_mix(0xb3b3b3, 0xffffff, hover * .45f));
+          color_mix(DARK_MUTED, DARK_TEXT, hover * .45f));
 
     char duration[24];
     snprintf(duration, sizeof(duration), "%u:%02u", item->duration_ms / 60000, item->duration_ms / 1000 % 60);
     label(canvas, item->duration_known ? duration : "—", (Rect){rect.x + rect.w - 64, rect.y + 13, 56, 22},
-          13, false, 0xb3b3b3);
+          13, false, DARK_MUTED);
 }
 
 static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *item) {
@@ -242,12 +242,12 @@ static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogIt
     canvas->box(canvas->context, rect, 6, color_mix(DARK_BODY, DARK_HOVER, scene->hover[id]));
     Rect art = {rect.x + 12, rect.y + 12, rect.w - 24, rect.w - 24};
     cover(canvas, item->artwork, art, false);
-    label(canvas, item->title, (Rect){rect.x + 12, art.y + art.h + 10, rect.w - 24, 22}, 14, true, 0xffffff);
+    label(canvas, item->title, (Rect){rect.x + 12, art.y + art.h + 10, rect.w - 24, 22}, 14, true, DARK_TEXT);
 
     char detail[320];
     snprintf(detail, sizeof(detail), "%s%s%s", item->release_date, item->release_date[0] ? " · " : "",
              item->album_type[0] ? item->album_type : item->detail);
-    label(canvas, detail, (Rect){rect.x + 12, art.y + art.h + 34, rect.w - 24, 22}, 12, false, 0xb3b3b3);
+    label(canvas, detail, (Rect){rect.x + 12, art.y + art.h + 34, rect.w - 24, 22}, 12, false, DARK_MUTED);
 }
 
 void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
@@ -291,15 +291,15 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         if (album) {
             bool long_title = strlen(title) > 28 || available < 400;
             label(canvas, kind_text, (Rect){left, y + hero - (long_title ? 156 : 138), available, 20}, 13,
-                  true, 0xffffff);
+                  true, DARK_TEXT);
             label(canvas, title,
                   (Rect){left, y + hero - (long_title ? 134 : 114), available, long_title ? 72 : 52},
-                  long_title ? 30 : 42, true, 0xffffff);
+                  long_title ? 30 : 42, true, DARK_TEXT);
 
             label(canvas,
                   view->details.artist.title[0] ? view->details.artist.title : view->details.item.detail,
                   scene->hits[HIT_DETAIL_ARTIST].rect, 14, true,
-                  color_mix(0xffffff, 0x1ed760, scene->hover[HIT_DETAIL_ARTIST] * .35f));
+                  color_mix(DARK_TEXT, DARK_ACCENT, scene->hover[HIT_DETAIL_ARTIST] * .35f));
 
             char summary[192];
             char duration[64] = {0};
@@ -325,9 +325,9 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
 
         if (profile) {
-            label(canvas, kind_text, (Rect){left, y + hero - 104, available, 20}, 13, true, 0xffffff);
+            label(canvas, kind_text, (Rect){left, y + hero - 104, available, 20}, 13, true, DARK_TEXT);
             label(canvas, title, (Rect){left, y + hero - 80, available, 58},
-                  strlen(title) > 28 || available < 400 ? 30 : 42, true, 0xffffff);
+                  strlen(title) > 28 || available < 400 ? 30 : 42, true, DARK_TEXT);
         }
     }
 
@@ -336,9 +336,9 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         cover(canvas, image, (Rect){x, y + 24, side, side}, true);
         float left = x + side + 24;
         float available = bounds.x + bounds.w - 24 - left;
-        label(canvas, "Artist", (Rect){left, y + hero - 146, available, 22}, 13, true, 0xffffff);
+        label(canvas, "Artist", (Rect){left, y + hero - 146, available, 22}, 13, true, DARK_TEXT);
         label(canvas, title, (Rect){left, y + hero - 120, available, 68}, width >= 800 ? 48 : 36, true,
-              0xffffff);
+              DARK_TEXT);
 
         if (view->details.followers_known) {
             char count_text[32];
@@ -352,19 +352,21 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     if (!profile) {
         Rect play = scene->hits[HIT_DETAIL_PLAY].rect;
         canvas->box(canvas->context, play, play.h / 2,
-                    color_mix(0x1ed760, 0x3be477, scene->hover[HIT_DETAIL_PLAY]));
+                    color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_DETAIL_PLAY]));
         canvas_icon(canvas, ICON_PLAY, (Rect){play.x + 15, play.y + 15, 22, 22}, 0);
 
         Rect shuffle = scene->hits[HIT_DETAIL_SHUFFLE].rect;
         canvas_icon(canvas, ICON_SHUFFLE, (Rect){shuffle.x + 3, shuffle.y + 3, 22, 22},
-                    view->playback.shuffle ? 0x1ed760
-                                           : color_mix(0xb3b3b3, 0xffffff, scene->hover[HIT_DETAIL_SHUFFLE]));
+                    view->playback.shuffle
+                        ? DARK_ACCENT
+                        : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_DETAIL_SHUFFLE]));
 
         Rect save = scene->hits[HIT_DETAIL_SAVE].rect;
 
         if (album && !view->details.permission_required) {
-            Color save_color =
-                view->details.saved ? 0x1ed760 : color_mix(0xb3b3b3, 0xffffff, scene->hover[HIT_DETAIL_SAVE]);
+            Color save_color = view->details.saved
+                                   ? DARK_ACCENT
+                                   : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_DETAIL_SAVE]);
             canvas->ellipse(canvas->context, (Rect){save.x + 4, save.y + 4, 26, 26}, false, 2, save_color);
             canvas_icon(canvas, view->details.saved ? ICON_CHECK : ICON_PLUS,
                         (Rect){save.x + 9, save.y + 9, 16, 16}, save_color);
@@ -372,25 +374,25 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         if (!album || view->details.permission_required) {
             canvas->box(canvas->context, save, 17,
-                        color_mix(0x303030, 0x424242, scene->hover[HIT_DETAIL_SAVE]));
+                        color_mix(DARK_CONTROL, DARK_HOVER, scene->hover[HIT_DETAIL_SAVE]));
             canvas->text(canvas->context,
                          view->details.permission_required ? "Authorize"
                          : view->details.saved             ? "Following"
                                                            : "Follow",
-                         save, 13, TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, 0xffffff);
+                         save, 13, TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, DARK_TEXT);
         }
 
         Rect link = scene->hits[HIT_DETAIL_LINK].rect;
         canvas_icon(canvas, ICON_LINK, (Rect){link.x + 4, link.y + 4, 20, 20},
-                    color_mix(0xb3b3b3, 0xffffff, scene->hover[HIT_DETAIL_LINK]));
+                    color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_DETAIL_LINK]));
     }
 
     if (album) {
         float header = y + hero + 82;
-        label(canvas, "#", (Rect){x + 8, header, 28, 22}, 12, false, 0xb3b3b3);
-        label(canvas, "Title", (Rect){x + 44, header, width - 128, 22}, 12, false, 0xb3b3b3);
-        canvas_icon(canvas, ICON_CLOCK, (Rect){bounds.x + bounds.w - 72, header + 2, 16, 16}, 0xb3b3b3);
-        canvas->box(canvas->context, (Rect){x, header + 24, width, 1}, 0, 0x2e2e2e);
+        label(canvas, "#", (Rect){x + 8, header, 28, 22}, 12, false, DARK_MUTED);
+        label(canvas, "Title", (Rect){x + 44, header, width - 128, 22}, 12, false, DARK_MUTED);
+        canvas_icon(canvas, ICON_CLOCK, (Rect){bounds.x + bounds.w - 72, header + 2, 16, 16}, DARK_MUTED);
+        canvas->box(canvas->context, (Rect){x, header + 24, width, 1}, 0, DARK_BORDER);
     }
 
     if (!album && !profile) {
@@ -401,18 +403,20 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                  view->artist_likes_ready ? "" : "+");
 
         canvas_icon(canvas, view->artist_liked_count ? ICON_HEART : ICON_HEART_OUTLINE,
-                    (Rect){liked.x + 4, liked.y + 8, 18, 18}, view->artist_liked_count ? 0x1ed760 : 0xb3b3b3);
+                    (Rect){liked.x + 4, liked.y + 8, 18, 18},
+                    view->artist_liked_count ? DARK_ACCENT : DARK_MUTED);
         canvas->text(canvas->context, liked_label, (Rect){liked.x + 30, liked.y, liked.w - 32, liked.h}, 12,
-                     TEXT_VCENTER | TEXT_BOLD, color_mix(0xb3b3b3, 0xffffff, scene->hover[HIT_ARTIST_LIKES]));
+                     TEXT_VCENTER | TEXT_BOLD,
+                     color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_ARTIST_LIKES]));
 
-        label(canvas, "Popular", (Rect){x, y + 332, width, 30}, 21, true, 0xffffff);
+        label(canvas, "Popular", (Rect){x, y + 332, width, 30}, 21, true, DARK_TEXT);
 
         if (!view->details.popular_count) {
             label(canvas,
                   view->details.popular_loaded
                       ? "Popular tracks aren't available from Spotify for this artist."
                       : "",
-                  (Rect){x, y + 372, width, 28}, 13, false, 0xb3b3b3);
+                  (Rect){x, y + 372, width, 28}, 13, false, DARK_MUTED);
         }
 
         for (unsigned i = 0; i < popular_count(scene, view); ++i) {
@@ -421,10 +425,10 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         if (view->details.popular_count > 5) {
             label(canvas, scene->popular_expanded ? "See less" : "See more", scene->hits[HIT_DETAIL_ALL].rect,
-                  13, true, color_mix(0xb3b3b3, 0xffffff, scene->hover[HIT_DETAIL_ALL]));
+                  13, true, color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_DETAIL_ALL]));
         }
 
-        label(canvas, "Discography", (Rect){x, y + releases_y(scene, view), width, 30}, 21, true, 0xffffff);
+        label(canvas, "Discography", (Rect){x, y + releases_y(scene, view), width, 30}, 21, true, DARK_TEXT);
         static const char *filters[] = {"All releases", "Albums", "Singles & EPs"};
 
         for (unsigned i = 0; i < 3; ++i) {
@@ -434,17 +438,17 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             Color bg = active ? DARK_TEXT : color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_DISC_ALL + i]);
             canvas->box(canvas->context, rect, 16, bg);
             canvas->text(canvas->context, filters[i], rect, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                         active ? 0 : 0xffffff);
+                         active ? 0 : DARK_TEXT);
         }
     }
 
     if (profile) {
         label(canvas, "Public playlists", (Rect){x, y + releases_y(scene, view), width, 34}, 24, true,
-              0xffffff);
+              DARK_TEXT);
 
         if (view->list.loaded && !view->list.count && !view->list.more) {
             label(canvas, "No public playlists.", (Rect){x, y + scene->main_origin, width, 22}, 13, false,
-                  0xb3b3b3);
+                  DARK_MUTED);
         }
     }
 
@@ -459,7 +463,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 if (album) {
                     skeleton_row(canvas, rect, 0, 0, 52);
                 } else {
-                    skeleton_card(canvas, rect, false, 0);
+                    skeleton_card(canvas, rect, false);
                 }
             }
 
@@ -480,8 +484,8 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     if (album) {
         char release[96];
         collection_release_label(&view->details, release, sizeof(release));
-        label(canvas, release, (Rect){x, footer_y, width, 20}, 12, false, 0xb3b3b3);
-        label(canvas, view->details.label, (Rect){x, footer_y + 24, width, 20}, 11, false, 0xb3b3b3);
-        label(canvas, view->details.copyrights, (Rect){x, footer_y + 48, width, 84}, 11, false, 0xb3b3b3);
+        label(canvas, release, (Rect){x, footer_y, width, 20}, 12, false, DARK_MUTED);
+        label(canvas, view->details.label, (Rect){x, footer_y + 24, width, 20}, 11, false, DARK_MUTED);
+        label(canvas, view->details.copyrights, (Rect){x, footer_y + 48, width, 84}, 11, false, DARK_MUTED);
     }
 }

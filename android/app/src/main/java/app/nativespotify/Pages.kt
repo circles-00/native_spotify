@@ -409,13 +409,13 @@ internal fun ArtistScreen(core: CoreState, actions: SongActions, open: (Item) ->
     }
 }
 
-/** Profile: who you are, artists you follow, and your public playlists. */
+/** Account details and public playlists. */
 @Composable
 internal fun ProfileScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit) {
     val state = rememberLazyListState()
     val profile = core.profile
     val list = core.list
-    FollowWindow(state, list, header = 3)
+    FollowWindow(state, list, header = 2)
 
     LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -430,19 +430,15 @@ internal fun ProfileScreen(core: CoreState, actions: SongActions, open: (Item) -
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(profile.name.ifBlank { "Spotify account" }, style = MaterialTheme.typography.headlineSmall)
-                Text(listOf(if (profile.followers > 0) "${profile.followers} followers" else "",
-                    if (profile.followingTotal > 0) "${profile.followingTotal} following" else "")
-                    .filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
             }
         }
         item {
-            val empty = if (profile.permissionRequired) "Log in again to show who you follow." else "You don't follow any artists yet."
-            Shelf("Following", profile.following, empty, fallbackIcon(PLACEHOLDER_ARTIST), null, open)
+            SectionTitle("Public playlists")
+            LoadingLine(list.loading)
         }
-        item { SectionTitle("Public playlists") }
 
         if (list.kind == BuildConfig.BROWSE_PROFILE_PLAYLISTS) {
-            if (list.loaded && list.count == 0) item { EmptyLine("No public playlists.") }
+            if (list.loaded && !list.loading && list.count == 0) item { EmptyLine("No public playlists.") }
             rows(list, numbered = false, actions, open)
         }
     }

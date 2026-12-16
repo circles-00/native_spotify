@@ -3267,6 +3267,26 @@ unsigned app_rec_seed_items(RecSeedItem *out, unsigned limit) {
     return count;
 }
 
+static bool submit_seed_request(Job job) {
+    if (app_submit(job)) {
+        return true;
+    }
+
+    platform_lock();
+
+    if (job.session == app_state.view.session_revision && job.value == app_state.rec_seed_seq) {
+        RecSeedBrowser *browser = &app_state.view.rec_seed_browser;
+        browser->loading = false;
+        browser->count = 0;
+        ++browser->revision;
+        copy_utf8(browser->error, sizeof(browser->error), "Couldn’t load songs. Try again.");
+    }
+
+    platform_unlock();
+    app_wake();
+    return false;
+}
+
 bool app_rec_seed_search(const char *query, SearchFilter filter) {
     Job job = {.action = ACTION_REC_SEED_SEARCH, .browse = {.kind = BROWSE_SEARCH, .filter = filter}};
 
@@ -3295,6 +3315,7 @@ bool app_rec_seed_search(const char *query, SearchFilter filter) {
         return false;
     }
 
+    job.session = app_state.view.session_revision;
     job.value = ++app_state.rec_seed_seq;
     app_state.view.rec_seed_browser.loading = true;
     app_state.view.rec_seed_browser.drilled = false;
@@ -3302,7 +3323,7 @@ bool app_rec_seed_search(const char *query, SearchFilter filter) {
     app_state.view.rec_seed_browser.error[0] = 0;
     platform_unlock();
     app_wake();
-    return app_submit(job);
+    return submit_seed_request(job);
 }
 
 bool app_rec_seed_open(const RecSeedItem *container) {
@@ -3324,6 +3345,7 @@ bool app_rec_seed_open(const RecSeedItem *container) {
         return false;
     }
 
+    job.session = app_state.view.session_revision;
     job.value = ++app_state.rec_seed_seq;
     app_state.view.rec_seed_browser.loading = true;
     app_state.view.rec_seed_browser.drilled = true;
@@ -3334,7 +3356,7 @@ bool app_rec_seed_open(const RecSeedItem *container) {
     app_state.view.rec_seed_browser.error[0] = 0;
     platform_unlock();
     app_wake();
-    return app_submit(job);
+    return submit_seed_request(job);
 }
 
 static void store_rec_seed_item(RecSeedItem *dst, const CatalogItem *src, const char *fallback_art) {

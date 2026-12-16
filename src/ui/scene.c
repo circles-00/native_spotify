@@ -167,7 +167,7 @@ Rect scene_song_art(const Scene *scene, HitId id) {
     return (Rect){0};
 }
 
-/* "Playing on <device>" badge before the profile picture, shown only for another device. */
+/* Remote device badge before the profile picture, shown only for another device. */
 static Rect playing_on_rect(const View *view, float right, float left, float center_y) {
     bool other = view->authenticated && view->playback.has_device && view->playback.device[0] &&
                  strcmp(view->playback.device_id, view->engine_device_id) != 0;
@@ -636,13 +636,19 @@ static void layout_popups(Scene *scene, const View *view, float width, float hei
         unsigned res_count =
             scene->add_song_query[0] ? view->rec_seed_browser.count : view->recent_count;
 
-        if (res_count > 7) {
+        bool pending = scene->add_song_due || (scene->add_song_query[0] && view->rec_seed_browser.loading);
+
+        if (pending) {
+            res_count = 4;
+        } else if (scene->add_song_query[0] && view->rec_seed_browser.error[0]) {
+            res_count = 0;
+        } else if (res_count > 7) {
             res_count = 7;
         }
 
         for (unsigned i = 0; i < res_count; ++i) {
             hit(scene, (HitId)(HIT_ADD_SONG_ROW_FIRST + i),
-                (Rect){panel.x + 14, panel.y + 114 + (float)i * 52.0f, panel.w - 28, 48}, true);
+                (Rect){panel.x + 14, panel.y + 114 + (float)i * 52.0f, panel.w - 28, 48}, !pending);
         }
     }
 
@@ -984,8 +990,8 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     layout_song_hearts(scene, view);
     layout_search_history(scene, view);
 
-    const char *title = view->playback.title[0] ? view->playback.title : "Nothing playing yet";
-    const char *artist = view->playback.title[0] ? view->playback.artist : "Choose a track from your library";
+    const char *title = view->playback.title[0] ? view->playback.title : "Nothing playing";
+    const char *artist = view->playback.title[0] ? view->playback.artist : "Choose a song to start listening";
     float title_w = scene->player_title_w;
     float artist_w = scene->player_artist_w;
 

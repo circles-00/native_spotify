@@ -46,12 +46,27 @@ const CatalogItem *search_scene_item(const Scene *scene, const View *view, HitId
     return NULL;
 }
 
+static const HitId shelf_ids[] = {HIT_SEARCH_ARTIST_FIRST, HIT_SEARCH_ALBUM_FIRST, HIT_SEARCH_PLAYLIST_FIRST};
+static const char *const shelf_titles[] = {"Artists", "Albums", "Playlists"};
+
+static bool has_results(const Scene *scene, const View *view) {
+    return view->list.loading || view->list.count ||
+           (scene->search_filter == SEARCH_ALL &&
+            (view->search_artist_count || view->search_album_count || view->search_playlist_count));
+}
+
 void search_scene_layout(Scene *scene, const View *view) {
     float x = scene->content.x + 24;
     float width = scene->content.w - 48;
 
+    float chip = (width - 32) / 5;
+
+    if (chip > 80) {
+        chip = 80;
+    }
+
     for (unsigned i = 0; i < 5; ++i) {
-        scene->hits[HIT_SEARCH_ALL + i] = (Hit){{x + i * 88, scene->content.y + 16, 80, 32}, true};
+        scene->hits[HIT_SEARCH_ALL + i] = (Hit){{x + i * (chip + 8), scene->content.y + 16, chip, 32}, true};
     }
 
     if (scene->search_filter == SEARCH_ALL) {
@@ -59,12 +74,25 @@ void search_scene_layout(Scene *scene, const View *view) {
         unsigned columns = scene_columns(scene->content.w);
         float card = (width - (columns - 1) * 16) / columns;
         bool loading = view->list.loading && !view->list.loaded;
-        bool show_playlists = loading || view->search_playlist_count > 0;
-        scroll_layout(&scene->main_scroll, show_playlists ? 3 * card + 810 : 2 * card + 666,
-                      scene->content.h);
+        unsigned counts[] = {view->search_artist_count, view->search_album_count,
+                             view->search_playlist_count};
+        float extent = has_results(scene, view) ? 388 : 0;
+
+        for (unsigned shelf = 0; shelf < 3; ++shelf) {
+            if (loading || counts[shelf]) {
+                extent += card + 144;
+            }
+        }
+
+        scroll_layout(&scene->main_scroll, extent, scene->content.h);
         scene->search_scroll = scene->main_scroll.offset;
+
+        if (!extent) {
+            return;
+        }
+
         float y = scene->content.y + 84 - scene->search_scroll;
-        float left = width * .4f;
+        float left = loading || view->list.count ? width * .4f : width;
         scene->hits[HIT_SEARCH_TOP] = (Hit){{x, y + 42, left, 232}, view->list.loaded};
 
         for (unsigned i = 0; i < 4 && (loading || i < view->list.count); ++i) {
@@ -72,22 +100,19 @@ void search_scene_layout(Scene *scene, const View *view) {
                 (Hit){{x + left + 24, y + 42 + i * 58, width - left - 24, 58}, i < view->list.count};
         }
 
-        for (unsigned i = 0; i < columns; ++i) {
-            if (loading || i < view->search_artist_count) {
-                scene->hits[HIT_SEARCH_ARTIST_FIRST + i] =
-                    (Hit){{x + i * (card + 16), y + 350, card, card + 72}, i < view->search_artist_count};
+        float top = y + 350;
+
+        for (unsigned shelf = 0; shelf < 3; ++shelf) {
+            if (!loading && !counts[shelf]) {
+                continue;
             }
 
-            if (loading || i < view->search_album_count) {
-                scene->hits[HIT_SEARCH_ALBUM_FIRST + i] = (Hit){
-                    {x + i * (card + 16), y + card + 494, card, card + 72}, i < view->search_album_count};
+            for (unsigned i = 0; i < columns && (loading || i < counts[shelf]); ++i) {
+                scene->hits[shelf_ids[shelf] + i] =
+                    (Hit){{x + i * (card + 16), top, card, card + 72}, i < counts[shelf]};
             }
 
-            if (show_playlists && (loading || i < view->search_playlist_count)) {
-                scene->hits[HIT_SEARCH_PLAYLIST_FIRST + i] =
-                    (Hit){{x + i * (card + 16), y + 2 * card + 638, card, card + 72},
-                          i < view->search_playlist_count};
-            }
+            top += card + 144;
         }
 
         return;
@@ -164,10 +189,10 @@ static void cover(Canvas *canvas, const CatalogItem *item, Rect rect, float non_
                                                   : ICON_ALBUM;
 
     if (!canvas_artwork(canvas, item->artwork, rect, radius)) {
-        canvas->box(canvas->context, rect, radius, DARK_TILE);
+        canvas->box(canvas->context, rect, radius, DARK_HOVER);
         canvas_icon(canvas, fallback,
                     (Rect){rect.x + rect.w * .3f, rect.y + rect.h * .3f, rect.w * .4f, rect.h * .4f},
-                    0xb3b3b3);
+                    DARK_MUTED);
     }
 }
 
@@ -183,11 +208,15 @@ static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *it
     if (!item) {
         if (loading && song) {
             skeleton_row(canvas, rect, 8, 44, 64);
+        } else if (loading && top) {
+            canvas->box(canvas->context, rect, 8, DARK_TILE);
+            skeleton_block(canvas, scene_song_art(scene, id), 6);
+            skeleton_block(canvas, (Rect){rect.x + 20, rect.y + 136, (rect.w - 40) * .75f, 24}, 6);
+            skeleton_block(canvas, (Rect){rect.x + 20, rect.y + 184, (rect.w - 40) * .55f, 12}, 4);
         } else if (loading) {
             skeleton_card(canvas, rect,
                           scene->search_filter == SEARCH_ARTISTS ||
-                              (id >= HIT_SEARCH_ARTIST_FIRST && id <= HIT_SEARCH_ARTIST_LAST),
-                          top ? 88 : 0);
+                              (id >= HIT_SEARCH_ARTIST_FIRST && id <= HIT_SEARCH_ARTIST_LAST));
         }
 
         return;
@@ -204,26 +233,26 @@ static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *it
         Rect art = scene_song_art(scene, id);
         cover(canvas, item, art, 4);
         canvas_song_play(canvas, art, 4, hover, item_can_play(item));
-        label(canvas, item->title, (Rect){rect.x + 64, rect.y + 7, rect.w - 124, 22}, 14, false, 0xffffff);
+        label(canvas, item->title, (Rect){rect.x + 64, rect.y + 7, rect.w - 124, 22}, 14, false, DARK_TEXT);
 
         float sub_x = rect.x + 64;
         float sub_w = rect.w - 124;
 
         if (item->explicit_content) {
-            canvas->box(canvas->context, (Rect){sub_x, rect.y + 33, 13, 13}, 2, 0xa7a7a7);
+            canvas->box(canvas->context, (Rect){sub_x, rect.y + 33, 13, 13}, 2, DARK_MUTED);
             canvas->text(canvas->context, "E", (Rect){sub_x, rect.y + 33, 13, 13}, 9,
-                         TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, 0x121212);
+                         TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, DARK_BODY);
             sub_x += 19;
             sub_w -= 19;
         }
 
         label(canvas, item->detail, (Rect){sub_x, rect.y + 30, sub_w, 20}, 12, false,
-              color_mix(0xb3b3b3, 0xffffff, hover * .45f));
+              color_mix(DARK_MUTED, DARK_TEXT, hover * .45f));
 
         char duration[24];
         snprintf(duration, sizeof(duration), "%u:%02u", item->duration_ms / 60000,
                  item->duration_ms / 1000 % 60);
-        label(canvas, duration, (Rect){rect.x + rect.w - 48, rect.y + 18, 44, 24}, 12, false, 0xb3b3b3);
+        label(canvas, duration, (Rect){rect.x + rect.w - 48, rect.y + 18, 44, 24}, 12, false, DARK_MUTED);
         return;
     }
 
@@ -233,7 +262,7 @@ static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *it
     label(canvas, item->title,
           (Rect){rect.x + (top ? 20 : 12), art.y + art.h + (top ? 20 : 10), rect.w - (top ? 40 : 24),
                  top ? 44 : 22},
-          top ? 28 : 14, true, 0xffffff);
+          top ? 28 : 14, true, DARK_TEXT);
 
     char subtitle[320];
 
@@ -254,7 +283,7 @@ static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *it
     float sub_w = (top && item->kind == ITEM_TRACK) ? rect.w - 94 : rect.w - (top ? 40 : 24);
     label(canvas, subtitle,
           (Rect){rect.x + (top ? 20 : 12), art.y + art.h + (top ? 72 : 34), sub_w, top ? 22 : 36}, 12, false,
-          0xb3b3b3);
+          DARK_MUTED);
 }
 
 void search_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
@@ -265,33 +294,36 @@ void search_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas->clip(canvas->context,
                  (Rect){scene->content.x, scene->content.y + 64, scene->content.w, scene->content.h - 64}, 0);
 
-    if (scene->search_filter == SEARCH_ALL) {
+    if (!has_results(scene, view)) {
+        label(canvas, "No results found", (Rect){x, y, width, 36}, 22, true, DARK_TEXT);
+        label(canvas, "Try a different name or spelling.", (Rect){x, y + 40, width, 24}, 14, false,
+              DARK_MUTED);
+    } else if (scene->search_filter == SEARCH_ALL) {
         bool loading = view->list.loading && !view->list.loaded;
-        label(canvas, "Top result", (Rect){x, y, width * .4f, 34}, 24, true, 0xffffff);
-        label(canvas, "Songs", (Rect){x + width * .4f + 24, y, width * .6f - 24, 34}, 24, true, 0xffffff);
+        label(canvas, "Top result", (Rect){x, y, scene->hits[HIT_SEARCH_TOP].rect.w, 34}, 22, true,
+              DARK_TEXT);
+
+        if (loading || view->list.count) {
+            label(canvas, "Songs", (Rect){x + width * .4f + 24, y, width * .6f - 24, 34}, 22, true,
+                  DARK_TEXT);
+        }
+
         result(scene, canvas, HIT_SEARCH_TOP, search_scene_item(scene, view, HIT_SEARCH_TOP), true, false,
                loading);
         unsigned columns = scene_columns(scene->content.w);
-        float card = (width - (columns - 1) * 16) / columns;
-        label(canvas, "Artists", (Rect){x, y + 304, width, 34}, 24, true, 0xffffff);
-        label(canvas, "Albums", (Rect){x, y + card + 448, width, 34}, 24, true, 0xffffff);
 
-        if (loading || view->search_playlist_count > 0) {
-            label(canvas, "Playlists", (Rect){x, y + 2 * card + 592, width, 34}, 24, true, 0xffffff);
-        }
+        for (unsigned shelf = 0; shelf < 3; ++shelf) {
+            Rect first = scene->hits[shelf_ids[shelf]].rect;
 
-        for (unsigned i = 0; i < columns; ++i) {
-            result(scene, canvas, (HitId)(HIT_SEARCH_ARTIST_FIRST + i),
-                   search_scene_item(scene, view, (HitId)(HIT_SEARCH_ARTIST_FIRST + i)), false, false,
-                   loading);
-            result(scene, canvas, (HitId)(HIT_SEARCH_ALBUM_FIRST + i),
-                   search_scene_item(scene, view, (HitId)(HIT_SEARCH_ALBUM_FIRST + i)), false, false,
-                   loading);
+            if (first.w <= 0) {
+                continue;
+            }
 
-            if (loading || view->search_playlist_count > 0) {
-                result(scene, canvas, (HitId)(HIT_SEARCH_PLAYLIST_FIRST + i),
-                       search_scene_item(scene, view, (HitId)(HIT_SEARCH_PLAYLIST_FIRST + i)), false, false,
-                       loading);
+            label(canvas, shelf_titles[shelf], (Rect){x, first.y - 46, width, 34}, 22, true, DARK_TEXT);
+
+            for (unsigned i = 0; i < columns; ++i) {
+                HitId id = (HitId)(shelf_ids[shelf] + i);
+                result(scene, canvas, id, search_scene_item(scene, view, id), false, false, loading);
             }
         }
     }
@@ -301,11 +333,6 @@ void search_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         result(scene, canvas, id, search_scene_item(scene, view, id), false,
                scene->search_filter == SEARCH_ALL || scene->search_filter == SEARCH_SONGS,
                view->list.loading && scene->first_row + slot >= view->list.count);
-    }
-
-    if (!view->list.loading && !view->list.count && !view->search_artist_count && !view->search_album_count &&
-        !view->search_playlist_count) {
-        label(canvas, "No results found", (Rect){x, y + 48, width, 36}, 24, true, 0xffffff);
     }
 
     canvas->unclip(canvas->context);
@@ -320,6 +347,6 @@ void search_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, rect, 16,
                     active ? DARK_TEXT : color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
         canvas->text(canvas->context, filters[i], rect, 13, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                     active ? 0 : 0xffffff);
+                     active ? 0 : DARK_TEXT);
     }
 }

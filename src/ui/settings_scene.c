@@ -62,14 +62,14 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     label(canvas, "Autoplay song radio from search", (Rect){card.x + 20, card.y + 16, text_w, 22}, 14, true,
           DARK_TEXT);
-    label(canvas, "Start song radio in your queue when playing from search results with Repeat off",
+    label(canvas, "Queue similar songs when you play a search result",
           (Rect){card.x + 20, card.y + 42, text_w, 18}, 12, false, DARK_MUTED);
-    label(canvas, "or when Repeat is turned off during that song.",
+    label(canvas, "with repeat off or turn it off during playback.",
           (Rect){card.x + 20, card.y + 60, text_w, 18}, 12, false, DARK_MUTED);
 
     Rect toggle = scene->hits[HIT_SETTING_SEARCH_RADIO].rect;
     bool enabled = view->settings.search_radio;
-    Color track = enabled ? color_mix(DARK_ACCENT, 0x3be477, scene->hover[HIT_SETTING_SEARCH_RADIO])
+    Color track = enabled ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO])
                           : color_mix(0x535353, 0x6a6a6a, scene->hover[HIT_SETTING_SEARCH_RADIO]);
     canvas->box(canvas->context, toggle, toggle.h * 0.5f, track);
 
@@ -82,11 +82,10 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                       HIT_SETTING_REGEN_TRACKS, HIT_SETTING_REGEN_ALL};
     static const char *home_titles[4] = {"Daily mixes", "Suggested playlists", "Recommended songs",
                                          "All Home suggestions"};
-    static const char *home_subs[4] = {"Rebuild client-made mixes from your recent artists.",
-                                       "Rebuild Spotify playlist suggestions from your recent artists.",
-                                       "Rebuild recommended songs from your recent listens.",
-                                       "Drop the 24-hour cache and regenerate every Home shelf."};
-    static const char *home_btns[4] = {"Regenerate", "Regenerate", "Regenerate", "Regenerate all"};
+    static const char *home_subs[4] = {
+        "Mixes based on artists you’ve played recently.", "Playlists featuring artists you listen to.",
+        "Songs based on your recent listening.", "Refresh all suggestions before the next daily update."};
+    static const char *home_btns[4] = {"Refresh", "Refresh", "Refresh", "Refresh all"};
 
     for (unsigned i = 0; i < 4; ++i) {
         Rect row = settings_card_rect(scene, 286.0f + i * 76.0f);
@@ -104,7 +103,7 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         label(canvas, home_subs[i], (Rect){row.x + 20, row.y + 36, row_text_w, 18}, 12, false, DARK_MUTED);
 
         Rect btn = scene->hits[home_ids[i]].rect;
-        Color pill_fill = i == 3 ? color_mix(DARK_ACCENT, 0x3be477, hover)
+        Color pill_fill = i == 3 ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
                                  : color_mix(DARK_CONTROL, 0x454545, hover);
         Color pill_text = i == 3 ? DARK_BODY : DARK_TEXT;
         canvas->box(canvas->context, btn, btn.h * 0.5f, pill_fill);

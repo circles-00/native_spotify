@@ -9,8 +9,11 @@
 #define DARK_BORDER 0x2a3038u
 #define DARK_TEXT 0xf2f4f6u
 #define DARK_MUTED 0xa9b1bcu
+#define DARK_DISABLED 0x838d99u
+#define DARK_ACCENT_HOVER 0x3be477u
 #define DARK_ACCENT 0x1ed760u
 #define DARK_BRAND 0x7c3aedu
+#define DARK_BRAND_TEXT 0xb89affu
 #define DARK_PROGRESS 0x8b5cf6u
 #define DARK_ERROR 0xf3727fu
 #define DARK_CONTROL 0x3a3a3au

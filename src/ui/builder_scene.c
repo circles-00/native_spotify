@@ -2,6 +2,7 @@
 #include "scene_internal.h"
 #include "dark_palette.h"
 #include "platform.h"
+#include "skeleton.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -83,12 +84,11 @@ static unsigned collect_browser_items(const Scene *scene, const View *view, RecS
             RecSeedItem *dst = &out[count++];
             memset(dst, 0, sizeof(*dst));
             dst->kind = ITEM_TRACK;
-            snprintf(dst->id, sizeof(dst->id), "%s", src->id);
-            snprintf(dst->title, sizeof(dst->title), "%s", src->title);
-            snprintf(dst->detail, sizeof(dst->detail), "%s", src->detail);
-            snprintf(dst->artwork, sizeof(dst->artwork), "%.*s", (int)(sizeof(dst->artwork) - 1),
-                     src->artwork);
-            snprintf(dst->release_date, sizeof(dst->release_date), "%s", src->release_date);
+            copy_utf8(dst->id, sizeof(dst->id), src->id);
+            copy_utf8(dst->title, sizeof(dst->title), src->title);
+            copy_utf8(dst->detail, sizeof(dst->detail), src->detail);
+            copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
+            copy_utf8(dst->release_date, sizeof(dst->release_date), src->release_date);
             dst->duration_ms = src->duration_ms;
             dst->playable = src->playable;
         }
@@ -105,11 +105,10 @@ static unsigned collect_browser_items(const Scene *scene, const View *view, RecS
             RecSeedItem *dst = &out[count++];
             memset(dst, 0, sizeof(*dst));
             dst->kind = ITEM_PLAYLIST;
-            snprintf(dst->id, sizeof(dst->id), "%s", src->id);
-            snprintf(dst->title, sizeof(dst->title), "%s", src->title);
-            snprintf(dst->detail, sizeof(dst->detail), "%s", src->detail[0] ? src->detail : "Playlist");
-            snprintf(dst->artwork, sizeof(dst->artwork), "%.*s", (int)(sizeof(dst->artwork) - 1),
-                     src->artwork);
+            copy_utf8(dst->id, sizeof(dst->id), src->id);
+            copy_utf8(dst->title, sizeof(dst->title), src->title);
+            copy_utf8(dst->detail, sizeof(dst->detail), src->detail[0] ? src->detail : "Playlist");
+            copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
         }
     } else if (scene->builder_search_filter == SEARCH_ALBUMS) {
         const BrowsePage *al = &view->library[1];
@@ -124,11 +123,10 @@ static unsigned collect_browser_items(const Scene *scene, const View *view, RecS
             RecSeedItem *dst = &out[count++];
             memset(dst, 0, sizeof(*dst));
             dst->kind = ITEM_ALBUM;
-            snprintf(dst->id, sizeof(dst->id), "%s", src->id);
-            snprintf(dst->title, sizeof(dst->title), "%s", src->title);
-            snprintf(dst->detail, sizeof(dst->detail), "%s", src->detail[0] ? src->detail : "Album");
-            snprintf(dst->artwork, sizeof(dst->artwork), "%.*s", (int)(sizeof(dst->artwork) - 1),
-                     src->artwork);
+            copy_utf8(dst->id, sizeof(dst->id), src->id);
+            copy_utf8(dst->title, sizeof(dst->title), src->title);
+            copy_utf8(dst->detail, sizeof(dst->detail), src->detail[0] ? src->detail : "Album");
+            copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
         }
     }
 
@@ -178,7 +176,7 @@ static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned
         m.right_x = start_x;
     }
 
-    /* Card 1: Selected Seeds Tray. */
+    /* Card 1: Selected songs Tray. */
     m.y_seeds = 90.0f;
 
     if (scene->builder_draft.seed_count == 0) {
@@ -191,6 +189,13 @@ static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned
     /* Card 2: Seed Search & Browser. */
     m.y_browser = m.y_seeds + m.h_seeds + 18.0f;
     m.browser_rows = browser_count < BUILDER_RESULT_SLOTS ? browser_count : BUILDER_RESULT_SLOTS;
+
+    if (scene->builder_search_due || view->rec_seed_browser.loading) {
+        m.browser_rows = 4;
+    } else if (view->rec_seed_browser.error[0]) {
+        m.browser_rows = 0;
+    }
+
     float header_h = view->rec_seed_browser.drilled ? 142.0f : 106.0f;
     float list_h = m.browser_rows > 0 ? (float)m.browser_rows * 54.0f + 6.0f : 64.0f;
     m.h_browser = header_h + list_h + 14.0f;
@@ -201,7 +206,7 @@ static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned
 
     float left_end = m.y_tune + m.h_tune;
 
-    /* Right Column (or stacked below): Mix Preview. */
+    /* Right Column (or stacked below): Preview. */
     m.y_preview = m.two_col ? m.y_seeds : left_end + 20.0f;
     bool has_preview = !view->rec_preview.loading && view->rec_preview.ready && view->rec_preview.count > 0;
     float preview_list_h = view->rec_preview.loading ? 420.0f
@@ -260,7 +265,8 @@ void builder_scene_layout(Scene *scene, const View *view) {
 
     for (unsigned i = 0; i < m.browser_rows && i < BUILDER_RESULT_SLOTS; ++i) {
         Rect row = {m.left_x + 12.0f, rows_top + (float)i * 54.0f, m.left_w - 24.0f, 50.0f};
-        set_hit(scene, (HitId)(HIT_BUILDER_RESULT_FIRST + i), row, true);
+        set_hit(scene, (HitId)(HIT_BUILDER_RESULT_FIRST + i), row,
+                !scene->builder_search_due && !view->rec_seed_browser.loading);
     }
 
     /* Tuning Sliders, collapsible Advanced controls, & Generate button. */
@@ -293,7 +299,7 @@ void builder_scene_layout(Scene *scene, const View *view) {
     set_hit(scene, HIT_BUILDER_GENERATE, (Rect){m.left_x + 20.0f, gen_y, 168.0f, 40.0f},
             view->authenticated && !view->rec_preview.loading);
 
-    /* Right Column: Play Mix + Save/Open/Reconnect Playlist + Pin to Home + Preview rows. */
+    /* Right Column: Play mix + Save/Open/Reconnect Playlist + Pin to Home + Preview rows. */
     float py = y0 + m.y_preview;
     bool has_preview = !view->rec_preview.loading && view->rec_preview.ready && view->rec_preview.count > 0;
     bool need_reconnect = view->rec_preview.playlist_permission_required;
@@ -333,7 +339,7 @@ static void draw_slider(Scene *scene, Canvas *canvas, HitId id, const char *titl
 
     float val_w = canvas->measure ? canvas->measure(canvas->context, badge, 12.5f) + 6.0f : 180.0f;
     label(canvas, badge, (Rect){track.x + track.w - val_w, track.y - 25.0f, val_w, 20.0f}, 12.5f, true,
-          DARK_PROGRESS);
+          DARK_BRAND_TEXT);
 
     float bar_y = track.y + (track.h - 6.0f) * 0.5f;
     Rect rail = {track.x, bar_y, track.w, 6.0f};
@@ -397,13 +403,13 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){badge.x + 11.0f, badge.y + 11.0f, 22.0f, 22.0f},
                 DARK_PROGRESS);
     label(canvas, "Mixtape", (Rect){m.left_x + 58.0f, y0 + 18.0f, 300.0f, 30.0f}, 26, true, DARK_TEXT);
-    label(canvas, "Pick a few tracks. Get a custom mix.",
+    label(canvas, "Choose songs to build your mix.",
           (Rect){m.left_x + 58.0f, y0 + 50.0f, m.left_w + m.right_w - 58.0f, 20.0f}, 13, false, DARK_MUTED);
 
-    /* Card 1: Selected Seeds Tray. */
+    /* Card 1: Selected songs Tray. */
     Rect seeds_card = {m.left_x, y0 + m.y_seeds, m.left_w, m.h_seeds};
     canvas->box(canvas->context, seeds_card, 12.0f, DARK_TILE);
-    label(canvas, "Selected Seeds", (Rect){seeds_card.x + 18.0f, seeds_card.y + 16.0f, 180.0f, 20.0f}, 14,
+    label(canvas, "Selected songs", (Rect){seeds_card.x + 18.0f, seeds_card.y + 16.0f, 180.0f, 20.0f}, 14,
           true, DARK_TEXT);
 
     char count_badge[16];
@@ -412,10 +418,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas->box(canvas->context, pill_r, 12.0f,
                 draft->seed_count > 0 ? BUILDER_PURPLE_TINT : DARK_CHROME);
     canvas->text(canvas->context, count_badge, pill_r, 11.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                 draft->seed_count > 0 ? DARK_PROGRESS : DARK_MUTED);
+                 draft->seed_count > 0 ? DARK_BRAND_TEXT : DARK_MUTED);
 
     if (draft->seed_count == 0) {
-        label(canvas, "Pick tracks below to start.",
+        label(canvas, "Add songs from the list below.",
               (Rect){seeds_card.x + 18.0f, seeds_card.y + 48.0f, seeds_card.w - 36.0f, 20.0f}, 12.5f, false,
               DARK_MUTED);
     } else {
@@ -447,11 +453,9 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas_icon(canvas, ICON_SEARCH, (Rect){search_r.x + 13.0f, search_r.y + 11.0f, 16.0f, 16.0f},
                 focused ? DARK_TEXT : DARK_MUTED);
 
-    const char *placeholder = scene->builder_search_filter == SEARCH_PLAYLISTS
-                                  ? "Search playlists to pick songs from..."
-                                  : scene->builder_search_filter == SEARCH_ALBUMS
-                                        ? "Search albums to pick songs from..."
-                                        : "Search songs to add as seeds...";
+    const char *placeholder = scene->builder_search_filter == SEARCH_PLAYLISTS ? "Search playlists"
+                              : scene->builder_search_filter == SEARCH_ALBUMS  ? "Search albums"
+                                                                               : "Search songs";
     Rect text_r = {search_r.x + 36.0f, search_r.y, search_r.w - 68.0f, search_r.h};
     scene_draw_input_text(scene, canvas, text_r, scene->builder_search, placeholder, HIT_BUILDER_SEARCH,
                           focused);
@@ -482,20 +486,18 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                      13, TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
     }
 
-    if (view->rec_seed_browser.loading) {
-        label(canvas, "Searching...",
-              (Rect){browser_card.x + 18.0f, browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
-                     browser_card.w - 36.0f, 22.0f},
-              13, false, DARK_MUTED);
+    if (scene->builder_search_due || view->rec_seed_browser.loading) {
+        for (unsigned i = 0; i < m.browser_rows; ++i) {
+            skeleton_row(canvas, scene->hits[HIT_BUILDER_RESULT_FIRST + i].rect, 8, 38, 56);
+        }
     } else if (view->rec_seed_browser.error[0]) {
         label(canvas, view->rec_seed_browser.error,
               (Rect){browser_card.x + 18.0f, browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
                      browser_card.w - 36.0f, 22.0f},
               12.5f, false, DARK_ERROR);
     } else if (m.browser_rows == 0) {
-        const char *empty_msg = scene->builder_search[0]
-                                    ? "No matches found. Try a different search."
-                                    : "Type above to search Spotify songs, playlists, or albums.";
+        const char *empty_msg = scene->builder_search[0] ? "No matches found. Try a different search."
+                                                         : "Search for songs, playlists or albums.";
         label(canvas, empty_msg,
               (Rect){browser_card.x + 18.0f, browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
                      browser_card.w - 36.0f, 22.0f},
@@ -551,13 +553,13 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                     (Rect){btn.x + (btn.w - 12.0f) * 0.5f, btn.y + 8.0f, 12.0f, 12.0f},
                                     DARK_TEXT);
                     } else {
-                        canvas->text(canvas->context, "Seeded", btn, 11.5f,
+                        canvas->text(canvas->context, "Added", btn, 11.5f,
                                      TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
                     }
                 } else {
                     canvas->box(canvas->context, btn, 14.0f, color_mix(DARK_CHROME, DARK_BORDER, hover));
-                    canvas->text(canvas->context, "+ Seed", btn, 11.5f,
-                                 TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
+                    canvas->text(canvas->context, "Add", btn, 11.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
+                                 DARK_TEXT);
                 }
             } else {
                 canvas_icon(canvas, ICON_CHEVRON_RIGHT,
@@ -572,7 +574,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas->box(canvas->context, tune_card, 12.0f, DARK_TILE);
 
     const char *disc_badge = draft->discovery < 35   ? "Mostly artists you know"
-                             : draft->discovery < 70 ? "Mix of known & new"
+                             : draft->discovery < 70 ? "Familiar and new"
                                                      : "Mostly new artists";
     draw_slider(scene, canvas, HIT_BUILDER_SLIDER_DISCOVERY, "Discovery", disc_badge, "Artists you know",
                 "New artists", draft->discovery);
@@ -586,8 +588,8 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         snprintf(div_badge, sizeof(div_badge), "Up to %u per artist", max_art);
     }
 
-    draw_slider(scene, canvas, HIT_BUILDER_SLIDER_DIVERSITY, "Songs per Artist", div_badge,
-                "Repeat artists more", "Every song a new artist", draft->diversity);
+    draw_slider(scene, canvas, HIT_BUILDER_SLIDER_DIVERSITY, "Songs per artist", div_badge, "More repeats",
+                "One per artist", draft->diversity);
 
     /* Collapsible Advanced toggle pill. */
     Rect adv_r = scene->hits[HIT_BUILDER_ADVANCED_TOGGLE].rect;
@@ -596,9 +598,11 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                     ? color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER,
                                 scene->hover[HIT_BUILDER_ADVANCED_TOGGLE])
                     : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_ADVANCED_TOGGLE]));
-    canvas->text(canvas->context, scene->builder_advanced_open ? "Advanced ▾" : "Advanced ▸", adv_r, 12,
-                 TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                 scene->builder_advanced_open ? DARK_PROGRESS : DARK_MUTED);
+    Color disclosure = scene->builder_advanced_open ? DARK_TEXT : DARK_MUTED;
+    canvas->text(canvas->context, "Advanced", (Rect){adv_r.x, adv_r.y, adv_r.w - 16, adv_r.h}, 12,
+                 TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, disclosure);
+    canvas_icon(canvas, scene->builder_advanced_open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT,
+                (Rect){adv_r.x + adv_r.w - 30, adv_r.y + 7, 14, 14}, disclosure);
 
     if (scene->builder_advanced_open) {
         const char *pop_badge = draft->popularity < 35   ? "Deep cuts"
@@ -610,11 +614,11 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         const char *era_badge = draft->era_weight < 20   ? "Any era"
                                 : draft->era_weight < 65 ? "Similar era"
                                                          : "Strict era match";
-        draw_slider(scene, canvas, HIT_BUILDER_SLIDER_ERA, "Era Match", era_badge, "Any decade",
-                    "Same era as seeds", draft->era_weight);
+        draw_slider(scene, canvas, HIT_BUILDER_SLIDER_ERA, "Release date", era_badge, "Any decade",
+                    "Similar years", draft->era_weight);
 
         static const unsigned lengths[4] = {15, 25, 40, 50};
-        label(canvas, "Length:", (Rect){tune_card.x + 20.0f, tune_card.y + 396.0f, 68.0f, 18.0f}, 12, true,
+        label(canvas, "Length", (Rect){tune_card.x + 20.0f, tune_card.y + 396.0f, 68.0f, 18.0f}, 12, true,
               DARK_MUTED);
 
         for (unsigned i = 0; i < 4; ++i) {
@@ -635,7 +639,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                         scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT])
                             : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT]));
         canvas->ellipse(canvas->context, (Rect){skip_r.x + 9.0f, skip_r.y + 8.0f, 10.0f, 10.0f}, true, 0,
-                        skip_on ? DARK_PROGRESS : 0x555d68u);
+                        skip_on ? DARK_PROGRESS : DARK_DISABLED);
         canvas->text(canvas->context, "Skip recently played",
                      (Rect){skip_r.x + 25.0f, skip_r.y, skip_r.w - 30.0f, skip_r.h}, 11.5f,
                      TEXT_BOLD | TEXT_VCENTER, skip_on ? DARK_TEXT : DARK_MUTED);
@@ -647,7 +651,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                          scene->hover[HIT_BUILDER_TOGGLE_EXPLICIT])
                              : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_EXPLICIT]));
         canvas->ellipse(canvas->context, (Rect){clean_r.x + 9.0f, clean_r.y + 8.0f, 10.0f, 10.0f}, true, 0,
-                        clean_on ? DARK_PROGRESS : 0x555d68u);
+                        clean_on ? DARK_PROGRESS : DARK_DISABLED);
         canvas->text(canvas->context, "Clean only",
                      (Rect){clean_r.x + 25.0f, clean_r.y, clean_r.w - 30.0f, clean_r.h}, 11.5f,
                      TEXT_BOLD | TEXT_VCENTER, clean_on ? DARK_TEXT : DARK_MUTED);
@@ -658,9 +662,8 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                        ? DARK_CHROME
                        : color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_BUILDER_GENERATE]);
     canvas->box(canvas->context, gen_btn, gen_btn.h * 0.5f, gen_bg);
-    canvas->text(canvas->context, view->rec_preview.loading ? "Generating..." : "Generate Mix", gen_btn, 13,
-                 TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                 view->rec_preview.loading ? DARK_MUTED : DARK_TEXT);
+    canvas->text(canvas->context, view->rec_preview.loading ? "Creating mix…" : "Create mix", gen_btn, 13,
+                 TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, view->rec_preview.loading ? DARK_MUTED : DARK_TEXT);
 
     if (view->rec_preview.error[0]) {
         label(canvas, view->rec_preview.error,
@@ -669,28 +672,20 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
               12, false, DARK_ERROR);
     }
 
-    /* Right Column: Mix Preview Card. */
+    /* Right Column: Preview Card. */
     Rect preview_card = {m.right_x, y0 + m.y_preview, m.right_w, m.h_preview};
     canvas->box(canvas->context, preview_card, 12.0f, DARK_TILE);
 
-    label(canvas, "Mix Preview", (Rect){preview_card.x + 20.0f, preview_card.y + 16.0f, 180.0f, 22.0f}, 16,
-          true, DARK_TEXT);
+    label(canvas, "Preview", (Rect){preview_card.x + 20.0f, preview_card.y + 16.0f, 180.0f, 22.0f}, 16, true,
+          DARK_TEXT);
 
     bool has_preview = !view->rec_preview.loading && view->rec_preview.ready && view->rec_preview.count > 0;
 
-    if (view->rec_preview.loading) {
-        label(canvas, "Crafting your mixtape...",
-              (Rect){preview_card.x + 20.0f, preview_card.y + 40.0f, preview_card.w - 164.0f, 18.0f}, 12,
-              false, DARK_PROGRESS);
-    } else if (has_preview) {
+    if (has_preview) {
         char stats[96];
         snprintf(stats, sizeof(stats), "%u tracks · %u artists", view->rec_preview.count,
                  view->rec_preview.unique_artists);
         label(canvas, stats, (Rect){preview_card.x + 20.0f, preview_card.y + 40.0f, 220.0f, 18.0f}, 12,
-              false, DARK_MUTED);
-    } else {
-        label(canvas, "Your generated mix will appear here.",
-              (Rect){preview_card.x + 20.0f, preview_card.y + 40.0f, preview_card.w - 164.0f, 18.0f}, 12,
               false, DARK_MUTED);
     }
 
@@ -699,10 +694,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas->box(canvas->context, play_btn, play_btn.h * 0.5f,
                 can_play ? color_mix(DARK_TEXT, 0xffffffu, scene->hover[HIT_BUILDER_PLAY]) : DARK_CHROME);
     canvas_icon(canvas, ICON_PLAY, (Rect){play_btn.x + 16.0f, play_btn.y + 10.0f, 15.0f, 15.0f},
-                can_play ? DARK_BODY : 0x555d68u);
-    canvas->text(canvas->context, "Play Mix",
+                can_play ? DARK_BODY : DARK_DISABLED);
+    canvas->text(canvas->context, "Play mix",
                  (Rect){play_btn.x + 36.0f, play_btn.y, play_btn.w - 42.0f, play_btn.h}, 12.5f,
-                 TEXT_BOLD | TEXT_VCENTER, can_play ? DARK_BODY : 0x555d68u);
+                 TEXT_BOLD | TEXT_VCENTER, can_play ? DARK_BODY : DARK_DISABLED);
 
     if (has_preview) {
         if (view->rec_preview.playlist_permission_required) {
@@ -719,7 +714,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                         color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_BUILDER_OPEN_PLAYLIST]));
             canvas_icon(canvas, ICON_PLAYLIST, (Rect){open_pl.x + 12.0f, open_pl.y + 8.0f, 14.0f, 14.0f},
                         DARK_TEXT);
-            canvas->text(canvas->context, "Open Playlist",
+            canvas->text(canvas->context, "Open playlist",
                          (Rect){open_pl.x + 30.0f, open_pl.y, open_pl.w - 36.0f, open_pl.h}, 11.5f,
                          TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
         } else {
@@ -728,7 +723,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                         color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_SAVE_PLAYLIST]));
             canvas_icon(canvas, ICON_PLUS, (Rect){save_pl.x + 11.0f, save_pl.y + 8.0f, 14.0f, 14.0f},
                         DARK_TEXT);
-            canvas->text(canvas->context, view->rec_preview.saving_playlist ? "Saving..." : "Save Playlist",
+            canvas->text(canvas->context, view->rec_preview.saving_playlist ? "Saving…" : "Save playlist",
                          (Rect){save_pl.x + 28.0f, save_pl.y, save_pl.w - 34.0f, save_pl.h}, 11.5f,
                          TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
         }
@@ -742,10 +737,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, pin_r, pin_r.h * 0.5f, pin_bg);
         canvas_icon(canvas, pinned ? ICON_CHECK : ICON_HOME,
                     (Rect){pin_r.x + 11.0f, pin_r.y + 8.0f, 14.0f, 14.0f},
-                    pinned ? DARK_PROGRESS : DARK_TEXT);
+                    pinned ? DARK_BRAND_TEXT : DARK_TEXT);
         canvas->text(canvas->context, pinned ? "On Home" : "Pin to Home",
                      (Rect){pin_r.x + 29.0f, pin_r.y, pin_r.w - 35.0f, pin_r.h}, 11.5f,
-                     TEXT_BOLD | TEXT_VCENTER, pinned ? DARK_PROGRESS : DARK_TEXT);
+                     TEXT_BOLD | TEXT_VCENTER, pinned ? DARK_BRAND_TEXT : DARK_TEXT);
 
         if (view->rec_preview.save_notice[0] || view->rec_preview.error[0]) {
             float nx = pin_r.x + pin_r.w + 12.0f;
@@ -756,7 +751,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 canvas->text(canvas->context,
                              is_err ? view->rec_preview.error : view->rec_preview.save_notice,
                              (Rect){nx, pin_r.y, nw, pin_r.h}, 11.5f, TEXT_VCENTER,
-                             is_err ? DARK_ERROR : DARK_PROGRESS);
+                             is_err ? DARK_ERROR : DARK_BRAND_TEXT);
             }
         }
     }
@@ -771,30 +766,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         uint64_t now = platform_milliseconds();
         float phase = (float)(now % 62831u) * 0.0065f;
 
-        /* Clean 5-bar purple waveform loader. */
-        float wave_cx = preview_card.x + preview_card.w * 0.5f;
-        float wave_cy = preview_card.y + 112.0f;
-
-        for (unsigned i = 0; i < 5; ++i) {
-            float s = 0.5f + 0.5f * sinf(phase - (float)i * 0.65f);
-            float bh = 10.0f + s * 24.0f;
-            float bx = wave_cx - 26.0f + (float)i * 12.0f;
-            Color bar_col = color_mix(DARK_BRAND, DARK_PROGRESS, s);
-            canvas->box(canvas->context, (Rect){bx, wave_cy - bh * 0.5f, 5.0f, bh}, 2.5f, bar_col);
-        }
-
-        canvas->text(canvas->context, "Building your mixtape...",
-                     (Rect){preview_card.x + 24.0f, preview_card.y + 140.0f, preview_card.w - 48.0f, 20.0f},
-                     14, TEXT_BOLD | TEXT_CENTER, DARK_TEXT);
-        canvas->text(canvas->context, "Matching playlists, era & artist variety",
-                     (Rect){preview_card.x + 24.0f, preview_card.y + 162.0f, preview_card.w - 48.0f, 18.0f},
-                     12, TEXT_CENTER, DARK_MUTED);
-
-        /* Subtle shimmering skeleton rows below the waveform. */
-        for (unsigned i = 0; i < 5; ++i) {
-            float ry = preview_card.y + 198.0f + (float)i * 54.0f;
+        for (unsigned i = 0; i < 7; ++i) {
+            float ry = preview_card.y + 86.0f + (float)i * 54.0f;
             float pulse = 0.5f + 0.5f * sinf(phase * 0.7f - (float)i * 0.45f);
-            Color sk = color_mix(DARK_CHROME, DARK_HOVER, pulse * 0.75f);
+            Color sk = color_mix(DARK_HOVER, DARK_CONTROL, pulse * 0.65f);
             float title_w = (preview_card.w - 160.0f) * (i % 2 == 0 ? 0.62f : 0.48f);
 
             if (title_w < 80.0f) {
@@ -817,7 +792,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, icon_box, 14.0f, DARK_CHROME);
         canvas_icon(canvas, ICON_MIX_BUILDER,
                     (Rect){icon_box.x + 12.0f, icon_box.y + 12.0f, 24.0f, 24.0f}, DARK_MUTED);
-        canvas->text(canvas->context, "Generate a mix to see tracks here.",
+        canvas->text(canvas->context, "Create a mix to preview the songs.",
                      (Rect){preview_card.x + 24.0f, preview_card.y + 174.0f, preview_card.w - 48.0f, 20.0f},
                      13, TEXT_CENTER, DARK_MUTED);
         return;
@@ -847,7 +822,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             canvas->box(canvas->context, row, 8.0f, color_mix(DARK_TILE, DARK_HOVER, hover));
         }
 
-        char idx[8];
+        char idx[16];
         snprintf(idx, sizeof(idx), "%u", i + 1);
         canvas->text(canvas->context, idx, (Rect){row.x + 6.0f, row.y, 24.0f, row.h}, 12,
                      TEXT_CENTER | TEXT_VCENTER, DARK_MUTED);
@@ -1031,16 +1006,21 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
         return true;
     }
 
-    if (id == HIT_BUILDER_SAVE_PLAYLIST) {
-        char pl_name[64];
+    if (id == HIT_BUILDER_SAVE_PLAYLIST || id == HIT_BUILDER_PIN_HOME) {
+        char name[64] = "Mixtape";
 
-        if (scene->builder_draft.seed_count > 0 && scene->builder_draft.seeds[0].title[0]) {
-            snprintf(pl_name, sizeof(pl_name), "Mixtape · %.48s", scene->builder_draft.seeds[0].title);
-        } else {
-            snprintf(pl_name, sizeof(pl_name), "Mixtape");
+        if (scene->builder_draft.seed_count && scene->builder_draft.seeds[0].title[0]) {
+            char title[49];
+            copy_utf8(title, sizeof(title), scene->builder_draft.seeds[0].title);
+            snprintf(name, sizeof(name), "Mixtape · %s", title);
         }
 
-        app_rec_save_playlist(pl_name);
+        if (id == HIT_BUILDER_PIN_HOME) {
+            app_rec_pin_home(name);
+        } else {
+            app_rec_save_playlist(name);
+        }
+
         return true;
     }
 
@@ -1055,24 +1035,10 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
             snprintf(playlist.id, sizeof(playlist.id), "%s", view->rec_preview.saved_playlist_id);
             snprintf(playlist.title, sizeof(playlist.title), "%s",
                      view->rec_preview.saved_playlist_name[0] ? view->rec_preview.saved_playlist_name
-                                                              : "Sound Lab Mix");
+                                                              : "Mixtape");
             scene_open_collection(scene, &playlist);
         }
 
-        return true;
-    }
-
-    if (id == HIT_BUILDER_PIN_HOME) {
-        char section_name[64];
-
-        if (scene->builder_draft.seed_count > 0 && scene->builder_draft.seeds[0].title[0]) {
-            snprintf(section_name, sizeof(section_name), "Mixtape · %.48s",
-                     scene->builder_draft.seeds[0].title);
-        } else {
-            snprintf(section_name, sizeof(section_name), "Mixtape");
-        }
-
-        app_rec_pin_home(section_name);
         return true;
     }
 

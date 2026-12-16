@@ -244,7 +244,7 @@ internal fun HomeScreen(core: CoreState, list: LazyListState, openLiked: () -> U
         }
         item {
             val empty = if (core.recentPermissionRequired) "Log in again to allow recently played."
-                else if (core.recentLoaded) "Albums you listen to will appear here." else "Loading…"
+                else if (core.recentLoaded) "Play a song to see it here." else "Loading…"
             Shelf("Recently played", core.recent, empty, Icons.Filled.Album, null, open)
         }
         item {

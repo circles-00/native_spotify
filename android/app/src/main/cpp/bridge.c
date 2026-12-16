@@ -579,12 +579,7 @@ static void add_profile(yyjson_mut_doc *doc, yyjson_mut_val *root, const Profile
     yyjson_mut_obj_add_str(doc, object, "id", profile->id);
     yyjson_mut_obj_add_str(doc, object, "name", profile->name);
     yyjson_mut_obj_add_str(doc, object, "artwork", profile->artwork);
-    yyjson_mut_obj_add_uint(doc, object, "followers", profile->followers_known ? profile->followers : 0);
-    yyjson_mut_obj_add_uint(doc, object, "followingTotal", profile->following_total);
-    yyjson_mut_obj_add_bool(doc, object, "followingKnown", profile->following_known);
-    yyjson_mut_obj_add_bool(doc, object, "permissionRequired", profile->permission_required);
     yyjson_mut_obj_add_bool(doc, object, "loaded", profile->loaded);
-    add_items(doc, object, "following", profile->following, profile->following_count);
 }
 
 static void add_playback(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {

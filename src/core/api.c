@@ -171,8 +171,7 @@ static bool ensure_token(Spotify *spotify) {
 
 bool spotify_login(Spotify *spotify) {
     if (!client_id_valid(spotify->client_id)) {
-        snprintf(spotify->message, sizeof(spotify->message),
-                 "This build has an invalid OAuth application configuration.");
+        snprintf(spotify->message, sizeof(spotify->message), "Enter a valid Spotify Client ID.");
 
         return false;
     }
@@ -249,14 +248,13 @@ bool spotify_login(Spotify *spotify) {
 
 bool spotify_restore(Spotify *spotify) {
     if (!client_id_valid(spotify->client_id)) {
-        snprintf(spotify->message, sizeof(spotify->message),
-                 "This build has an invalid OAuth application configuration.");
+        snprintf(spotify->message, sizeof(spotify->message), "Enter a valid Spotify Client ID.");
 
         return false;
     }
 
     if (!platform_secret_load(spotify->client_id, spotify->tokens.refresh, sizeof(spotify->tokens.refresh))) {
-        snprintf(spotify->message, sizeof(spotify->message), "Connect to Spotify to get started.");
+        snprintf(spotify->message, sizeof(spotify->message), SIGN_IN_PROMPT);
 
         return false;
     }

@@ -211,6 +211,10 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
              color);
         return;
 
+    case ICON_CHEVRON_DOWN:
+        path(canvas, rect, (Point[]){{4.5f, 9}, {12, 16.5f}, {19.5f, 9}}, 3, false, false, color);
+        return;
+
     case ICON_CHEVRON_LEFT:
     case ICON_CHEVRON_RIGHT:
         path(canvas, rect,

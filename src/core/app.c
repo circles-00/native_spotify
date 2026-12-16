@@ -882,7 +882,7 @@ void app_initialize(void) {
     load_playlist_usage();
     app_load_custom_home();
     app_workers_configure();
-    snprintf(app_state.view.status, sizeof(app_state.view.status), "Connect to Spotify to get started.");
+    snprintf(app_state.view.status, sizeof(app_state.view.status), SIGN_IN_PROMPT);
     app_state.view.playback.volume_percent = -1;
     app_state.view.playback_revision = 1;
     app_state.view.devices_revision = 1;

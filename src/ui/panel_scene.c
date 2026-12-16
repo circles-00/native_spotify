@@ -164,7 +164,9 @@ static void devices_draw(Scene *scene, const View *view, Canvas *canvas, Rect re
             canvas->box(canvas->context, button, button.h / 2, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
         }
 
-        Color color = play ? DARK_BODY : enabled ? color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]) : 0x555555;
+        Color color = play      ? DARK_BODY
+                      : enabled ? color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id])
+                                : DARK_DISABLED;
         canvas_icon(canvas, icons[i], (Rect){button.x + inset, button.y + inset, button.w - 2 * inset,
                                              button.h - 2 * inset}, color);
     }
@@ -199,7 +201,7 @@ static void devices_draw(Scene *scene, const View *view, Canvas *canvas, Rect re
                              : device->restricted   ? "Can't be controlled from this app"
                              : local                ? "This app"
                                                     : "Spotify Connect";
-        Color color = enabled ? DARK_TEXT : 0x666666;
+        Color color = enabled ? DARK_TEXT : DARK_DISABLED;
 
         canvas_icon(canvas, icon, (Rect){row.x + 10, row.y + 13, 26, 26}, color);
         label(canvas, name, (Rect){row.x + 48, row.y + 7, row.w - 56, 20}, 14, false, color);
@@ -354,8 +356,8 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
               DARK_TEXT);
 
         if (!view->recent_count) {
-            label(canvas, "Your recently played songs will appear here.",
-                  (Rect){rect.x + 11, rect.y + 87, rect.w - 22, 48}, 12, false, DARK_MUTED);
+            label(canvas, "Play a song to see it here.", (Rect){rect.x + 11, rect.y + 87, rect.w - 22, 48},
+                  12, false, DARK_MUTED);
         }
 
         for (unsigned i = 0; i < view->recent_count && i <= HIT_PANEL_RECENT_LAST - HIT_PANEL_RECENT_FIRST;
@@ -467,7 +469,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 (scene->hot == (HitId)(HIT_QUEUE_ROW_FIRST + i) || scene->hot == like || scene->focus == like)) {
                 canvas_icon(canvas, item->liked ? ICON_HEART : ICON_HEART_OUTLINE,
                             (Rect){heart.x + 4, heart.y + 4, 18, 18},
-                            item->liked ? 0x1ed760 : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[like]));
+                            item->liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[like]));
             }
             label(canvas, item->title, (Rect){rect.x + 57, cover.y - 1, text_w, 19}, 13, false, DARK_TEXT);
 
@@ -495,17 +497,16 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas->unclip(canvas->context);
 
         if (!view->queue.total) {
-            label(canvas, "No upcoming tracks returned by Spotify.",
-                  (Rect){rect.x + 12, top + 6, rect.w - 24, 54}, 12, false, DARK_MUTED);
+            label(canvas, "Your queue is empty.", (Rect){rect.x + 12, top + 6, rect.w - 24, 54}, 12, false,
+                  DARK_MUTED);
         }
     }
 
     if (scene->panel == PANEL_FRIENDS) {
-        label(canvas, "Not available through the public API",
-              (Rect){rect.x + 16, rect.y + 76, rect.w - 32, 64}, 18, true, 0xffffff);
-        label(canvas, "Spotify does not expose friends' listening activity to third-party clients. This "
-                      "panel cannot show a live friends feed.",
-              (Rect){rect.x + 16, rect.y + 160, rect.w - 32, 150}, 14, false, 0xb3b3b3);
+        label(canvas, "Friend activity is unavailable", (Rect){rect.x + 16, rect.y + 76, rect.w - 32, 64}, 18,
+              true, DARK_TEXT);
+        label(canvas, "Spotify doesn’t share your friends’ listening activity with other apps.",
+              (Rect){rect.x + 16, rect.y + 160, rect.w - 32, 150}, 14, false, DARK_MUTED);
     }
 
     canvas->unclip(canvas->context);

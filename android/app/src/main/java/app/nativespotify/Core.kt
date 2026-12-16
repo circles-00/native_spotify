@@ -147,9 +147,7 @@ internal data class LyricsInfo(val state: Int = 0, val uri: String = "", val act
                                val lines: List<LyricLine> = emptyList())
 
 internal data class CoreProfile(
-    val id: String = "", val name: String = "", val artwork: String = "", val followers: Long = 0,
-    val followingTotal: Int = 0, val following: List<Item> = emptyList(), val loaded: Boolean = false,
-    val permissionRequired: Boolean = false,
+    val id: String = "", val name: String = "", val artwork: String = "", val loaded: Boolean = false,
 )
 
 internal data class CoreState(
@@ -229,8 +227,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         session = root.optInt("session"),
         searchRadio = root.optBoolean("searchRadio"),
         profile = CoreProfile(profile.optString("id"), profile.optString("name"), profile.optString("artwork"),
-            profile.optLong("followers"), profile.optInt("followingTotal"), profile.items("following"),
-            profile.optBoolean("loaded"), profile.optBoolean("permissionRequired")),
+            profile.optBoolean("loaded")),
         savedTracks = library.getOrElse(0) { Page() },
         savedAlbums = library.getOrElse(1) { Page() },
         playlistsPage = library.getOrElse(2) { Page() },

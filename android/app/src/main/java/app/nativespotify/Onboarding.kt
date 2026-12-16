@@ -189,12 +189,12 @@ internal fun LoginScreen(connecting: Boolean, status: String, login: () -> Unit)
             Spacer(Modifier.height(24.dp))
             Text("Log in to Spotify", Modifier.semantics { heading() }, style = style(32, bold = true))
             Spacer(Modifier.height(12.dp))
-            Text("Your music and playlists. A lighter native player.", style = style(14, color = Palette.muted))
+            Text("Sign in to access your music and playlists.", style = style(14, color = Palette.muted))
             Spacer(Modifier.height(28.dp))
             PillButton(if (connecting) "Connecting…" else "Continue with Spotify", filled = true,
                 enabled = !connecting, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(), onClick = login)
             Spacer(Modifier.height(16.dp))
-            Text("Secure sign-in opens in your browser.", style = style(12, color = Palette.muted))
+            Text("Your browser will open to Spotify.", style = style(12, color = Palette.muted))
 
             if (status.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))
@@ -245,7 +245,11 @@ private fun StepRow(number: Int, title: String, mark: StepMark) {
         contentDescription = "Step $number, $title, $state"
     }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-            Text(if (mark == StepMark.Done) "✓" else "$number", style = style(13, bold = true, color = text))
+            if (mark == StepMark.Done) {
+                DesktopIcon(BuildConfig.ICON_CHECK, 16.dp, text)
+            } else {
+                Text("$number", style = style(13, bold = true, color = text))
+            }
         }
         Text(title, style = style(15, bold = mark != StepMark.Pending,
             color = if (mark == StepMark.Pending) Palette.muted else Palette.text).copy(textAlign = TextAlign.Start))
@@ -288,7 +292,7 @@ internal fun SetupScreen(setup: EngineSetup, hasKey: Boolean, actions: SetupActi
             Box(Modifier.size(48.dp).clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Close setup", onClick = close),
                 contentAlignment = Alignment.Center) {
-                Text("✕", style = style(18, color = Palette.muted))
+                DesktopIcon(BuildConfig.ICON_CLOSE, 18.dp, Palette.muted)
             }
         }
 

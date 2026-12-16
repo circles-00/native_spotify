@@ -516,6 +516,29 @@ static TEST_NOINLINE void test_search_and_library_geometry(void) {
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene_hit(&scene, scene.content.x + 40, scene.content.y + 20) == HIT_SEARCH_ALL);
 
+    view.list.count = 0;
+    view.search_artist_count = 0;
+    view.search_album_count = 0;
+    view.search_playlist_count = 0;
+    scene_layout(&scene, &view, 1280, 800);
+    CHECK(!scene.hits[HIT_SEARCH_TOP].enabled && scene.main_scroll.extent == 0);
+    CHECK(scene.search_scroll == 0);
+
+    view.search_playlist_count = 1;
+    scene_layout(&scene, &view, 1280, 800);
+    CHECK(scene.hits[HIT_SEARCH_PLAYLIST_FIRST].rect.y == scene.content.y + 434);
+    CHECK(scene.hits[HIT_SEARCH_TOP].rect.w == scene.content.w - 48);
+
+    view.list.loaded = false;
+    view.list.loading = true;
+    view.search_playlist_count = 0;
+    scene_layout(&scene, &view, 1280, 800);
+    CHECK(!scene.hits[HIT_SEARCH_TOP].enabled && scene.hits[HIT_SEARCH_TOP].rect.w > 0);
+    CHECK(!scene.hits[HIT_ROW_FIRST].enabled && scene.hits[HIT_ROW_FIRST].rect.h > 0);
+
+    view.list.loaded = true;
+    view.list.loading = false;
+    view.list.count = 30;
     scene.search_scroll = 0;
     scene.main_scroll = (Scroll){0};
     scene.search_filter = SEARCH_ARTISTS;
@@ -1659,7 +1682,7 @@ static TEST_NOINLINE void test_rendering(void) {
                  i + 1);
     }
 
-    for (unsigned state = 0; state < 25; ++state) {
+    for (unsigned state = 0; state < 30; ++state) {
         unsigned width = state == 9                                               ? 1600
                          : state == 2 || state == 5 || state == 10 || state == 11 ? 960
                                                                                   : 1280;
@@ -1772,12 +1795,11 @@ static TEST_NOINLINE void test_rendering(void) {
             view.library[2].count = 5;
 
             for (unsigned i = 0; i < 8; ++i) {
-                view.recent[i] = view.library[1].items[0];
-                snprintf(view.recent[i].title, sizeof(view.recent[i].title), "Fixture recent album %u",
-                         i + 1);
+                view.recent[i] = page.items[0];
+                snprintf(view.recent[i].title, sizeof(view.recent[i].title), "Fixture recent song %u", i + 1);
 
                 if (i < 5) {
-                    view.library[1].items[i] = view.recent[i];
+                    view.library[1].items[i] = view.library[1].items[0];
                     view.library[2].items[i] = view.library[2].items[0];
                 }
             }
@@ -1808,9 +1830,38 @@ static TEST_NOINLINE void test_rendering(void) {
                          "Fixture queue song %u", i + 1);
             }
         }
+        if (state >= 25) {
+            scene.home = false;
+            scene.section = state <= 27 ? BROWSE_MIX_BUILDER : BROWSE_SAVED_TRACKS;
+            scene.builder_advanced_open = state == 27;
+            if (scene.builder_advanced_open) {
+                scene.main_scroll.offset = 100000.0f;
+                scene.main_scroll.target = scene.main_scroll.offset;
+            }
+
+            view.rec_preview.loading = state == 26;
+            scene.builder_search_due = state == 26 ? 1 : 0;
+            scene.add_song_open = state >= 28;
+            scene.add_song_due = state == 28 ? 1 : 0;
+            snprintf(scene.add_song_query, sizeof(scene.add_song_query), "Example");
+            view.rec_seed_browser.count = state == 28 ? 6 : 0;
+        }
+
         view.loading_intro = state == 21;
         view.authenticated = state != 1 && state != 2;
         scene_layout(&scene, &view, (float)width, (float)height);
+
+        if (state == 26) {
+            CHECK(!scene.hits[HIT_BUILDER_RESULT_FIRST].enabled);
+            CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].rect.h > 0);
+            CHECK(!scene.hits[HIT_BUILDER_GENERATE].enabled);
+        }
+
+        if (state == 28) {
+            CHECK(!scene.hits[HIT_ADD_SONG_ROW_FIRST].enabled);
+            CHECK(scene.hits[HIT_ADD_SONG_ROW_FIRST].rect.h > 0);
+            CHECK(!scene.hits[HIT_ADD_SONG_ROW_FIRST + 5].enabled);
+        }
 
         if (state == 22) {
             scene_activate(&scene, &view, HIT_PROFILE);
@@ -1831,6 +1882,11 @@ static TEST_NOINLINE void test_rendering(void) {
         Rect panel = scene.login_screen ? scene.login_panel : scene.content;
         if (scene.intro_screen) {
             CHECK((pixels[0] & 0xffffff) == DARK_BODY);
+        } else if (scene.add_song_open) {
+            CHECK((pixels[0] & 0xffffff) < DARK_CHROME);
+            unsigned x = (unsigned)scene.add_song_panel.x + 20;
+            unsigned y = (unsigned)scene.add_song_panel.y + 12;
+            CHECK((pixels[y * stride + x] & 0xffffff) == DARK_TILE);
         } else if (scene.login_screen) {
             CHECK((pixels[(unsigned)panel.y * stride + (unsigned)panel.x] & 0xffffff) == DARK_BODY);
             check_text_center(pixels, stride, scene.hits[HIT_ACCOUNT].rect, true);
@@ -1890,7 +1946,9 @@ static TEST_NOINLINE void test_rendering(void) {
                 "native-profile-detail-fixture.png",  "native-player-like-recent-fixture.png",
                 "native-settings-fixture.png",        "native-intro-fixture.png",
                 "native-profile-menu-fixture.png",    "native-collapsed-library-fixture.png",
-                "native-resized-panels-fixture.png"};
+                "native-resized-panels-fixture.png",  "native-mixtape-fixture.png",
+                "native-mixtape-loading.png",         "native-mixtape-advanced.png",
+                "native-add-song-loading.png",        "native-add-song-empty.png"};
             snprintf(path, sizeof(path), "%s/%s", directory, names[state]);
             CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
         }
@@ -3252,6 +3310,25 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     app_reset_session();
 }
 
+static TEST_NOINLINE void test_rejected_song_search(void) {
+    platform_lock();
+    bool authenticated = app_state.view.authenticated;
+    app_state.view.authenticated = true;
+    app_state.shutting_down = true;
+    platform_unlock();
+
+    CHECK(!app_rec_seed_search("example", SEARCH_SONGS));
+
+    platform_lock();
+    CHECK(!app_state.view.rec_seed_browser.loading);
+    CHECK(app_state.view.rec_seed_browser.error[0]);
+    app_state.shutting_down = false;
+    app_state.view.authenticated = authenticated;
+    platform_unlock();
+
+    CHECK(app_rec_seed_search("", SEARCH_SONGS));
+}
+
 static TEST_NOINLINE void test_mix_builder_scene(void) {
     Scene scene;
     scene_init(&scene);
@@ -3457,6 +3534,7 @@ int main(void) {
     test_playlist_queue_and_cache();
     test_song_radio_and_art_play();
     test_playlist_sorting_and_settings();
+    test_rejected_song_search();
     test_mix_builder_scene();
     printf("PASS: %u interaction checks (native scene layout, hit testing, input, animation settling, "
            "deferred commands)\n",

@@ -91,7 +91,7 @@ void mini_player_draw(MiniPlayer *mini, Canvas *canvas, float width, float heigh
                         DARK_MUTED);
         }
 
-        const char *title = track->title[0] ? track->title : "Nothing playing yet";
+        const char *title = track->title[0] ? track->title : "Nothing playing";
         canvas->text(canvas->context, title, (Rect){18, art.y + size + 9, width - 36, 25}, 17,
                      TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
         canvas->text(canvas->context, track->artist, (Rect){18, art.y + size + 34, width - 36, 20}, 12,

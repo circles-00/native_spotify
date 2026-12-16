@@ -31,11 +31,11 @@ Both passes are assembled off-screen and presented with one final window blit;
 never present a textless intermediate frame during hover redraws.
 
 Home uses Liked Songs and playlist shortcuts, with separate playlist, recent
-album, and saved album shelves. The recent albums come from the documented recently
+track, and saved album shelves. The recent tracks come from the documented recently
 played endpoint, not a reconstruction of Spotify's private Home feed. Artist
 cards open album/single browsing; only song selection or explicit player controls
-start playback. Queue and Devices have toggleable native side panels. Friends
-and Lyrics toggles show their public-API limitation rather than invented content.
+start playback. Queue and Devices have toggleable native side panels. Friend Activity
+explains the Spotify API limitation. Lyrics use LRCLIB when available.
 
 Inter is bundled under its included OFL license. Spotify Mix and Spotify's private Home/recommendation
 feed are not bundled or reproduced. Gradient collection icons are fallbacks;

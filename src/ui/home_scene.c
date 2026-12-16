@@ -165,7 +165,7 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                                   "",
                                                   "",
                                                   "",
-                                                  "Songs you listen to will appear here.",
+                                                  "Play a song to see it here.",
                                                   "Your playlists will appear here.",
                                                   "Save albums to find them here."};
 
@@ -176,7 +176,7 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             continue;
         }
 
-        label(canvas, titles[shelf], (Rect){x, top, width - 82, 24}, 16, TEXT_BOLD, DARK_TEXT);
+        label(canvas, titles[shelf], (Rect){x, top, width - 82, 24}, 18, TEXT_BOLD, DARK_TEXT);
 
         if (!scene_home_item(view, shelf * HOME_SHELF_COLUMNS)) {
             label(canvas, empty[shelf], (Rect){x, top + 24, width, 23}, 12, 0, DARK_MUTED);
@@ -205,11 +205,10 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         unsigned shelf = i / HOME_SHELF_COLUMNS;
         Rect rect = scene->hits[id].rect;
         canvas->box(canvas->context, rect, 6, color_mix(DARK_BODY, DARK_TILE, scene->hover[id]));
-        float art = rect.w - 18;
+        float art = rect.w - 20;
         cover(canvas, item, (Rect){rect.x + 10, rect.y + 10, art, art},
               shelf == 0 || shelf == 1 || shelf == 2 || shelf == 4 || shelf == 6 ? ICON_PLAYLIST : ICON_ALBUM);
-        label(canvas, item->title, (Rect){rect.x + 10, rect.y + art + 18, art, 17}, 12, TEXT_BOLD, DARK_TEXT);
-        canvas->text(canvas->context, item->detail, (Rect){rect.x + 10, rect.y + art + 35, art, 30}, 11, 0,
-                     DARK_MUTED);
+        label(canvas, item->title, (Rect){rect.x + 10, rect.y + art + 18, art, 18}, 13, TEXT_BOLD, DARK_TEXT);
+        label(canvas, item->detail, (Rect){rect.x + 10, rect.y + art + 37, art, 18}, 12, 0, DARK_MUTED);
     }
 }

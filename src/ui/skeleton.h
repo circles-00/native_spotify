@@ -26,9 +26,9 @@ static inline void skeleton_row(Canvas *canvas, Rect rect, float cover_x, float 
     skeleton_block(canvas, (Rect){rect.x + text_x, middle + 6, width * .64f, 8}, 4);
 }
 
-static inline void skeleton_card(Canvas *canvas, Rect rect, bool circle, float cover_size) {
+static inline void skeleton_card(Canvas *canvas, Rect rect, bool circle) {
     canvas->box(canvas->context, rect, 8, DARK_TILE);
-    float side = cover_size ? cover_size : rect.w - 24;
+    float side = rect.w - 24;
     skeleton_block(canvas, (Rect){rect.x + 12, rect.y + 12, side, side}, circle ? side / 2 : 6);
     skeleton_block(canvas, (Rect){rect.x + 12, rect.y + side + 24, (rect.w - 24) * .76f, 12}, 4);
     skeleton_block(canvas, (Rect){rect.x + 12, rect.y + side + 45, (rect.w - 24) * .54f, 9}, 4);
