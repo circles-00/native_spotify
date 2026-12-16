@@ -551,23 +551,26 @@ static void layout_main_list(Scene *scene, const View *view) {
         }
 
         float right = scene->content.x + scene->content.w - 24;
-        Rect filter = {right - 240, controls_y + 6, 240, 32};
+        bool playlist_controls = scene->section == BROWSE_PLAYLIST_TRACKS &&
+                                 spotify_id_valid(view->list.request.id) &&
+                                 controls_y + 38 > scene->content.y && controls_y + 6 < bottom;
+        float add_x = x + (scene->playlist_editing ? 214 : 136);
+        float add_width = right - add_x >= 232 ? 108 : 32;
+        float filter_width = 240;
+
+        if (playlist_controls && right - filter_width < add_x + add_width + 12) {
+            filter_width = right - add_x - add_width - 12;
+        }
+
+        Rect filter = {right - filter_width, controls_y + 6, filter_width, 32};
         bool filter_visible = arrangeable && filter.y >= scene->content.y && filter.y + filter.h <= bottom;
         hit(scene, HIT_LIST_FILTER, filter, filter_visible);
         hit(scene, HIT_LIST_FILTER_CLEAR, (Rect){filter.x + filter.w - 30, filter.y + 4, 24, 24},
             filter_visible && scene->list_filter[0]);
 
-        bool playlist_controls = scene->section == BROWSE_PLAYLIST_TRACKS &&
-                                 spotify_id_valid(view->list.request.id) &&
-                                 controls_y + 38 > scene->content.y && controls_y + 6 < bottom;
-
         if (playlist_controls) {
             hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 96, controls_y + 6, 32, 32}, true);
-            float add_x = x + (scene->playlist_editing ? 214.0f : 136.0f);
-
-            if (add_x + 108.0f <= (filter_visible ? filter.x - 12.0f : right)) {
-                hit(scene, HIT_PLAYLIST_ADD_SONG, (Rect){add_x, controls_y + 6, 108, 32}, true);
-            }
+            hit(scene, HIT_PLAYLIST_ADD_SONG, (Rect){add_x, controls_y + 6, add_width, 32}, true);
 
             if (scene->playlist_editing) {
                 hit(scene, HIT_PLAYLIST_EDIT, (Rect){x + 136, controls_y + 6, 70, 32}, true);
@@ -582,7 +585,10 @@ static void layout_main_list(Scene *scene, const View *view) {
         bool header_visible = arrangeable && header_y >= scene->content.y && header_y + 26 <= bottom;
         hit(scene, HIT_SORT_INDEX, (Rect){x, header_y, 30, 26}, header_visible);
         hit(scene, HIT_SORT_TITLE, (Rect){x + 34, header_y, 120, 26}, header_visible);
-        hit(scene, HIT_SORT_ALBUM, (Rect){x + scene->content.w * .53f - 6, header_y, 120, 26}, header_visible);
+        float album_x = x + scene->content.w * .53f - 6;
+        float album_width = right - 68 - album_x;
+        hit(scene, HIT_SORT_ALBUM, (Rect){album_x, header_y, album_width < 120 ? album_width : 120, 26},
+            header_visible);
         hit(scene, HIT_SORT_DURATION, (Rect){scene->content.x + scene->content.w - 92, header_y, 60, 26},
             header_visible);
     }
@@ -697,6 +703,22 @@ static float library_width(const Scene *scene, float width) {
 static float panel_width(const Scene *scene, float width, float rail) {
     float preferred = scene->panel_width > 0 ? scene->panel_width : width < 1080 ? 266 : 320;
     return clamp_width(preferred, PANEL_MIN_WIDTH, scene_panel_max(width, rail));
+}
+
+void scene_layout_notice(Scene *scene, float measured) {
+    scene->notice_text_width = measured;
+    float available = scene->content.w - 48;
+    float width = measured + 56;
+    float height = 38;
+
+    if (width > available) {
+        width = available;
+        height = 58;
+    }
+
+    Rect notice = {scene->content.x + (scene->content.w - width) / 2,
+                   scene->content.y + scene->content.h - height - 16, width, height};
+    hit(scene, HIT_DISMISS_STATUS, notice, true);
 }
 
 void scene_layout(Scene *scene, const View *view, float width, float height) {
@@ -891,9 +913,19 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     bool expanded = !scene->library_collapsed;
     hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);
     hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 56, expanded ? rail - 50 : rail - 22, 30}, true);
-    hit(scene, HIT_PLAYLISTS, (Rect){11, 93, 66, 27}, expanded);
-    hit(scene, HIT_ALBUMS, (Rect){82, 93, 63, 27}, expanded);
-    hit(scene, HIT_ARTISTS, (Rect){150, 93, rail < 200 ? 38 : 58, 27}, expanded);
+
+    float chips_width = rail - 22;
+
+    if (chips_width > 201) {
+        chips_width = 201;
+    }
+
+    float gap = 4;
+    float chip = (chips_width - 2 * gap) / 3;
+    hit(scene, HIT_PLAYLISTS, (Rect){11, 93, chip + 5, 27}, expanded);
+    hit(scene, HIT_ALBUMS, (Rect){16 + chip + gap, 93, chip, 27}, expanded);
+    hit(scene, HIT_ARTISTS, (Rect){16 + 2 * (chip + gap), 93, chip - 5, 27}, expanded);
+
     hit(scene, HIT_LIBRARY_FILTER, (Rect){11, 126, rail - 22, 28}, expanded);
     hit(scene, HIT_LIBRARY_FILTER_CLEAR, (Rect){rail - 35, 130, 20, 20},
         expanded && scene->library_filter[0] != 0);
@@ -991,7 +1023,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     layout_search_history(scene, view);
 
     const char *title = view->playback.title[0] ? view->playback.title : "Nothing playing";
-    const char *artist = view->playback.title[0] ? view->playback.artist : "Choose a song to start listening";
+    const char *artist = view->playback.title[0] ? view->playback.artist : "Choose a song";
     float title_w = scene->player_title_w;
     float artist_w = scene->player_artist_w;
 
@@ -1011,6 +1043,12 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
                 scene->hits[i].enabled = false;
             }
         }
+    }
+
+    if (view->status[0] && !scene->lyrics_fullscreen) {
+        float measured =
+            scene->notice_text_width > 0 ? scene->notice_text_width : utf8_codepoints(view->status) * 7.0f;
+        scene_layout_notice(scene, measured);
     }
 
     layout_popups(scene, view, width, height);

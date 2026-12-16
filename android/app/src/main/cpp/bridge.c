@@ -795,7 +795,7 @@ JNIEXPORT jintArray JNICALL Java_app_nativespotify_NativeIcons_render(JNIEnv *jn
                                                                       jfloat size, jfloat scale) {
     (void)self;
 
-    if (icon < 0 || icon > (jint)ICON_MUTE || size <= 0.0f || scale <= 0.0f) {
+    if (icon < 0 || icon > (jint)ICON_SONG || size <= 0.0f || scale <= 0.0f) {
         return NULL;
     }
 

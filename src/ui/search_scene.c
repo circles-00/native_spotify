@@ -186,14 +186,9 @@ static void cover(Canvas *canvas, const CatalogItem *item, Rect rect, float non_
     float radius = item->kind == ITEM_ARTIST ? rect.w / 2 : non_artist_radius;
     Icon fallback = item->kind == ITEM_ARTIST     ? ICON_USER
                     : item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST
+                    : item->kind == ITEM_TRACK    ? ICON_SONG
                                                   : ICON_ALBUM;
-
-    if (!canvas_artwork(canvas, item->artwork, rect, radius)) {
-        canvas->box(canvas->context, rect, radius, DARK_HOVER);
-        canvas_icon(canvas, fallback,
-                    (Rect){rect.x + rect.w * .3f, rect.y + rect.h * .3f, rect.w * .4f, rect.h * .4f},
-                    DARK_MUTED);
-    }
+    canvas_cover(canvas, item->artwork, rect, radius, fallback);
 }
 
 static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *item, bool top, bool song,

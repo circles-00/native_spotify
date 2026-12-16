@@ -2122,6 +2122,24 @@ void app_library_filter(const char *text) {
     app_wake();
 }
 
+void app_dismiss_status(const View *shown) {
+    platform_lock();
+
+    // A worker may have replaced the notice since the last frame.
+    bool current = shown->session_revision == app_state.view.session_revision &&
+                   !strcmp(shown->status, app_state.view.status);
+
+    if (current) {
+        app_state.view.status[0] = 0;
+    }
+
+    platform_unlock();
+
+    if (current) {
+        app_wake();
+    }
+}
+
 void app_snapshot_into(View *out) {
     if (!out) {
         return;

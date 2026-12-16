@@ -8,6 +8,7 @@
 #include "ui/dark_palette.h"
 #include "ui/scene.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1682,7 +1683,7 @@ static TEST_NOINLINE void test_rendering(void) {
                  i + 1);
     }
 
-    for (unsigned state = 0; state < 30; ++state) {
+    for (unsigned state = 0; state < 31; ++state) {
         unsigned width = state == 9                                               ? 1600
                          : state == 2 || state == 5 || state == 10 || state == 11 ? 960
                                                                                   : 1280;
@@ -1841,15 +1842,38 @@ static TEST_NOINLINE void test_rendering(void) {
 
             view.rec_preview.loading = state == 26;
             scene.builder_search_due = state == 26 ? 1 : 0;
-            scene.add_song_open = state >= 28;
+            scene.add_song_open = state == 28 || state == 29;
             scene.add_song_due = state == 28 ? 1 : 0;
             snprintf(scene.add_song_query, sizeof(scene.add_song_query), "Example");
             view.rec_seed_browser.count = state == 28 ? 6 : 0;
         }
 
+        if (state == 30) {
+            scene.section = BROWSE_PLAYLIST_TRACKS;
+            scene.panel = PANEL_QUEUE;
+            scene.panel_width = PANEL_MAX_WIDTH;
+            scene.library_width = 340;
+            scene.playlist_editing = true;
+            copy_utf8(scene.playlist_rename, sizeof(scene.playlist_rename), "Evening rotation");
+            view.list.request.kind = BROWSE_PLAYLIST_TRACKS;
+            copy_utf8(view.list.request.id, sizeof(view.list.request.id), "0123456789abcdefghijkl");
+            view.list.loaded = true;
+        }
+
         view.loading_intro = state == 21;
         view.authenticated = state != 1 && state != 2;
         scene_layout(&scene, &view, (float)width, (float)height);
+
+        if (state == 30) {
+            Rect save = scene.hits[HIT_PLAYLIST_EDIT].rect;
+            Rect add = scene.hits[HIT_PLAYLIST_ADD_SONG].rect;
+            Rect filter = scene.hits[HIT_LIST_FILTER].rect;
+            Rect album = scene.hits[HIT_SORT_ALBUM].rect;
+            CHECK(scene.content.w == CONTENT_MIN_WIDTH);
+            CHECK(scene.hits[HIT_PLAYLIST_ADD_SONG].enabled && scene.hits[HIT_LIST_FILTER].enabled);
+            CHECK(save.x + save.w < add.x && add.x + add.w < filter.x);
+            CHECK(filter.w >= 110 && album.x + album.w <= scene.hits[HIT_SORT_DURATION].rect.x);
+        }
 
         if (state == 26) {
             CHECK(!scene.hits[HIT_BUILDER_RESULT_FIRST].enabled);
@@ -1948,7 +1972,8 @@ static TEST_NOINLINE void test_rendering(void) {
                 "native-profile-menu-fixture.png",    "native-collapsed-library-fixture.png",
                 "native-resized-panels-fixture.png",  "native-mixtape-fixture.png",
                 "native-mixtape-loading.png",         "native-mixtape-advanced.png",
-                "native-add-song-loading.png",        "native-add-song-empty.png"};
+                "native-add-song-loading.png",        "native-add-song-empty.png",
+                "native-narrow-playlist.png"};
             snprintf(path, sizeof(path), "%s/%s", directory, names[state]);
             CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
         }
@@ -3310,6 +3335,60 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     app_reset_session();
 }
 
+static TEST_NOINLINE void test_compact_library_and_home(void) {
+    Scene scene;
+    scene_init(&scene);
+    View view = {.authenticated = true, .recent_count = 8};
+    const unsigned widths[] = {960, 1080, 1280, 1600};
+
+    for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i) {
+        scene_layout(&scene, &view, widths[i], 800);
+        Rect playlists = scene.hits[HIT_PLAYLISTS].rect;
+        Rect albums = scene.hits[HIT_ALBUMS].rect;
+        Rect artists = scene.hits[HIT_ARTISTS].rect;
+
+        CHECK(playlists.x + playlists.w < albums.x && albums.x + albums.w < artists.x);
+        CHECK(artists.w >= 48 && artists.x + artists.w <= scene.sidebar.w - 10);
+        CHECK(scene_hit(&scene, artists.x + artists.w - 1, artists.y + 10) == HIT_ARTISTS);
+
+        unsigned first = HIT_CARD_FIRST + 5 * HOME_SHELF_COLUMNS;
+        Rect left = scene.hits[first].rect;
+        Rect right = left;
+
+        for (unsigned j = 1; j < HOME_SHELF_COLUMNS && scene.hits[first + j].enabled; ++j) {
+            right = scene.hits[first + j].rect;
+        }
+
+        CHECK(left.x + 8 == scene.hits[HIT_HOME_QUICK_FIRST].rect.x);
+        CHECK(fabsf(right.x + right.w - 8 - (scene.content.x + scene.content.w - 24)) < 1);
+    }
+}
+
+static TEST_NOINLINE void test_status_notice(void) {
+    Scene scene;
+    scene_init(&scene);
+    View view = app_snapshot();
+    view.authenticated = true;
+    copy_utf8(view.status, sizeof(view.status), "Saved to your library");
+    scene_layout(&scene, &view, 960, 640);
+
+    Rect notice = scene.hits[HIT_DISMISS_STATUS].rect;
+    CHECK(scene_hit(&scene, notice.x + 10, notice.y + 10) == HIT_DISMISS_STATUS);
+    CHECK(scene_hit(&scene, notice.x + notice.w - 20, notice.y + 18) == HIT_DISMISS_STATUS);
+
+    app_set_status(view.session_revision, "Newer message");
+    scene_activate(&scene, &view, HIT_DISMISS_STATUS);
+    app_snapshot_into(&view);
+    CHECK(!strcmp(view.status, "Newer message"));
+
+    scene_activate(&scene, &view, HIT_DISMISS_STATUS);
+    app_snapshot_into(&view);
+    CHECK(!view.status[0]);
+    view.authenticated = true;
+    scene_layout(&scene, &view, 960, 640);
+    CHECK(!scene.hits[HIT_DISMISS_STATUS].enabled);
+}
+
 static TEST_NOINLINE void test_rejected_song_search(void) {
     platform_lock();
     bool authenticated = app_state.view.authenticated;
@@ -3534,6 +3613,8 @@ int main(void) {
     test_playlist_queue_and_cache();
     test_song_radio_and_art_play();
     test_playlist_sorting_and_settings();
+    test_compact_library_and_home();
+    test_status_notice();
     test_rejected_song_search();
     test_mix_builder_scene();
     printf("PASS: %u interaction checks (native scene layout, hit testing, input, animation settling, "

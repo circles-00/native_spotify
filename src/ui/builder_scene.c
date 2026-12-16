@@ -524,12 +524,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
             Rect art = {row.x + 8.0f, row.y + 6.0f, 38.0f, 38.0f};
 
-            if (!canvas_artwork(canvas, item->artwork, art, 6.0f)) {
-                canvas->box(canvas->context, art, 6.0f, DARK_CHROME);
-                canvas_icon(canvas,
-                            item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST : ICON_ALBUM,
-                            (Rect){art.x + 10.0f, art.y + 10.0f, 18.0f, 18.0f}, DARK_MUTED);
-            }
+            Icon fallback = item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST
+                            : item->kind == ITEM_ALBUM  ? ICON_ALBUM
+                                                        : ICON_SONG;
+            canvas_cover(canvas, item->artwork, art, 6, fallback);
 
             float text_x = row.x + 56.0f;
             float text_w = row.w - (is_track ? 146.0f : 94.0f);
@@ -829,11 +827,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         Rect art = {row.x + 36.0f, row.y + 6.0f, 38.0f, 38.0f};
 
-        if (!canvas_artwork(canvas, track->artwork, art, 5.0f)) {
-            canvas->box(canvas->context, art, 5.0f, DARK_CHROME);
-            canvas_icon(canvas, ICON_ALBUM, (Rect){art.x + 10.0f, art.y + 10.0f, 18.0f, 18.0f}, DARK_MUTED);
-        }
-
+        canvas_cover(canvas, track->artwork, art, 5, ICON_SONG);
         canvas_song_play(canvas, art, 5.0f, hover, track->playable);
 
         bool playing = view->playback.uri[0] && track->id[0] && strstr(view->playback.uri, track->id) != NULL;

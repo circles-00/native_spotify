@@ -9,17 +9,6 @@ static void label(Canvas *canvas, const char *value, Rect rect, float size, bool
     canvas->text(canvas->context, value, rect, size, bold ? TEXT_BOLD : 0, color);
 }
 
-static void draw_thumb(Canvas *canvas, const char *url, Rect rect, float radius, Icon fallback) {
-    if (canvas_artwork(canvas, url, rect, radius)) {
-        return;
-    }
-
-    canvas->box(canvas->context, rect, radius, DARK_TILE);
-    canvas_icon(canvas, fallback,
-                (Rect){rect.x + rect.w * .25f, rect.y + rect.h * .25f, rect.w * .5f, rect.h * .5f},
-                DARK_MUTED);
-}
-
 Icon panel_device_icon(const View *view, const Device *device) {
     if (view->engine_device_id[0] && !strcmp(device->id, view->engine_device_id)) {
         return ICON_DEVICE;
@@ -371,7 +360,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             Rect row = scene->hits[id].rect;
             const CatalogItem *item = &view->recent[i];
             canvas->box(canvas->context, row, 6, color_mix(DARK_CHROME, DARK_HOVER, scene->hover[id]));
-            draw_thumb(canvas, item->artwork, (Rect){row.x + 7, row.y + 5, 32, 32}, 4, ICON_ALBUM);
+            canvas_cover(canvas, item->artwork, (Rect){row.x + 7, row.y + 5, 32, 32}, 4, ICON_SONG);
             label(canvas, item->title, (Rect){row.x + 45, row.y + 5, row.w - 55, 19}, 13, false, DARK_TEXT);
             label(canvas, item->detail, (Rect){row.x + 45, row.y + 23, row.w - 55, 17}, 11, false,
                   DARK_MUTED);
@@ -406,7 +395,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         if (view->playback.title[0]) {
             Rect now_art = {rect.x + 19, rect.y + 119, 32, 32};
-            draw_thumb(canvas, view->playback.artwork, now_art, 4, ICON_ALBUM);
+            canvas_cover(canvas, view->playback.artwork, now_art, 4, ICON_SONG);
             label(canvas, view->playback.title, (Rect){rect.x + 57, rect.y + 118, rect.w - 108, 19}, 13,
                   false, DARK_ACCENT);
             label(canvas, view->playback.artist, (Rect){rect.x + 57, rect.y + 136, rect.w - 108, 16}, 11,
@@ -416,7 +405,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 char now_dur[24];
                 snprintf(now_dur, sizeof(now_dur), "%u:%02u", view->playback.duration_ms / 60000,
                          view->playback.duration_ms / 1000 % 60);
-                label(canvas, now_dur, (Rect){rect.x + rect.w - 48, rect.y + 128, 34, 17}, 11, false,
+                label(canvas, now_dur, (Rect){rect.x + rect.w - 48, rect.y + 128, 34, 17}, 12, false,
                       DARK_MUTED);
             }
         } else {
@@ -454,7 +443,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 continue;
             }
 
-            draw_thumb(canvas, item->artwork, cover, 4, ICON_ALBUM);
+            canvas_cover(canvas, item->artwork, cover, 4, ICON_SONG);
             canvas_song_play(canvas, cover, 4, scene->hover[id], item_can_play(item));
 
             // A green edge marks songs the listener queued themselves.
@@ -484,13 +473,13 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 sub_w -= 14;
             }
 
-            label(canvas, item->detail, (Rect){sub_x, cover.y + 17, sub_w, 17}, 11, false, DARK_MUTED);
+            label(canvas, item->detail, (Rect){sub_x, cover.y + 17, sub_w, 17}, 12, false, DARK_MUTED);
 
             if (item->duration_known) {
                 char dur[24];
                 snprintf(dur, sizeof(dur), "%u:%02u", item->duration_ms / 60000,
                          item->duration_ms / 1000 % 60);
-                label(canvas, dur, (Rect){rect.x + rect.w - 48, cover.y + 9, 34, 17}, 11, false, DARK_MUTED);
+                label(canvas, dur, (Rect){rect.x + rect.w - 48, cover.y + 9, 34, 17}, 12, false, DARK_MUTED);
             }
         }
 

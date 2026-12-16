@@ -154,15 +154,9 @@ void collection_scene_layout(Scene *scene, const View *view) {
     app_viewport(scene->first_row);
 }
 
-static void cover(Canvas *canvas, const char *url, Rect rect, bool circle) {
-    float radius = circle ? rect.w / 2 : (rect.w >= 120 ? 6.0f : 4.0f);
-
-    if (!canvas_artwork(canvas, url, rect, radius)) {
-        canvas->box(canvas->context, rect, radius, 0x343b3a);
-        canvas_icon(canvas, circle ? ICON_USER : ICON_ALBUM,
-                    (Rect){rect.x + rect.w * .3f, rect.y + rect.h * .3f, rect.w * .4f, rect.h * .4f},
-                    DARK_MUTED);
-    }
+static void cover(Canvas *canvas, const char *url, Rect rect, Icon icon) {
+    float radius = icon == ICON_USER ? rect.w / 2 : (rect.w >= 120 ? 6.0f : 4.0f);
+    canvas_cover(canvas, url, rect, radius, icon);
 }
 
 static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, const CatalogItem *item,
@@ -196,7 +190,7 @@ static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, cons
     float left = rect.x + 52;
 
     Rect art = scene_song_art(scene, id);
-    cover(canvas, item->artwork[0] ? item->artwork : scene->collection_artwork, art, false);
+    cover(canvas, item->artwork[0] ? item->artwork : scene->collection_artwork, art, ICON_SONG);
     canvas_song_play(canvas, art, 4, hover, item_can_play(item));
     left += 48;
 
@@ -241,7 +235,7 @@ static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogIt
 
     canvas->box(canvas->context, rect, 6, color_mix(DARK_BODY, DARK_HOVER, scene->hover[id]));
     Rect art = {rect.x + 12, rect.y + 12, rect.w - 24, rect.w - 24};
-    cover(canvas, item->artwork, art, false);
+    cover(canvas, item->artwork, art, item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST : ICON_ALBUM);
     label(canvas, item->title, (Rect){rect.x + 12, art.y + art.h + 10, rect.w - 24, 22}, 14, true, DARK_TEXT);
 
     char detail[320];
@@ -280,7 +274,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     if (album || profile) {
         float side = hero - 48;
-        cover(canvas, image, (Rect){x, y + 24, side, side}, profile);
+        cover(canvas, image, (Rect){x, y + 24, side, side}, profile ? ICON_USER : ICON_ALBUM);
         float left = x + side + 24;
         float available = bounds.x + bounds.w - 24 - left;
         const char *kind_text = profile                                                 ? "Profile"
@@ -333,7 +327,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     if (!album && !profile) {
         float side = hero - 48;
-        cover(canvas, image, (Rect){x, y + 24, side, side}, true);
+        cover(canvas, image, (Rect){x, y + 24, side, side}, ICON_USER);
         float left = x + side + 24;
         float available = bounds.x + bounds.w - 24 - left;
         label(canvas, "Artist", (Rect){left, y + hero - 146, available, 22}, 13, true, DARK_TEXT);

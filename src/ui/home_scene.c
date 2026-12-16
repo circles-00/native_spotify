@@ -23,13 +23,13 @@ static unsigned quick_count(const View *view) {
 }
 
 void home_scene_layout(Scene *scene, const View *view) {
-    float x = scene->content.x + 21;
-    float width = scene->content.w - 42;
+    float x = scene->content.x + 24;
+    float width = scene->content.w - 48;
     unsigned columns = width >= 900 ? 4 : 2;
     unsigned count = quick_count(view);
     float tile = (width - (columns - 1) * 9) / columns;
     float shelf_y = 58 + ((count + columns - 1) / columns) * 59 + 18;
-    unsigned shelf_columns = (unsigned)((width + 16) / 153);
+    unsigned shelf_columns = (unsigned)((width + 16) / 146);
 
     if (shelf_columns < 2) {
         shelf_columns = 2;
@@ -39,11 +39,13 @@ void home_scene_layout(Scene *scene, const View *view) {
         shelf_columns = HOME_SHELF_COLUMNS;
     }
 
-    float card = (width - (shelf_columns - 1) * 10) / shelf_columns;
+    // Align outer artwork edges with the shortcuts. The 8 px hover padding sits outside the artwork.
+    float card = (width + 16) / shelf_columns;
 
-    if (card > 149) {
-        card = 149;
+    if (card > 212) {
+        card = 212;
     }
+
     float headings[HOME_SHELF_COUNT];
 
     for (unsigned shelf = 0; shelf < HOME_SHELF_COUNT; ++shelf) {
@@ -94,31 +96,16 @@ void home_scene_layout(Scene *scene, const View *view) {
 
             if (scene_home_item(view, index)) {
                 place(scene, (HitId)(HIT_CARD_FIRST + index),
-                      (Rect){x + i * (card + 10), y + headings[shelf] + 31, card, card + 44});
+                      (Rect){x - 8 + i * card, y + headings[shelf] + 28, card, card + 46});
             }
         }
     }
 }
 
-static void cover(Canvas *canvas, const CatalogItem *item, Rect rect, Icon fallback) {
-    if (!canvas_artwork(canvas, item ? item->artwork : NULL, rect, 6)) {
-        if (fallback == ICON_HEART) {
-            canvas->gradient(canvas->context, rect, 6, DARK_LIKED_FROM, DARK_LIKED_TO);
-        } else {
-            canvas->box(canvas->context, rect, 6, DARK_HOVER);
-        }
-
-        float size = rect.w <= 53 ? 23 : 34;
-        canvas_icon(canvas, fallback,
-                    (Rect){rect.x + (rect.w - size) / 2, rect.y + (rect.h - size) / 2, size, size},
-                    DARK_TEXT);
-    }
-}
-
 void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     Rect bounds = scene->content;
-    float x = bounds.x + 21;
-    float width = bounds.w - 42;
+    float x = bounds.x + 24;
+    float width = bounds.w - 48;
     float y = bounds.y - scene->home_scroll;
     time_t now = time(NULL);
     struct tm *local = localtime(&now);
@@ -147,7 +134,8 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         Rect rect = scene->hits[id].rect;
         const CatalogItem *item = scene_home_quick_item(view, i);
         canvas->box(canvas->context, rect, 6, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
-        cover(canvas, item, (Rect){rect.x, rect.y, 53, 53}, item ? ICON_PLAYLIST : icons[i < 4 ? i : 2]);
+        canvas_cover(canvas, item ? item->artwork : NULL, (Rect){rect.x, rect.y, 53, 53}, 6,
+                     item ? ICON_PLAYLIST : icons[i < 4 ? i : 2]);
         label(canvas, item ? item->title : shortcuts[i < 4 ? i : 2],
               (Rect){rect.x + 64, rect.y, rect.w - 75, rect.h}, 13, TEXT_BOLD, DARK_TEXT);
     }
@@ -176,7 +164,7 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             continue;
         }
 
-        label(canvas, titles[shelf], (Rect){x, top, width - 82, 24}, 18, TEXT_BOLD, DARK_TEXT);
+        label(canvas, titles[shelf], (Rect){x, top, width - 82, 24}, 20, TEXT_BOLD, DARK_TEXT);
 
         if (!scene_home_item(view, shelf * HOME_SHELF_COLUMNS)) {
             label(canvas, empty[shelf], (Rect){x, top + 24, width, 23}, 12, 0, DARK_MUTED);
@@ -202,13 +190,14 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             continue;
         }
 
-        unsigned shelf = i / HOME_SHELF_COLUMNS;
+        Icon fallback = item->kind == ITEM_TRACK   ? ICON_SONG
+                        : item->kind == ITEM_ALBUM ? ICON_ALBUM
+                                                   : ICON_PLAYLIST;
         Rect rect = scene->hits[id].rect;
         canvas->box(canvas->context, rect, 6, color_mix(DARK_BODY, DARK_TILE, scene->hover[id]));
-        float art = rect.w - 20;
-        cover(canvas, item, (Rect){rect.x + 10, rect.y + 10, art, art},
-              shelf == 0 || shelf == 1 || shelf == 2 || shelf == 4 || shelf == 6 ? ICON_PLAYLIST : ICON_ALBUM);
-        label(canvas, item->title, (Rect){rect.x + 10, rect.y + art + 18, art, 18}, 13, TEXT_BOLD, DARK_TEXT);
-        label(canvas, item->detail, (Rect){rect.x + 10, rect.y + art + 37, art, 18}, 12, 0, DARK_MUTED);
+        float art = rect.w - 16;
+        canvas_cover(canvas, item->artwork, (Rect){rect.x + 8, rect.y + 8, art, art}, 6, fallback);
+        label(canvas, item->title, (Rect){rect.x + 8, rect.y + art + 16, art, 20}, 14, TEXT_BOLD, DARK_TEXT);
+        label(canvas, item->detail, (Rect){rect.x + 8, rect.y + art + 37, art, 18}, 12, 0, DARK_MUTED);
     }
 }

@@ -84,12 +84,7 @@ void mini_player_draw(MiniPlayer *mini, Canvas *canvas, float width, float heigh
         float art_height = height - art_top - 105;
         float size = width - 36 < art_height ? width - 36 : art_height;
         Rect art = {(width - size) / 2, art_top + (art_height - size) / 2, size, size};
-        canvas->box(canvas->context, art, 10, DARK_TILE);
-
-        if (!canvas_artwork(canvas, track->artwork, art, 10)) {
-            canvas_icon(canvas, ICON_ALBUM, (Rect){art.x + (size - 48) / 2, art.y + (size - 48) / 2, 48, 48},
-                        DARK_MUTED);
-        }
+        canvas_cover(canvas, track->artwork, art, 10, ICON_SONG);
 
         const char *title = track->title[0] ? track->title : "Nothing playing";
         canvas->text(canvas->context, title, (Rect){18, art.y + size + 9, width - 36, 25}, 17,

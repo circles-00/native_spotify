@@ -647,6 +647,10 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     }
 
     switch (id) {
+    case HIT_DISMISS_STATUS:
+        app_dismiss_status(view);
+        return;
+
     case HIT_BACK:
     case HIT_FORWARD: {
         if ((id == HIT_BACK && !scene->history_index) ||

@@ -298,6 +298,7 @@ bool app_set_client_id(const char *client_id);
 void app_open_developer_dashboard(void);
 void app_open_setup_guide(void);
 void app_set_layout(float library_width, bool library_collapsed, float panel_width);
+void app_dismiss_status(const View *shown);
 void app_snapshot_into(View *out);
 View app_snapshot(void);
 

@@ -42,6 +42,31 @@ static void path(Canvas *canvas, Rect rect, const Point *source, unsigned count,
     canvas->path(canvas->context, points, count, closed, fill, stroke_weight(rect), color);
 }
 
+void canvas_cover(Canvas *canvas, const char *url, Rect rect, float radius, Icon fallback) {
+    if (rect.w <= 0 || rect.h <= 0 || canvas_artwork(canvas, url, rect, radius)) {
+        return;
+    }
+
+    Color top = fallback == ICON_PLAYLIST ? 0x384967
+                : fallback == ICON_ALBUM  ? 0x355455
+                : fallback == ICON_USER   ? 0x424858
+                                          : 0x37404d;
+    Color bottom = color_mix(top, DARK_BODY, .65f);
+    Color ink = color_mix(top, DARK_TEXT, .78f);
+
+    if (fallback == ICON_HEART) {
+        top = DARK_LIKED_FROM;
+        bottom = DARK_LIKED_TO;
+        ink = DARK_TEXT;
+    }
+
+    canvas->gradient(canvas->context, rect, radius, top, bottom);
+
+    float size = rect.w * (rect.w < 64 ? .51f : .4f);
+    Rect glyph = {rect.x + (rect.w - size) / 2, rect.y + (rect.h - size) / 2, size, size};
+    canvas_icon(canvas, fallback, glyph, ink);
+}
+
 void canvas_song_play(Canvas *canvas, Rect art, float radius, float hover, bool playable) {
     if (!playable || hover <= .05f) {
         return;
@@ -97,21 +122,33 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
         return;
 
     case ICON_ALBUM:
-        canvas->ellipse(canvas->context, (Rect){rect.x + 1.5f, rect.y + 1.5f, rect.w - 3, rect.h - 3}, false,
-                        weight, color);
         canvas->ellipse(canvas->context,
-                        (Rect){rect.x + rect.w * .38f, rect.y + rect.h * .38f, rect.w * .24f, rect.h * .24f},
-                        true, 1, color);
+                        (Rect){rect.x + rect.w * .09f, rect.y + rect.h * .09f, rect.w * .82f, rect.h * .82f},
+                        false, weight, color);
+        canvas->ellipse(canvas->context,
+                        (Rect){rect.x + rect.w * .39f, rect.y + rect.h * .39f, rect.w * .22f, rect.h * .22f},
+                        false, weight, color);
+        return;
+
+    case ICON_SONG:
+        path(canvas, rect, (Point[]){{8, 17.5f}, {8, 6}, {20, 3.5f}, {20, 15}}, 4, false, false, color);
+        path(canvas, rect, (Point[]){{8, 9}, {20, 6.5f}}, 2, false, false, color);
+        canvas->ellipse(canvas->context,
+                        (Rect){rect.x + rect.w * .08f, rect.y + rect.h * .65f, rect.w * .29f, rect.h * .23f},
+                        true, 0, color);
+        canvas->ellipse(canvas->context,
+                        (Rect){rect.x + rect.w * .58f, rect.y + rect.h * .55f, rect.w * .29f, rect.h * .23f},
+                        true, 0, color);
         return;
 
     case ICON_PLAYLIST:
-        path(canvas, rect, (Point[]){{3.5f, 5.5f}, {19.5f, 5.5f}}, 2, false, false, color);
-        path(canvas, rect, (Point[]){{3.5f, 11.5f}, {19.5f, 11.5f}}, 2, false, false, color);
-        path(canvas, rect, (Point[]){{3.5f, 17.5f}, {12.5f, 17.5f}}, 2, false, false, color);
-        path(canvas, rect, (Point[]){{17.5f, 19}, {17.5f, 13.5f}, {21, 14.5f}}, 3, false, false, color);
+        path(canvas, rect, (Point[]){{3, 5}, {21, 5}}, 2, false, false, color);
+        path(canvas, rect, (Point[]){{3, 11}, {11, 11}}, 2, false, false, color);
+        path(canvas, rect, (Point[]){{3, 17}, {8, 17}}, 2, false, false, color);
+        path(canvas, rect, (Point[]){{17, 18}, {17, 10}, {21, 11}}, 3, false, false, color);
         canvas->ellipse(canvas->context,
-                        (Rect){rect.x + rect.w * .59f, rect.y + rect.h * .72f, rect.w * .17f, rect.h * .17f},
-                        true, 1, color);
+                        (Rect){rect.x + rect.w * .49f, rect.y + rect.h * .67f, rect.w * .25f, rect.h * .21f},
+                        true, 0, color);
         return;
 
     case ICON_QUEUE:
@@ -304,10 +341,23 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
 
     case ICON_USER:
         canvas->ellipse(canvas->context,
-                        (Rect){rect.x + rect.w * .32f, rect.y + rect.h * .15f, rect.w * .36f, rect.h * .36f},
+                        (Rect){rect.x + rect.w * .33f, rect.y + rect.h * .12f, rect.w * .34f, rect.h * .34f},
                         false, weight, color);
-        path(canvas, rect, (Point[]){{4, 21}, {5, 17}, {8, 14}, {16, 14}, {19, 17}, {20, 21}}, 6, false,
-             false, color);
+        path(canvas, rect,
+             (Point[]){{4, 21},
+                       {4.2f, 19.5f},
+                       {4.8f, 18},
+                       {5.9f, 16.6f},
+                       {7.5f, 15.5f},
+                       {9.5f, 14.8f},
+                       {12, 14.5f},
+                       {14.5f, 14.8f},
+                       {16.5f, 15.5f},
+                       {18.1f, 16.6f},
+                       {19.2f, 18},
+                       {19.8f, 19.5f},
+                       {20, 21}},
+             13, false, false, color);
         return;
 
     case ICON_SETTINGS:
