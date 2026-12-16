@@ -30,6 +30,7 @@ Windows setup**; usage varies with platform and workload, and Soloist runs separ
 
 - Search songs, artists, albums and playlists, with search history and filters.
 - Browse your library, Liked Songs, artist pages, albums and recently played music.
+- Find daily mixes, recommended songs and suggested playlists on Home.
 - Build a Mixtape from songs you choose, adjust discovery and artist variety,
   then preview it, pin it to Home or save it as a Spotify playlist.
 - Filter your library, rename playlists you own and add or remove songs.
@@ -37,7 +38,9 @@ Windows setup**; usage varies with platform and workload, and Soloist runs separ
   or transfer playback to another Spotify Connect device.
 - Queue controls, shuffle, repeat, seeking, volume and synced lyrics from [LRCLIB](https://lrclib.net/).
 - Resizable side panels and a collapsible library, with your desktop layout saved.
-- Windows system media controls, keyboard navigation and native text rendering.
+- Detach the mini player from the bottom bar to keep playback controls nearby.
+- Use system media controls on Windows and MPRIS on Linux. Both desktop clients
+  support keyboard navigation and render the bundled Inter fonts natively.
 - Browser-based sign-in without a client secret. Windows and Android use the OS
   credential store. Linux stores credentials in owner-only plaintext files.
 
