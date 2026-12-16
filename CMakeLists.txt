@@ -15,6 +15,7 @@ add_library(core STATIC
   src/core/collection.c
   src/core/browse.c
   src/core/browse_cache.c
+  src/core/recommend.c
   src/core/player.c
   src/core/lyrics.c
   src/core/api.c
@@ -71,6 +72,7 @@ add_library(presentation STATIC
   src/ui/mini_player.c
   src/ui/collection_scene.c
   src/ui/settings_scene.c
+  src/ui/builder_scene.c
   src/ui/scroll.c
   src/ui/icons.c
   src/ui/canvas_raster.c

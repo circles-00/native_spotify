@@ -62,6 +62,10 @@ static void place(Scene *scene, HitId id, Rect rect, bool enabled) {
                                       rect.y < scene->content.y + scene->content.h};
 }
 
+static bool viewing_other_profile(const View *view) {
+    return view->list.request.kind == BROWSE_PROFILE_PLAYLISTS && view->list.request.query[0];
+}
+
 void collection_scene_layout(Scene *scene, const View *view) {
     bool album = scene->section == BROWSE_ALBUM_TRACKS;
     bool profile = scene->section == BROWSE_PROFILE_PLAYLISTS;
@@ -72,7 +76,7 @@ void collection_scene_layout(Scene *scene, const View *view) {
     float row_height = album ? 48 : card + 72;
     unsigned display_count = skeleton_count(&view->list, album ? 5 : columns);
     float rows_height = (album ? display_count : (display_count + columns - 1) / columns) * row_height;
-    float footer = album ? 156 : profile ? card + 140 : 32;
+    float footer = album ? 156 : 32;
     scroll_layout(&scene->main_scroll, rows_y + rows_height + footer, scene->content.h);
     scene->main_origin = rows_y;
     scene->main_row_height = row_height;
@@ -124,17 +128,6 @@ void collection_scene_layout(Scene *scene, const View *view) {
         for (unsigned i = 0; i < 3; ++i) {
             place(scene, (HitId)(HIT_DISC_ALL + i),
                   (Rect){x + i * 108, y + releases_y(scene, view) + 34, 100, 30}, true);
-        }
-    }
-
-    if (profile) {
-        place(scene, HIT_PROFILE_FOLLOWING, (Rect){x + hero - 24, y + hero - 48, width - hero + 24, 24},
-              true);
-        float following_y = y + rows_y + rows_height + 64;
-
-        for (unsigned i = 0; i < view->profile.following_count && i < columns; ++i) {
-            place(scene, (HitId)(HIT_PROFILE_ARTIST_FIRST + i),
-                  (Rect){x + i * (card + 16), following_y, card, card + 72}, true);
         }
     }
 
@@ -239,7 +232,7 @@ static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, cons
           13, false, 0xb3b3b3);
 }
 
-static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *item, bool artist) {
+static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *item) {
     Rect rect = scene->hits[id].rect;
 
     if (rect.w <= 0 || rect.y + rect.h <= scene->content.y || rect.y >= scene->content.y + scene->content.h) {
@@ -248,29 +241,35 @@ static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogIt
 
     canvas->box(canvas->context, rect, 6, color_mix(DARK_BODY, DARK_HOVER, scene->hover[id]));
     Rect art = {rect.x + 12, rect.y + 12, rect.w - 24, rect.w - 24};
-    cover(canvas, item->artwork, art, artist);
+    cover(canvas, item->artwork, art, false);
     label(canvas, item->title, (Rect){rect.x + 12, art.y + art.h + 10, rect.w - 24, 22}, 14, true, 0xffffff);
 
     char detail[320];
     snprintf(detail, sizeof(detail), "%s%s%s", item->release_date, item->release_date[0] ? " · " : "",
-             artist                ? "Artist"
-             : item->album_type[0] ? item->album_type
-                                   : item->detail);
+             item->album_type[0] ? item->album_type : item->detail);
     label(canvas, detail, (Rect){rect.x + 12, art.y + art.h + 34, rect.w - 24, 22}, 12, false, 0xb3b3b3);
 }
 
 void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     bool album = scene->section == BROWSE_ALBUM_TRACKS;
     bool profile = scene->section == BROWSE_PROFILE_PLAYLISTS;
+    bool other_profile = profile && viewing_other_profile(view);
+    const ProfileInfo *own_profile = &view->profile;
     Rect bounds = scene->content;
     float x = bounds.x + 24;
     float y = bounds.y - scene->main_scroll.offset;
     float hero = hero_height(scene);
     float width = bounds.w - 48;
-    const char *title = profile ? (view->profile.loaded ? view->profile.name : "Your profile")
-                        : view->details.item.title[0] ? view->details.item.title
-                                                      : scene->collection;
-    const char *image = profile ? view->profile.artwork : view->details.item.artwork;
+    const char *title = view->details.item.title[0] ? view->details.item.title : scene->collection;
+
+    if (profile) {
+        const char *name = other_profile ? view->viewed_profile.name : own_profile->name;
+        title = name[0] ? name : other_profile ? view->list.request.query : "Your profile";
+    }
+
+    const char *image = other_profile ? view->viewed_profile.artwork
+                        : profile     ? own_profile->artwork
+                                      : view->details.item.artwork;
     Color tint = profile ? 0x405852 : 0x354c57;
 
     artwork_color(image, &tint);
@@ -326,31 +325,9 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
 
         if (profile) {
-            label(canvas, kind_text, (Rect){left, y + hero - 138, available, 20}, 13, true, 0xffffff);
-            label(canvas, title, (Rect){left, y + hero - 114, available, 58},
+            label(canvas, kind_text, (Rect){left, y + hero - 104, available, 20}, 13, true, 0xffffff);
+            label(canvas, title, (Rect){left, y + hero - 80, available, 58},
                   strlen(title) > 28 || available < 400 ? 30 : 42, true, 0xffffff);
-
-            char stats[192];
-
-            if (view->profile.permission_required) {
-                snprintf(stats, sizeof(stats), "Enable following permissions");
-            } else if (view->profile.followers_known && view->profile.following_known) {
-                snprintf(stats, sizeof(stats), "%llu followers · %u following",
-                         (unsigned long long)view->profile.followers, view->profile.following_total);
-            } else if (view->profile.followers_known) {
-                snprintf(stats, sizeof(stats), "%llu followers · View followed artists",
-                         (unsigned long long)view->profile.followers);
-            } else if (view->profile.following_known) {
-                snprintf(stats, sizeof(stats), "%u following", view->profile.following_total);
-            } else {
-                snprintf(stats, sizeof(stats), "Your public playlists and followed artists");
-            }
-
-            label(canvas, stats, scene->hits[HIT_PROFILE_FOLLOWING].rect, 13,
-                  view->profile.permission_required,
-                  view->profile.permission_required
-                      ? 0x1ed760
-                      : color_mix(0xffffff, 0x1ed760, scene->hover[HIT_PROFILE_FOLLOWING] * .35f));
         }
     }
 
@@ -464,6 +441,11 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     if (profile) {
         label(canvas, "Public playlists", (Rect){x, y + releases_y(scene, view), width, 34}, 24, true,
               0xffffff);
+
+        if (view->list.loaded && !view->list.count && !view->list.more) {
+            label(canvas, "No public playlists.", (Rect){x, y + scene->main_origin, width, 22}, 13, false,
+                  0xb3b3b3);
+        }
     }
 
     for (unsigned slot = 0; slot < ROW_SLOTS; ++slot) {
@@ -489,7 +471,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
 
         if (!album) {
-            release_card(scene, canvas, (HitId)(HIT_ROW_FIRST + slot), item, false);
+            release_card(scene, canvas, (HitId)(HIT_ROW_FIRST + slot), item);
         }
     }
 
@@ -501,26 +483,5 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         label(canvas, release, (Rect){x, footer_y, width, 20}, 12, false, 0xb3b3b3);
         label(canvas, view->details.label, (Rect){x, footer_y + 24, width, 20}, 11, false, 0xb3b3b3);
         label(canvas, view->details.copyrights, (Rect){x, footer_y + 48, width, 84}, 11, false, 0xb3b3b3);
-    }
-
-    if (profile) {
-        unsigned columns = scene_columns(bounds.w);
-        float card = (width - (columns - 1) * 16) / columns;
-        float following_y =
-            y + scene->main_origin + ((view->list.count + columns - 1) / columns) * (card + 72) + 24;
-        label(canvas, "Following", (Rect){x, following_y, width, 30}, 21, true, 0xffffff);
-
-        if (!view->profile.following_count) {
-            label(canvas,
-                  view->profile.permission_required
-                      ? "Click 'Enable following permissions' above to authorize followed artists."
-                      : "Artists you follow on Spotify will appear here.",
-                  (Rect){x, following_y + 38, width, 24}, 13, false, 0xb3b3b3);
-        }
-
-        for (unsigned i = 0; i < view->profile.following_count && i < columns; ++i) {
-            release_card(scene, canvas, (HitId)(HIT_PROFILE_ARTIST_FIRST + i), &view->profile.following[i],
-                         true);
-        }
     }
 }

@@ -922,8 +922,12 @@ bool app_begin_browse(Job job) {
     BrowsePage page;
     platform_lock();
 
-    if (job.browse.kind == BROWSE_PROFILE_PLAYLISTS && app_state.view.profile.loaded) {
-        copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.profile.id);
+    if (job.browse.kind == BROWSE_PROFILE_PLAYLISTS) {
+        memset(&app_state.view.viewed_profile, 0, sizeof(app_state.view.viewed_profile));
+
+        if (!job.browse.query[0] && app_state.view.profile.loaded) {
+            copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.profile.id);
+        }
     }
 
     if (job.browse.kind != BROWSE_ARTIST_ALBUMS && job.browse.kind != BROWSE_ARTIST_LIKES &&
@@ -942,6 +946,15 @@ bool app_begin_browse(Job job) {
     unsigned revision = app_state.view.list.revision + 1;
     app_state.view.list =
         (ListView){.request = job.browse, .selected = -1, .revision = revision, .loading = true};
+
+    if (job.browse.kind == BROWSE_PLAYLIST_TRACKS && app_state.playlists) {
+        for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
+            if (!strcmp(app_state.playlists[i].id, job.browse.id)) {
+                app_state.view.list.playlist_public = app_state.playlists[i].public_playlist;
+                break;
+            }
+        }
+    }
 
     if (job.browse.kind == BROWSE_SONG_RADIO) {
         app_state.radio_seed = job.item;
@@ -980,7 +993,8 @@ bool app_begin_browse(Job job) {
 
     bool cached = app_state.view.authenticated && !full_list &&
                   job.browse.kind != BROWSE_SONG_RADIO &&
-                  (job.browse.kind != BROWSE_PROFILE_PLAYLISTS || app_state.view.profile.following_known) &&
+                  (job.browse.kind != BROWSE_PROFILE_PLAYLISTS ||
+                   (!job.browse.query[0] && app_state.view.profile.loaded)) &&
                   browse_cache_get(&app_state.browse_cache, &job.browse, platform_milliseconds(), &page);
 
     if (cached) {
@@ -1216,12 +1230,148 @@ static bool store_library_playlists_locked(const BrowsePage *page, unsigned star
     return true;
 }
 
+static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session, bool force) {
+    CatalogItem *staged = NULL;
+    unsigned staged_count = 0;
+    unsigned staged_cap = 0;
+    BrowsePage first_page = {0};
+    bool has_first = false;
+    unsigned total = 0;
+    unsigned next_offset = 0;
+    unsigned offset = 0;
+
+    while (staged_count < PLAYLISTS_LIMIT) {
+        platform_lock();
+        bool current = session == app_state.view.session_revision;
+        platform_unlock();
+
+        if (!current) {
+            free(staged);
+            return false;
+        }
+
+        BrowseRequest req = {.kind = BROWSE_PLAYLISTS, .offset = offset};
+        BrowsePage page = {0};
+
+        if (!fetch_page(spotify, &req, &page, force, session)) {
+            free(staged);
+            return false;
+        }
+
+        if (!has_first) {
+            first_page = page;
+            has_first = true;
+        }
+
+        total = page.total;
+        next_offset = page.offset + page.limit;
+        unsigned add = page.count;
+
+        if (staged_count + add > PLAYLISTS_LIMIT) {
+            add = PLAYLISTS_LIMIT - staged_count;
+        }
+
+        if (staged_count + add > staged_cap) {
+            unsigned cap = staged_count + add + 32;
+
+            if (cap > PLAYLISTS_LIMIT) {
+                cap = PLAYLISTS_LIMIT;
+            }
+
+            CatalogItem *grown = realloc(staged, cap * sizeof(*staged));
+
+            if (!grown) {
+                free(staged);
+                return false;
+            }
+
+            staged = grown;
+            staged_cap = cap;
+        }
+
+        if (add > 0) {
+            memcpy(staged + staged_count, page.items, add * sizeof(*staged));
+            staged_count += add;
+        }
+
+        if (!page.has_next || page.limit == 0 || next_offset <= offset) {
+            break;
+        }
+
+        offset = next_offset;
+    }
+
+    bool changed = false;
+    platform_lock();
+
+    if (session == app_state.view.session_revision) {
+        if (has_first) {
+            BrowseRequest first_req = {.kind = BROWSE_PLAYLISTS};
+            app_store_library(&first_req, &first_page);
+        }
+
+        if (staged_count > 0) {
+            app_sort_playlists_locked(staged, staged_count);
+        }
+
+        changed = app_state.view.playlists.count != staged_count ||
+                  app_state.view.playlists.total != total ||
+                  !app_state.view.playlists.loaded ||
+                  app_state.view.playlists.more ||
+                  app_state.view.playlists.loading ||
+                  (staged_count > 0 &&
+                   (!app_state.playlists ||
+                    memcmp(app_state.playlists, staged, staged_count * sizeof(*staged)) != 0));
+
+        if (staged) {
+            free(app_state.playlists);
+            app_state.playlists = staged;
+            app_state.playlist_capacity = staged_cap;
+            staged = NULL;
+        } else {
+            app_state.view.playlists.count = 0;
+        }
+
+        app_state.view.playlists.count = staged_count;
+        app_state.view.playlists.total = total;
+        app_state.view.playlists.loaded = true;
+        app_state.view.playlists.more = false;
+        app_state.view.playlists.loading = false;
+        app_state.view.playlists.next_offset = next_offset;
+
+        if (changed) {
+            ++app_state.view.playlists.revision;
+        }
+    }
+
+    platform_unlock();
+    free(staged);
+
+    if (changed) {
+        app_wake();
+    }
+
+    return true;
+}
+
 void app_load_library(Spotify *spotify, unsigned session) {
     static const BrowseKind kinds[] = {BROWSE_SAVED_TRACKS, BROWSE_SAVED_ALBUMS, BROWSE_PLAYLISTS};
     bool playlist_loaded = false;
+    bool playlists_already_populated = false;
     BrowsePage playlist_page = {0};
 
+    platform_lock();
+    if (session == app_state.view.session_revision) {
+        playlists_already_populated = app_state.view.playlists.loaded && app_state.view.playlists.count > 0;
+    }
+    platform_unlock();
+
     for (unsigned i = 0; i < 3; ++i) {
+        if (i == 2 && playlists_already_populated) {
+            playlist_loaded = refresh_library_playlists_atomic(spotify, session, true);
+            continue;
+        }
+
         BrowseRequest request = {.kind = kinds[i]};
         BrowsePage page;
         bool loaded = fetch_page(spotify, &request, &page, false, session);
@@ -1256,7 +1406,7 @@ void app_load_library(Spotify *spotify, unsigned session) {
     platform_unlock();
     app_wake();
 
-    if (!playlist_loaded || playlist_page.has_next) {
+    if (!playlists_already_populated && (!playlist_loaded || playlist_page.has_next)) {
         unsigned next_offset = playlist_loaded ? playlist_page.offset + playlist_page.limit : 0;
         app_submit(
             (Job){.action = ACTION_LIBRARY, .browse = {.kind = BROWSE_PLAYLISTS, .offset = next_offset}});
@@ -1354,25 +1504,6 @@ static void handle_save_collection(Spotify *spotify, const Job *job) {
 
     if (current) {
         publish_details(job, &info);
-    }
-
-    if (ok && job->item.kind == ITEM_ARTIST) {
-        BrowsePage following;
-        BrowseRequest artists = {.kind = BROWSE_FOLLOWED_ARTISTS};
-        bool followed_ok = fetch_page(spotify, &artists, &following, true, job->session);
-        platform_lock();
-
-        if (followed_ok && job->session == app_state.view.session_revision) {
-            memcpy(app_state.view.profile.following, following.items,
-                   following.count * sizeof(*app_state.view.profile.following));
-            app_state.view.profile.following_count = following.count;
-            app_state.view.profile.following_total = following.total;
-            app_state.view.profile.following_known = true;
-            app_state.view.profile.permission_required = false;
-        }
-
-        platform_unlock();
-        app_wake();
     }
 }
 
@@ -1497,9 +1628,101 @@ static void build_daily_mixes(const CatalogItem *recent, unsigned recent_count, 
     }
 }
 
-static bool load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *playlists,
+static void build_discover_mixes(const CatalogItem *recent, unsigned recent_count,
+                                 const CatalogItem *daily_mixes, unsigned daily_count,
+                                 CatalogItem *discover, unsigned *discover_count) {
+    static const char *const prefixes[HOME_SUGGESTION_LIMIT] = {
+        "Discover · ", "Fresh Finds · ", "Deep Cuts · ", "Hidden Gems · ", "Beyond · ",
+    };
+    *discover_count = 0;
+
+    unsigned fresh_artists[BROWSE_PAGE_SIZE];
+    unsigned fresh_count = 0;
+    unsigned fallback_artists[BROWSE_PAGE_SIZE];
+    unsigned fallback_count = 0;
+
+    for (unsigned i = 0; i < recent_count; ++i) {
+        const CatalogItem *song = &recent[i];
+
+        if (song->kind != ITEM_TRACK || !spotify_id_valid(song->id) || !song->detail[0]) {
+            continue;
+        }
+
+        bool seen = false;
+
+        for (unsigned j = 0; j < fresh_count; ++j) {
+            if (!strcmp(recent[fresh_artists[j]].detail, song->detail)) {
+                seen = true;
+                break;
+            }
+        }
+
+        for (unsigned j = 0; !seen && j < fallback_count; ++j) {
+            if (!strcmp(recent[fallback_artists[j]].detail, song->detail)) {
+                seen = true;
+                break;
+            }
+        }
+
+        if (seen) {
+            continue;
+        }
+
+        bool in_daily = false;
+
+        for (unsigned d = 0; d < daily_count; ++d) {
+            if (!strcmp(daily_mixes[d].detail, song->detail)) {
+                in_daily = true;
+                break;
+            }
+        }
+
+        if (!in_daily && fresh_count < BROWSE_PAGE_SIZE) {
+            fresh_artists[fresh_count++] = i;
+        } else if (fallback_count < BROWSE_PAGE_SIZE) {
+            fallback_artists[fallback_count++] = i;
+        }
+    }
+
+    for (unsigned i = fresh_count; i > 1; --i) {
+        unsigned j = mix_random_index(i);
+        unsigned swap = fresh_artists[i - 1];
+        fresh_artists[i - 1] = fresh_artists[j];
+        fresh_artists[j] = swap;
+    }
+
+    for (unsigned i = fallback_count; i > 1; --i) {
+        unsigned j = mix_random_index(i);
+        unsigned swap = fallback_artists[i - 1];
+        fallback_artists[i - 1] = fallback_artists[j];
+        fallback_artists[j] = swap;
+    }
+
+    unsigned ordered[BROWSE_PAGE_SIZE];
+    unsigned total = 0;
+
+    for (unsigned i = 0; i < fresh_count && total < BROWSE_PAGE_SIZE; ++i) {
+        ordered[total++] = fresh_artists[i];
+    }
+
+    for (unsigned i = 0; i < fallback_count && total < BROWSE_PAGE_SIZE; ++i) {
+        ordered[total++] = fallback_artists[i];
+    }
+
+    for (unsigned i = 0; i < total && *discover_count < HOME_SUGGESTION_LIMIT; ++i) {
+        CatalogItem mix = recent[ordered[i]];
+        char artist[96];
+        copy_utf8(artist, sizeof(artist), mix.detail);
+        snprintf(mix.title, sizeof(mix.title), "%s%.72s", prefixes[*discover_count], artist);
+        discover[(*discover_count)++] = mix;
+    }
+}
+
+static bool load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *discover,
+                                        unsigned *discover_count, CatalogItem *playlists,
                                         unsigned *playlist_count, CatalogItem *tracks, unsigned *track_count) {
     *mix_count = 0;
+    *discover_count = 0;
     *playlist_count = 0;
     *track_count = 0;
 
@@ -1529,6 +1752,7 @@ static bool load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count,
 
             if (now_s >= saved_at && now_s - saved_at < HOME_SUGGESTIONS_TTL_SECONDS) {
                 parse_cached_items(yyjson_obj_get(root, "mixes"), ITEM_TRACK, mixes, mix_count);
+                parse_cached_items(yyjson_obj_get(root, "discover"), ITEM_TRACK, discover, discover_count);
                 parse_cached_items(yyjson_obj_get(root, "playlists"), ITEM_PLAYLIST, playlists,
                                    playlist_count);
                 parse_cached_items(yyjson_obj_get(root, "tracks"), ITEM_TRACK, tracks, track_count);
@@ -1576,12 +1800,14 @@ static void append_cached_items(yyjson_mut_doc *doc, yyjson_mut_val *root, const
 }
 
 static void save_home_suggestions_cache(const CatalogItem *mixes, unsigned mix_count,
+                                        const CatalogItem *discover, unsigned discover_count,
                                         const CatalogItem *playlists, unsigned playlist_count,
                                         const CatalogItem *tracks, unsigned track_count) {
     char path[PLATFORM_PATH_CAPACITY];
     time_t now = time(NULL);
 
-    if ((!mix_count && !playlist_count && !track_count) || now <= 0 || !suggestions_cache_path(path)) {
+    if ((!mix_count && !discover_count && !playlist_count && !track_count) || now <= 0 ||
+        !suggestions_cache_path(path)) {
         return;
     }
 
@@ -1592,6 +1818,7 @@ static void save_home_suggestions_cache(const CatalogItem *mixes, unsigned mix_c
     if (root) {
         yyjson_mut_obj_add_uint(doc, root, "saved_at", (uint64_t)now);
         append_cached_items(doc, root, "mixes", mixes, mix_count);
+        append_cached_items(doc, root, "discover", discover, discover_count);
         append_cached_items(doc, root, "playlists", playlists, playlist_count);
         append_cached_items(doc, root, "tracks", tracks, track_count);
     }
@@ -1616,9 +1843,11 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
     const char *skip_playlists[BROWSE_PAGE_SIZE];
     unsigned skip_count = 0;
     CatalogItem mixes[HOME_SUGGESTION_LIMIT];
+    CatalogItem discover[HOME_SUGGESTION_LIMIT];
     CatalogItem playlists[HOME_SUGGESTION_LIMIT];
     CatalogItem tracks[HOME_SUGGESTION_LIMIT];
     unsigned mix_count = 0;
+    unsigned discover_count = 0;
     unsigned playlist_count = 0;
     unsigned track_count = 0;
 
@@ -1639,6 +1868,8 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
         if (!(mask & HOME_CACHE_MIXES)) {
             mix_count = app_state.view.daily_mix_count;
             memcpy(mixes, app_state.view.daily_mixes, mix_count * sizeof(*mixes));
+            discover_count = app_state.view.discover_mix_count;
+            memcpy(discover, app_state.view.discover_mixes, discover_count * sizeof(*discover));
         }
 
         if (!(mask & HOME_CACHE_PLAYLISTS)) {
@@ -1660,6 +1891,7 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
 
     if (mask & HOME_CACHE_MIXES) {
         build_daily_mixes(recent, recent_count, mixes, &mix_count);
+        build_discover_mixes(recent, recent_count, mixes, mix_count, discover, &discover_count);
     }
 
     if (mask & (HOME_CACHE_PLAYLISTS | HOME_CACHE_TRACKS)) {
@@ -1683,13 +1915,16 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
         }
     }
 
-    save_home_suggestions_cache(mixes, mix_count, playlists, playlist_count, tracks, track_count);
+    save_home_suggestions_cache(mixes, mix_count, discover, discover_count, playlists, playlist_count,
+                                tracks, track_count);
 
     platform_lock();
 
     if (job->session == app_state.view.session_revision) {
         app_state.view.daily_mix_count = mix_count;
         memcpy(app_state.view.daily_mixes, mixes, mix_count * sizeof(*mixes));
+        app_state.view.discover_mix_count = discover_count;
+        memcpy(app_state.view.discover_mixes, discover, discover_count * sizeof(*discover));
         app_state.view.suggested_playlist_count = playlist_count;
         memcpy(app_state.view.suggested_playlists, playlists, playlist_count * sizeof(*playlists));
         app_state.view.recommended_track_count = track_count;
@@ -1707,22 +1942,34 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
 static void handle_home(Spotify *spotify, const Job *job) {
     unsigned force_mask = job->value & HOME_CACHE_ALL;
     CatalogItem cached_mixes[HOME_SUGGESTION_LIMIT];
+    CatalogItem cached_discover[HOME_SUGGESTION_LIMIT];
     CatalogItem cached_playlists[HOME_SUGGESTION_LIMIT];
     CatalogItem cached_tracks[HOME_SUGGESTION_LIMIT];
     unsigned cached_mix_count = 0;
+    unsigned cached_discover_count = 0;
     unsigned cached_playlist_count = 0;
     unsigned cached_track_count = 0;
-    bool cache_hit = !force_mask && load_home_suggestions_cache(cached_mixes, &cached_mix_count,
-                                                                cached_playlists, &cached_playlist_count,
-                                                                cached_tracks, &cached_track_count);
+    bool cache_hit =
+        !force_mask && load_home_suggestions_cache(cached_mixes, &cached_mix_count, cached_discover,
+                                                   &cached_discover_count, cached_playlists,
+                                                   &cached_playlist_count, cached_tracks, &cached_track_count);
 
     BrowsePage page;
     bool ok = spotify_recent_albums(spotify, &page);
 
-    if (cache_hit && !cached_mix_count && ok && page.count > 0) {
-        build_daily_mixes(page.items, page.count, cached_mixes, &cached_mix_count);
-        save_home_suggestions_cache(cached_mixes, cached_mix_count, cached_playlists, cached_playlist_count,
-                                    cached_tracks, cached_track_count);
+    if (cache_hit && (!cached_mix_count || !cached_discover_count) && ok && page.count > 0) {
+        if (!cached_mix_count) {
+            build_daily_mixes(page.items, page.count, cached_mixes, &cached_mix_count);
+        }
+
+        if (!cached_discover_count) {
+            build_discover_mixes(page.items, page.count, cached_mixes, cached_mix_count, cached_discover,
+                                 &cached_discover_count);
+        }
+
+        save_home_suggestions_cache(cached_mixes, cached_mix_count, cached_discover, cached_discover_count,
+                                    cached_playlists, cached_playlist_count, cached_tracks,
+                                    cached_track_count);
     }
 
     platform_lock();
@@ -1741,6 +1988,9 @@ static void handle_home(Spotify *spotify, const Job *job) {
         if (cache_hit) {
             app_state.view.daily_mix_count = cached_mix_count;
             memcpy(app_state.view.daily_mixes, cached_mixes, cached_mix_count * sizeof(*cached_mixes));
+            app_state.view.discover_mix_count = cached_discover_count;
+            memcpy(app_state.view.discover_mixes, cached_discover,
+                   cached_discover_count * sizeof(*cached_discover));
             app_state.view.suggested_playlist_count = cached_playlist_count;
             memcpy(app_state.view.suggested_playlists, cached_playlists,
                    cached_playlist_count * sizeof(*cached_playlists));
@@ -1792,18 +2042,6 @@ static void handle_home(Spotify *spotify, const Job *job) {
         return;
     }
 
-    BrowsePage following;
-    BrowseRequest artists = {.kind = BROWSE_FOLLOWED_ARTISTS};
-
-    if (fetch_page(spotify, &artists, &following, false, job->session)) {
-        memcpy(profile.following, following.items, following.count * sizeof(*profile.following));
-        profile.following_count = following.count;
-        profile.following_total = following.total;
-        profile.following_known = true;
-    } else if (spotify->last_status == 403) {
-        profile.permission_required = true;
-    }
-
     platform_lock();
 
     if (job->session == app_state.view.session_revision && !app_state.view.profile.loaded) {
@@ -1824,6 +2062,16 @@ static void handle_home(Spotify *spotify, const Job *job) {
 }
 
 static void handle_library(Spotify *spotify, const Job *job) {
+    platform_lock();
+    bool seamless_refresh = job->session == app_state.view.session_revision && job->browse.offset == 0 &&
+                            app_state.view.playlists.loaded && app_state.view.playlists.count > 0;
+    platform_unlock();
+
+    if (seamless_refresh) {
+        refresh_library_playlists_atomic(spotify, job->session, job->value != 0);
+        return;
+    }
+
     BrowsePage page;
     bool ok = fetch_page(spotify, &job->browse, &page, job->value != 0, job->session);
     platform_lock();
@@ -2106,8 +2354,9 @@ static void handle_browse(Spotify *spotify, const Job *job) {
 
     if (request.kind == BROWSE_PROFILE_PLAYLISTS && !append) {
         ProfileInfo profile = {0};
+        bool other_user = request.query[0] != 0;
 
-        if (!spotify_profile(spotify, &profile)) {
+        if (!spotify_user_profile(spotify, other_user ? request.query : NULL, &profile)) {
             platform_lock();
 
             if (job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
@@ -2120,22 +2369,18 @@ static void handle_browse(Spotify *spotify, const Job *job) {
         }
 
         copy_utf8(request.owner_id, sizeof(request.owner_id), profile.id);
-        BrowsePage following;
-        BrowseRequest artists = {.kind = BROWSE_FOLLOWED_ARTISTS};
-
-        if (fetch_page(spotify, &artists, &following, job->action == ACTION_REFRESH, job->session)) {
-            memcpy(profile.following, following.items, following.count * sizeof(*profile.following));
-            profile.following_count = following.count;
-            profile.following_total = following.total;
-            profile.following_known = true;
-        } else if (spotify->last_status == 403) {
-            profile.permission_required = true;
-        }
 
         platform_lock();
 
         if (job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
-            app_state.view.profile = profile;
+            if (other_user) {
+                copy_utf8(app_state.view.viewed_profile.name, sizeof(app_state.view.viewed_profile.name),
+                          profile.name);
+                copy_utf8(app_state.view.viewed_profile.artwork,
+                          sizeof(app_state.view.viewed_profile.artwork), profile.artwork);
+            } else {
+                app_state.view.profile = profile;
+            }
         }
 
         platform_unlock();
@@ -2188,6 +2433,1369 @@ static void handle_browse(Spotify *spotify, const Job *job) {
     }
 }
 
+static bool custom_home_path(char path[PLATFORM_PATH_CAPACITY]) {
+    char dir[PLATFORM_PATH_CAPACITY];
+
+    if (!platform_data_dir(dir, sizeof(dir))) {
+        return false;
+    }
+
+    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/custom_home_mix.json", dir);
+    return length > 0 && length < PLATFORM_PATH_CAPACITY;
+}
+
+static void save_custom_home_locked(void) {
+    char path[PLATFORM_PATH_CAPACITY];
+
+    if (!custom_home_path(path)) {
+        return;
+    }
+
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+
+    if (!doc) {
+        return;
+    }
+
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    yyjson_mut_val *mixes = yyjson_mut_arr(doc);
+
+    for (unsigned i = 0; i < app_state.view.custom_home_count && i < HOME_SUGGESTION_LIMIT; ++i) {
+        const CatalogItem *card = &app_state.view.custom_home[i];
+        yyjson_mut_val *entry = yyjson_mut_obj(doc);
+
+        if (!entry) {
+            continue;
+        }
+
+        yyjson_mut_obj_add_strcpy(doc, entry, "title", card->title);
+        yyjson_mut_obj_add_strcpy(doc, entry, "detail", card->detail);
+        yyjson_mut_obj_add_strcpy(doc, entry, "artwork", card->artwork);
+
+        yyjson_mut_val *tracks = yyjson_mut_arr(doc);
+
+        if (app_state.custom_home_mixes) {
+            const CustomHomeMix *mix = &app_state.custom_home_mixes[i];
+
+            for (unsigned t = 0; t < mix->count && t < REC_RESULT_LIMIT; ++t) {
+                const RecPreviewTrack *tr = &mix->tracks[t];
+                yyjson_mut_val *tobj = yyjson_mut_obj(doc);
+
+                if (!tobj) {
+                    continue;
+                }
+
+                yyjson_mut_obj_add_strcpy(doc, tobj, "id", tr->id);
+                yyjson_mut_obj_add_strcpy(doc, tobj, "title", tr->title);
+                yyjson_mut_obj_add_strcpy(doc, tobj, "detail", tr->detail);
+                yyjson_mut_obj_add_strcpy(doc, tobj, "artwork", tr->artwork);
+                yyjson_mut_obj_add_uint(doc, tobj, "duration_ms", tr->duration_ms);
+                yyjson_mut_obj_add_bool(doc, tobj, "playable", tr->playable);
+                yyjson_mut_obj_add_bool(doc, tobj, "explicit", tr->explicit_content);
+                yyjson_mut_arr_append(tracks, tobj);
+            }
+        }
+
+        yyjson_mut_obj_add_val(doc, entry, "tracks", tracks);
+        yyjson_mut_arr_append(mixes, entry);
+    }
+
+    yyjson_mut_obj_add_val(doc, root, "mixes", mixes);
+
+    char *text = yyjson_mut_write(doc, 0, NULL);
+
+    if (text) {
+        platform_write_file(path, text);
+        free(text);
+    }
+
+    yyjson_mut_doc_free(doc);
+}
+
+void app_load_custom_home(void) {
+    char path[PLATFORM_PATH_CAPACITY];
+
+    if (!custom_home_path(path)) {
+        return;
+    }
+
+    size_t buf_limit = 131072u;
+    char *text = malloc(buf_limit);
+
+    if (!text) {
+        return;
+    }
+
+    if (platform_read_file(path, text, buf_limit)) {
+        yyjson_doc *doc = yyjson_read(text, strlen(text), 0);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        yyjson_val *mixes = yyjson_obj_get(root, "mixes");
+
+        if (yyjson_is_arr(mixes)) {
+            CatalogItem cards[HOME_SUGGESTION_LIMIT];
+            CustomHomeMix *loaded_mixes = calloc(HOME_SUGGESTION_LIMIT, sizeof(*loaded_mixes));
+            unsigned count = 0;
+
+            if (loaded_mixes) {
+                for (size_t i = 0; i < yyjson_arr_size(mixes) && count < HOME_SUGGESTION_LIMIT; ++i) {
+                    yyjson_val *entry = yyjson_arr_get(mixes, i);
+                    yyjson_val *tracks = yyjson_obj_get(entry, "tracks");
+
+                    if (!yyjson_is_obj(entry) || !yyjson_is_arr(tracks) || yyjson_arr_size(tracks) == 0) {
+                        continue;
+                    }
+
+                    CustomHomeMix *dst_mix = &loaded_mixes[count];
+
+                    for (size_t t = 0; t < yyjson_arr_size(tracks) && dst_mix->count < REC_RESULT_LIMIT; ++t) {
+                        yyjson_val *tobj = yyjson_arr_get(tracks, t);
+                        const char *tid = json_str(tobj, "id");
+
+                        if (!spotify_id_valid(tid)) {
+                            continue;
+                        }
+
+                        RecPreviewTrack *tr = &dst_mix->tracks[dst_mix->count++];
+                        memset(tr, 0, sizeof(*tr));
+                        copy_utf8(tr->id, sizeof(tr->id), tid);
+                        copy_utf8(tr->title, sizeof(tr->title), json_str(tobj, "title"));
+                        copy_utf8(tr->detail, sizeof(tr->detail), json_str(tobj, "detail"));
+                        copy_utf8(tr->artwork, sizeof(tr->artwork), json_str(tobj, "artwork"));
+                        tr->duration_ms = (unsigned)yyjson_get_uint(yyjson_obj_get(tobj, "duration_ms"));
+                        yyjson_val *pl = yyjson_obj_get(tobj, "playable");
+                        tr->playable = yyjson_is_bool(pl) ? yyjson_get_bool(pl) : true;
+                        tr->explicit_content = yyjson_get_bool(yyjson_obj_get(tobj, "explicit"));
+                    }
+
+                    if (dst_mix->count == 0) {
+                        continue;
+                    }
+
+                    CatalogItem *card = &cards[count];
+                    memset(card, 0, sizeof(*card));
+                    card->kind = ITEM_PLAYLIST;
+                    snprintf(card->id, sizeof(card->id), "soundlabmix00000000%02u", (count + 1) % 100u);
+                    copy_utf8(card->owner_id, sizeof(card->owner_id), "soundlab");
+                    copy_utf8(card->title, sizeof(card->title), json_str(entry, "title"));
+                    copy_utf8(card->detail, sizeof(card->detail), json_str(entry, "detail"));
+                    copy_utf8(card->artwork, sizeof(card->artwork), json_str(entry, "artwork"));
+
+                    if (!card->title[0]) {
+                        snprintf(card->title, sizeof(card->title), "Mixtape %u", count + 1);
+                    }
+
+                    ++count;
+                }
+
+                if (count > 0) {
+                    platform_lock();
+                    free(app_state.custom_home_mixes);
+                    app_state.custom_home_mixes = loaded_mixes;
+                    app_state.view.custom_home_count = count;
+                    memcpy(app_state.view.custom_home, cards, count * sizeof(*cards));
+                    platform_unlock();
+                    loaded_mixes = NULL;
+                }
+
+                free(loaded_mixes);
+            }
+        }
+
+        yyjson_doc_free(doc);
+    }
+
+    free(text);
+}
+
+static void build_mix_subtitle(const RecPreviewTrack *tracks, unsigned count, char *out, size_t capacity) {
+    char artists[160] = {0};
+    unsigned listed = 0;
+
+    for (unsigned i = 0; i < count && listed < 3; ++i) {
+        if (!tracks[i].detail[0]) {
+            continue;
+        }
+
+        if (strstr(artists, tracks[i].detail) != NULL) {
+            continue;
+        }
+
+        size_t cur = strlen(artists);
+
+        if (listed > 0 && cur + 2 < sizeof(artists)) {
+            strcat(artists, ", ");
+        }
+
+        strncat(artists, tracks[i].detail, sizeof(artists) - strlen(artists) - 1);
+        ++listed;
+    }
+
+    if (artists[0]) {
+        snprintf(out, capacity, "%u tracks · %s", count, artists);
+    } else {
+        snprintf(out, capacity, "%u tracks · Mixtape", count);
+    }
+}
+
+bool app_rec_pin_home(const char *title) {
+    platform_lock();
+
+    if (!app_state.view.rec_preview.ready || !app_state.rec_preview_tracks ||
+        app_state.view.rec_preview.count == 0) {
+        platform_unlock();
+        return false;
+    }
+
+    if (!app_state.custom_home_mixes) {
+        app_state.custom_home_mixes = calloc(HOME_SUGGESTION_LIMIT, sizeof(*app_state.custom_home_mixes));
+
+        if (!app_state.custom_home_mixes) {
+            platform_unlock();
+            return false;
+        }
+    }
+
+    const char *mix_title = title && title[0] ? title : "Mixtape";
+    unsigned track_count = app_state.view.rec_preview.count;
+
+    if (track_count > REC_RESULT_LIMIT) {
+        track_count = REC_RESULT_LIMIT;
+    }
+
+    CatalogItem card = {0};
+    card.kind = ITEM_PLAYLIST;
+    copy_utf8(card.owner_id, sizeof(card.owner_id), "soundlab");
+    copy_utf8(card.title, sizeof(card.title), mix_title);
+    build_mix_subtitle(app_state.rec_preview_tracks, track_count, card.detail, sizeof(card.detail));
+
+    for (unsigned i = 0; i < track_count; ++i) {
+        if (app_state.rec_preview_tracks[i].artwork[0]) {
+            copy_utf8(card.artwork, sizeof(card.artwork), app_state.rec_preview_tracks[i].artwork);
+            break;
+        }
+    }
+
+    /* Update existing pinned mix with same title, or insert at slot 0 (most recent first). */
+    int existing = -1;
+
+    for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+        if (!strcmp(app_state.view.custom_home[i].title, card.title)) {
+            existing = (int)i;
+            break;
+        }
+    }
+
+    unsigned target = 0;
+
+    if (existing >= 0) {
+        target = (unsigned)existing;
+    } else {
+        unsigned new_count = app_state.view.custom_home_count < HOME_SUGGESTION_LIMIT
+                                 ? app_state.view.custom_home_count + 1
+                                 : HOME_SUGGESTION_LIMIT;
+
+        for (unsigned i = new_count - 1; i > 0; --i) {
+            app_state.view.custom_home[i] = app_state.view.custom_home[i - 1];
+            app_state.custom_home_mixes[i] = app_state.custom_home_mixes[i - 1];
+        }
+
+        app_state.view.custom_home_count = new_count;
+        target = 0;
+    }
+
+    app_state.view.custom_home[target] = card;
+    app_state.custom_home_mixes[target].count = track_count;
+    memcpy(app_state.custom_home_mixes[target].tracks, app_state.rec_preview_tracks,
+           track_count * sizeof(*app_state.rec_preview_tracks));
+
+    for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+        snprintf(app_state.view.custom_home[i].id, sizeof(app_state.view.custom_home[i].id),
+                 "soundlabmix00000000%02u", (i + 1) % 100u);
+    }
+
+    app_state.view.rec_preview.pinned_home = true;
+    copy_utf8(app_state.view.rec_preview.save_notice, sizeof(app_state.view.rec_preview.save_notice),
+              "Pinned to Home!");
+    save_custom_home_locked();
+    platform_unlock();
+    app_wake();
+    return true;
+}
+
+bool app_open_custom_mix(unsigned index) {
+    SongRadio *radio = calloc(1, sizeof(*radio));
+
+    if (!radio) {
+        return false;
+    }
+
+    platform_lock();
+
+    if (!app_state.custom_home_mixes || index >= app_state.view.custom_home_count ||
+        app_state.custom_home_mixes[index].count == 0) {
+        platform_unlock();
+        free(radio);
+        return false;
+    }
+
+    const CatalogItem *card = &app_state.view.custom_home[index];
+    const CustomHomeMix *mix = &app_state.custom_home_mixes[index];
+    BrowseRequest req = {.kind = BROWSE_SONG_RADIO};
+    copy_utf8(req.id, sizeof(req.id), card->id);
+    copy_utf8(req.title, sizeof(req.title), card->title);
+    copy_utf8(req.artwork, sizeof(req.artwork), card->artwork);
+
+    radio->count = mix->count < SONG_RADIO_LIMIT ? mix->count : SONG_RADIO_LIMIT;
+
+    for (unsigned i = 0; i < radio->count; ++i) {
+        const RecPreviewTrack *src = &mix->tracks[i];
+        CatalogItem *dst = &radio->tracks[i];
+        memset(dst, 0, sizeof(*dst));
+        dst->kind = ITEM_TRACK;
+        copy_utf8(dst->id, sizeof(dst->id), src->id);
+        copy_utf8(dst->title, sizeof(dst->title), src->title);
+        copy_utf8(dst->detail, sizeof(dst->detail), src->detail);
+        copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
+        dst->duration_ms = src->duration_ms;
+        dst->duration_known = src->duration_ms > 0;
+        dst->playable = src->playable;
+        dst->explicit_content = src->explicit_content;
+        dst->liked = src->liked || app_song_liked(src->id);
+    }
+
+    ++app_state.browse_seq;
+    bool stored = app_collection_store_radio(&req, radio);
+    app_state.view.list.loading = false;
+    app_state.view.status[0] = 0;
+    platform_unlock();
+
+    free(radio);
+    app_wake();
+    return stored;
+}
+
+static bool remove_custom_mix_locked(unsigned index) {
+    if (index >= app_state.view.custom_home_count) {
+        return false;
+    }
+
+    for (unsigned i = index + 1; i < app_state.view.custom_home_count; ++i) {
+        app_state.view.custom_home[i - 1] = app_state.view.custom_home[i];
+
+        if (app_state.custom_home_mixes) {
+            app_state.custom_home_mixes[i - 1] = app_state.custom_home_mixes[i];
+        }
+    }
+
+    --app_state.view.custom_home_count;
+    memset(&app_state.view.custom_home[app_state.view.custom_home_count], 0,
+           sizeof(app_state.view.custom_home[0]));
+
+    if (app_state.custom_home_mixes) {
+        memset(&app_state.custom_home_mixes[app_state.view.custom_home_count], 0,
+               sizeof(app_state.custom_home_mixes[0]));
+    }
+
+    for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+        snprintf(app_state.view.custom_home[i].id, sizeof(app_state.view.custom_home[i].id),
+                 "soundlabmix00000000%02u", (i + 1) % 100u);
+    }
+
+    app_state.view.rec_preview.pinned_home = false;
+    save_custom_home_locked();
+    return true;
+}
+
+bool app_remove_custom_mix(unsigned index) {
+    platform_lock();
+    bool removed = remove_custom_mix_locked(index);
+    platform_unlock();
+
+    if (removed) {
+        app_wake();
+    }
+
+    return removed;
+}
+
+bool app_remove_custom_mix_by_id(const char *id, const char *title) {
+    platform_lock();
+    int found = -1;
+
+    if (id && id[0]) {
+        for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+            if (!strcmp(app_state.view.custom_home[i].id, id)) {
+                found = (int)i;
+                break;
+            }
+        }
+    }
+
+    if (found < 0 && title && title[0]) {
+        for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+            if (!strcmp(app_state.view.custom_home[i].title, title)) {
+                found = (int)i;
+                break;
+            }
+        }
+    }
+
+    bool removed = found >= 0 && remove_custom_mix_locked((unsigned)found);
+    platform_unlock();
+
+    if (removed) {
+        app_wake();
+    }
+
+    return removed;
+}
+
+bool app_custom_mix_remove_track(const char *mix_id, const char *mix_title, const char *track_id) {
+    if (!track_id || !track_id[0]) {
+        return false;
+    }
+
+    platform_lock();
+    int found = -1;
+
+    if (mix_id && mix_id[0]) {
+        for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+            if (!strcmp(app_state.view.custom_home[i].id, mix_id)) {
+                found = (int)i;
+                break;
+            }
+        }
+    }
+
+    if (found < 0 && mix_title && mix_title[0]) {
+        for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
+            if (!strcmp(app_state.view.custom_home[i].title, mix_title)) {
+                found = (int)i;
+                break;
+            }
+        }
+    }
+
+    if (found < 0 || !app_state.custom_home_mixes) {
+        platform_unlock();
+        return false;
+    }
+
+    CustomHomeMix *mix = &app_state.custom_home_mixes[found];
+    bool removed = false;
+
+    for (unsigned i = 0; i < mix->count; ++i) {
+        if (!strcmp(mix->tracks[i].id, track_id)) {
+            for (unsigned j = i + 1; j < mix->count; ++j) {
+                mix->tracks[j - 1] = mix->tracks[j];
+            }
+
+            --mix->count;
+            removed = true;
+            break;
+        }
+    }
+
+    if (removed) {
+        CatalogItem *card = &app_state.view.custom_home[found];
+        build_mix_subtitle(mix->tracks, mix->count, card->detail, sizeof(card->detail));
+        card->artwork[0] = 0;
+
+        for (unsigned i = 0; i < mix->count; ++i) {
+            if (mix->tracks[i].artwork[0]) {
+                copy_utf8(card->artwork, sizeof(card->artwork), mix->tracks[i].artwork);
+                break;
+            }
+        }
+
+        save_custom_home_locked();
+
+        if (app_state.view.list.request.kind == BROWSE_SONG_RADIO &&
+            !strncmp(app_state.view.list.request.id, "soundlabmix", 11) && app_state.collection) {
+            for (unsigned i = 0; i < app_state.collection_count; ++i) {
+                if (!strcmp(app_state.collection[i].id, track_id)) {
+                    for (unsigned j = i + 1; j < app_state.collection_count; ++j) {
+                        app_state.collection[j - 1] = app_state.collection[j];
+                    }
+
+                    --app_state.collection_count;
+                    app_state.view.list.total = app_state.collection_count;
+                    app_state.view.list.selected = -1;
+                    ++app_state.view.list.revision;
+                    app_arrange_list_locked();
+                    break;
+                }
+            }
+        }
+    }
+
+    platform_unlock();
+
+    if (removed) {
+        app_wake();
+    }
+
+    return removed;
+}
+
+bool app_rec_save_playlist(const char *name) {
+    Job job = {.action = ACTION_REC_SAVE_PLAYLIST};
+
+    platform_lock();
+
+    if (!app_state.view.authenticated || !app_state.view.rec_preview.ready ||
+        !app_state.rec_preview_tracks || app_state.view.rec_preview.count == 0 ||
+        app_state.view.rec_preview.saving_playlist) {
+        platform_unlock();
+        return false;
+    }
+
+    for (unsigned i = 0; i < app_state.view.rec_preview.count && job.track_count < SONG_RADIO_LIMIT; ++i) {
+        if (spotify_id_valid(app_state.rec_preview_tracks[i].id)) {
+            memcpy(job.track_ids[job.track_count++], app_state.rec_preview_tracks[i].id,
+                   sizeof(app_state.rec_preview_tracks[i].id));
+        }
+    }
+
+    if (!job.track_count) {
+        platform_unlock();
+        return false;
+    }
+
+    copy_utf8(job.browse.title, sizeof(job.browse.title), name && name[0] ? name : "Mixtape");
+    copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.profile.id);
+    app_state.view.rec_preview.saving_playlist = true;
+    app_state.view.rec_preview.save_notice[0] = 0;
+    app_state.view.rec_preview.error[0] = 0;
+    platform_unlock();
+    app_wake();
+    return app_submit(job);
+}
+
+static void handle_rec_save_playlist(Spotify *spotify, const Job *job) {
+    char user_id[64] = {0};
+    copy_utf8(user_id, sizeof(user_id), job->browse.owner_id);
+
+    if (!browse_user_id_valid(user_id)) {
+        ProfileInfo profile = {0};
+
+        if (spotify_profile(spotify, &profile) && browse_user_id_valid(profile.id)) {
+            copy_utf8(user_id, sizeof(user_id), profile.id);
+        }
+    }
+
+    char created_id[23] = {0};
+    bool ok = spotify_create_playlist(spotify, user_id, job->browse.title, job->track_ids, job->track_count,
+                                      created_id);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision) {
+        app_state.view.rec_preview.saving_playlist = false;
+
+        if (ok) {
+            app_state.view.rec_preview.playlist_permission_required = false;
+
+            if (spotify_id_valid(created_id)) {
+                app_record_playlist_used_locked(created_id);
+
+                /* Optimistically add the newly created playlist to the sidebar immediately. */
+                CatalogItem created_item = {.kind = ITEM_PLAYLIST};
+                copy_utf8(created_item.id, sizeof(created_item.id), created_id);
+                copy_utf8(created_item.title, sizeof(created_item.title), job->browse.title);
+                copy_utf8(created_item.owner_id, sizeof(created_item.owner_id), user_id);
+                snprintf(created_item.detail, sizeof(created_item.detail), "%u songs", job->track_count);
+                created_item.public_playlist = false;
+
+                bool exists = false;
+
+                for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
+                    if (!strcmp(app_state.playlists[i].id, created_id)) {
+                        exists = true;
+                        break;
+                    }
+                }
+
+                if (!exists && app_state.view.playlists.count < PLAYLISTS_LIMIT) {
+                    unsigned needed = app_state.view.playlists.count + 1;
+
+                    if (needed > app_state.playlist_capacity) {
+                        unsigned cap = needed + 16 < PLAYLISTS_LIMIT ? needed + 16 : PLAYLISTS_LIMIT;
+                        CatalogItem *grown = realloc(app_state.playlists, cap * sizeof(*app_state.playlists));
+
+                        if (grown) {
+                            app_state.playlists = grown;
+                            app_state.playlist_capacity = cap;
+                        }
+                    }
+
+                    if (app_state.playlists && needed <= app_state.playlist_capacity) {
+                        app_state.playlists[app_state.view.playlists.count] = created_item;
+                        app_state.view.playlists.count = needed;
+                        ++app_state.view.playlists.total;
+                        app_sort_playlists_locked(app_state.playlists, needed);
+                        ++app_state.view.playlists.revision;
+                    }
+                }
+            }
+
+            copy_utf8(app_state.view.rec_preview.saved_playlist_id,
+                      sizeof(app_state.view.rec_preview.saved_playlist_id), created_id);
+            copy_utf8(app_state.view.rec_preview.saved_playlist_name,
+                      sizeof(app_state.view.rec_preview.saved_playlist_name), job->browse.title);
+            copy_utf8(app_state.view.rec_preview.save_notice, sizeof(app_state.view.rec_preview.save_notice),
+                      "Saved!");
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      "Saved Mixtape to your Spotify playlists.");
+            app_state.view.rec_preview.error[0] = 0;
+        } else {
+            bool need_scope = spotify->last_status == 403;
+            app_state.view.rec_preview.playlist_permission_required = need_scope;
+            const char *err = spotify->message[0] ? spotify->message : "Could not save playlist.";
+            copy_utf8(app_state.view.rec_preview.error, sizeof(app_state.view.rec_preview.error),
+                      need_scope ? "" : err);
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status), need_scope ? "" : err);
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+
+    if (ok) {
+        app_load_library(spotify, job->session);
+    }
+}
+
+bool app_rec_generate(const RecEngine *engine) {
+    if (!engine) {
+        return false;
+    }
+
+    RecEngine copy = *engine;
+    rec_engine_normalize(&copy);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    unsigned seq = ++app_state.rec_build_seq;
+    app_state.view.rec_preview.active = copy;
+    app_state.view.rec_preview.loading = true;
+    app_state.view.rec_preview.pinned_home = false;
+    app_state.view.rec_preview.saved_playlist_id[0] = 0;
+    app_state.view.rec_preview.saved_playlist_name[0] = 0;
+    app_state.view.rec_preview.save_notice[0] = 0;
+    app_state.view.rec_preview.error[0] = 0;
+    platform_unlock();
+    app_wake();
+
+    Job job = {.action = ACTION_REC_BUILD, .value = seq};
+    return app_submit(job);
+}
+
+bool app_rec_remove_preview_track(unsigned index) {
+    platform_lock();
+
+    if (!app_state.rec_preview_tracks || !app_state.view.rec_preview.ready ||
+        index >= app_state.view.rec_preview.count) {
+        platform_unlock();
+        return false;
+    }
+
+    for (unsigned i = index + 1; i < app_state.view.rec_preview.count; ++i) {
+        app_state.rec_preview_tracks[i - 1] = app_state.rec_preview_tracks[i];
+    }
+
+    --app_state.view.rec_preview.count;
+    app_state.view.rec_preview.saved_playlist_id[0] = 0;
+    app_state.view.rec_preview.pinned_home = false;
+    ++app_state.view.rec_preview.revision;
+    platform_unlock();
+    app_wake();
+    return true;
+}
+
+unsigned app_rec_preview_tracks(RecPreviewTrack *out, unsigned limit) {
+    if (!out || !limit) {
+        return 0;
+    }
+
+    platform_lock();
+    unsigned count = app_state.rec_preview_tracks ? app_state.view.rec_preview.count : 0;
+
+    if (count > limit) {
+        count = limit;
+    }
+
+    if (count > 0) {
+        memcpy(out, app_state.rec_preview_tracks, count * sizeof(*out));
+    }
+
+    platform_unlock();
+    return count;
+}
+
+static void handle_rec_build(Spotify *spotify, const Job *job) {
+    RecEngine engine;
+    CatalogItem recent[8];
+    unsigned recent_count = 0;
+    CatalogItem liked[BROWSE_PAGE_SIZE];
+    unsigned liked_count = 0;
+    CatalogItem albums[BROWSE_PAGE_SIZE];
+    unsigned album_count = 0;
+    CatalogItem playlists[BROWSE_PAGE_SIZE];
+    unsigned playlist_count = 0;
+
+    platform_lock();
+    bool current = job->session == app_state.view.session_revision && job->value == app_state.rec_build_seq;
+    engine = app_state.view.rec_preview.active;
+
+    if (current) {
+        recent_count = app_state.view.recent_count < 8 ? app_state.view.recent_count : 8;
+        memcpy(recent, app_state.view.recent, recent_count * sizeof(*recent));
+
+        liked_count = app_state.view.library[0].count;
+        memcpy(liked, app_state.view.library[0].items, liked_count * sizeof(*liked));
+
+        album_count = app_state.view.library[1].count;
+        memcpy(albums, app_state.view.library[1].items, album_count * sizeof(*albums));
+
+        playlist_count = app_state.view.library[2].count;
+        memcpy(playlists, app_state.view.library[2].items, playlist_count * sizeof(*playlists));
+    }
+
+    platform_unlock();
+
+    if (!current) {
+        return;
+    }
+
+    RecResult *result = calloc(1, sizeof(*result));
+
+    if (!result) {
+        platform_lock();
+
+        if (job->session == app_state.view.session_revision && job->value == app_state.rec_build_seq) {
+            app_state.view.rec_preview.loading = false;
+            snprintf(app_state.view.rec_preview.error, sizeof(app_state.view.rec_preview.error),
+                     "Out of memory while building mix.");
+        }
+
+        platform_unlock();
+        app_wake();
+        return;
+    }
+
+    bool ok = spotify_build_recommendations(spotify, &engine, recent, recent_count, liked, liked_count,
+                                            playlists, playlist_count, albums, album_count, result);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision && job->value == app_state.rec_build_seq) {
+        app_state.view.rec_preview.loading = false;
+        app_state.view.rec_preview.active = engine;
+        ++app_state.view.rec_preview.revision;
+
+        if (ok) {
+            RecPreview *preview = &app_state.view.rec_preview;
+            unsigned count = result->count < REC_RESULT_LIMIT ? result->count : REC_RESULT_LIMIT;
+
+            if (!app_state.rec_preview_tracks) {
+                app_state.rec_preview_tracks = calloc(REC_RESULT_LIMIT, sizeof(*app_state.rec_preview_tracks));
+            }
+
+            if (app_state.rec_preview_tracks) {
+                preview->count = count;
+                preview->candidates_evaluated = result->candidates_evaluated;
+                preview->unique_artists = result->unique_artists;
+                preview->average_popularity = result->average_popularity;
+                preview->ready = true;
+                preview->error[0] = 0;
+
+                for (unsigned i = 0; i < count; ++i) {
+                    const CatalogItem *src = &result->tracks[i];
+                    RecPreviewTrack *dst = &app_state.rec_preview_tracks[i];
+                    memset(dst, 0, sizeof(*dst));
+                    copy_utf8(dst->id, sizeof(dst->id), src->id);
+                    copy_utf8(dst->title, sizeof(dst->title), src->title);
+                    copy_utf8(dst->detail, sizeof(dst->detail), src->detail);
+                    copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
+                    dst->duration_ms = src->duration_ms;
+                    dst->playable = src->playable;
+                    dst->explicit_content = src->explicit_content;
+                    dst->liked = src->liked || app_song_liked(src->id);
+                }
+            } else {
+                preview->ready = false;
+                preview->count = 0;
+                copy_utf8(preview->error, sizeof(preview->error), "Out of memory while storing mix.");
+            }
+        } else {
+            app_state.view.rec_preview.ready = false;
+            app_state.view.rec_preview.count = 0;
+            copy_utf8(app_state.view.rec_preview.error, sizeof(app_state.view.rec_preview.error),
+                      spotify->message[0] ? spotify->message : "Could not generate mix.");
+        }
+    }
+
+    platform_unlock();
+    free(result);
+    app_wake();
+}
+
+unsigned app_rec_seed_items(RecSeedItem *out, unsigned limit) {
+    if (!out || !limit) {
+        return 0;
+    }
+
+    platform_lock();
+    unsigned count = app_state.rec_seed_items ? app_state.view.rec_seed_browser.count : 0;
+
+    if (count > limit) {
+        count = limit;
+    }
+
+    if (count > 0) {
+        memcpy(out, app_state.rec_seed_items, count * sizeof(*out));
+    }
+
+    platform_unlock();
+    return count;
+}
+
+bool app_rec_seed_search(const char *query, SearchFilter filter) {
+    Job job = {.action = ACTION_REC_SEED_SEARCH, .browse = {.kind = BROWSE_SEARCH, .filter = filter}};
+
+    if (!query || !query[0]) {
+        platform_lock();
+        ++app_state.rec_seed_seq;
+        app_state.view.rec_seed_browser.loading = false;
+        app_state.view.rec_seed_browser.drilled = false;
+        app_state.view.rec_seed_browser.filter = filter;
+        app_state.view.rec_seed_browser.count = 0;
+        app_state.view.rec_seed_browser.container_title[0] = 0;
+        app_state.view.rec_seed_browser.container_id[0] = 0;
+        app_state.view.rec_seed_browser.error[0] = 0;
+        ++app_state.view.rec_seed_browser.revision;
+        platform_unlock();
+        app_wake();
+        return true;
+    }
+
+    copy_utf8(job.browse.query, sizeof(job.browse.query), query);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    job.value = ++app_state.rec_seed_seq;
+    app_state.view.rec_seed_browser.loading = true;
+    app_state.view.rec_seed_browser.drilled = false;
+    app_state.view.rec_seed_browser.filter = filter;
+    app_state.view.rec_seed_browser.error[0] = 0;
+    platform_unlock();
+    app_wake();
+    return app_submit(job);
+}
+
+bool app_rec_seed_open(const RecSeedItem *container) {
+    if (!container || !spotify_id_valid(container->id) ||
+        (container->kind != ITEM_PLAYLIST && container->kind != ITEM_ALBUM)) {
+        return false;
+    }
+
+    Job job = {.action = ACTION_REC_SEED_OPEN};
+    job.browse.kind = container->kind == ITEM_PLAYLIST ? BROWSE_PLAYLIST_TRACKS : BROWSE_ALBUM_TRACKS;
+    copy_utf8(job.browse.id, sizeof(job.browse.id), container->id);
+    copy_utf8(job.browse.title, sizeof(job.browse.title), container->title);
+    copy_utf8(job.browse.artwork, sizeof(job.browse.artwork), container->artwork);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    job.value = ++app_state.rec_seed_seq;
+    app_state.view.rec_seed_browser.loading = true;
+    app_state.view.rec_seed_browser.drilled = true;
+    copy_utf8(app_state.view.rec_seed_browser.container_title,
+              sizeof(app_state.view.rec_seed_browser.container_title), container->title);
+    copy_utf8(app_state.view.rec_seed_browser.container_id,
+              sizeof(app_state.view.rec_seed_browser.container_id), container->id);
+    app_state.view.rec_seed_browser.error[0] = 0;
+    platform_unlock();
+    app_wake();
+    return app_submit(job);
+}
+
+static void store_rec_seed_item(RecSeedItem *dst, const CatalogItem *src, const char *fallback_art) {
+    memset(dst, 0, sizeof(*dst));
+    dst->kind = src->kind;
+    copy_utf8(dst->id, sizeof(dst->id), src->id);
+    copy_utf8(dst->title, sizeof(dst->title), src->title);
+    copy_utf8(dst->detail, sizeof(dst->detail), src->detail);
+    copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork[0] ? src->artwork : fallback_art);
+    copy_utf8(dst->release_date, sizeof(dst->release_date), src->release_date);
+    dst->duration_ms = src->duration_ms;
+    dst->playable = src->playable;
+}
+
+static void handle_rec_seed_search(Spotify *spotify, const Job *job) {
+    BrowsePage page;
+    bool ok = spotify_browse(spotify, &job->browse, &page);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision && job->value == app_state.rec_seed_seq) {
+        RecSeedBrowser *browser = &app_state.view.rec_seed_browser;
+        browser->loading = false;
+        browser->drilled = false;
+        ++browser->revision;
+
+        if (ok) {
+            if (!app_state.rec_seed_items) {
+                app_state.rec_seed_items = calloc(REC_SEED_RESULTS_LIMIT, sizeof(*app_state.rec_seed_items));
+            }
+
+            unsigned count = 0;
+
+            if (app_state.rec_seed_items) {
+                for (unsigned i = 0; i < page.count && count < REC_SEED_RESULTS_LIMIT; ++i) {
+                    if (spotify_id_valid(page.items[i].id)) {
+                        store_rec_seed_item(&app_state.rec_seed_items[count++], &page.items[i], "");
+                    }
+                }
+            }
+
+            browser->count = count;
+            browser->error[0] = 0;
+        } else {
+            browser->count = 0;
+            copy_utf8(browser->error, sizeof(browser->error),
+                      spotify->message[0] ? spotify->message : "Search failed.");
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+}
+
+static void handle_rec_seed_open(Spotify *spotify, const Job *job) {
+    CatalogItem *items = calloc(REC_SEED_RESULTS_LIMIT, sizeof(*items));
+    unsigned fetched = 0;
+    bool ok = false;
+
+    if (items) {
+        if (job->browse.kind == BROWSE_PLAYLIST_TRACKS) {
+            TrackPage *tpage = calloc(1, sizeof(*tpage));
+
+            if (tpage && spotify_tracks_page(spotify, &job->browse, tpage)) {
+                ok = true;
+
+                for (unsigned i = 0; i < tpage->count && fetched < REC_SEED_RESULTS_LIMIT; ++i) {
+                    if (spotify_id_valid(tpage->items[i].id)) {
+                        items[fetched++] = tpage->items[i];
+                    }
+                }
+            }
+
+            free(tpage);
+        } else {
+            BrowseRequest req = job->browse;
+
+            for (unsigned p = 0; p < 3 && fetched < REC_SEED_RESULTS_LIMIT; ++p) {
+                BrowsePage page;
+
+                if (!spotify_browse(spotify, &req, &page)) {
+                    break;
+                }
+
+                ok = true;
+
+                for (unsigned i = 0; i < page.count && fetched < REC_SEED_RESULTS_LIMIT; ++i) {
+                    if (spotify_id_valid(page.items[i].id)) {
+                        items[fetched++] = page.items[i];
+                    }
+                }
+
+                if (!page.has_next || !page.limit) {
+                    break;
+                }
+
+                req.offset = page.offset + page.limit;
+            }
+        }
+    }
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision && job->value == app_state.rec_seed_seq) {
+        RecSeedBrowser *browser = &app_state.view.rec_seed_browser;
+        browser->loading = false;
+        browser->drilled = true;
+        ++browser->revision;
+
+        if (ok) {
+            if (!app_state.rec_seed_items) {
+                app_state.rec_seed_items = calloc(REC_SEED_RESULTS_LIMIT, sizeof(*app_state.rec_seed_items));
+            }
+
+            unsigned count = 0;
+
+            if (app_state.rec_seed_items) {
+                for (unsigned i = 0; i < fetched && count < REC_SEED_RESULTS_LIMIT; ++i) {
+                    store_rec_seed_item(&app_state.rec_seed_items[count++], &items[i], job->browse.artwork);
+                }
+            }
+
+            browser->count = count;
+            browser->error[0] = 0;
+        } else {
+            browser->count = 0;
+            copy_utf8(browser->error, sizeof(browser->error),
+                      spotify->message[0] ? spotify->message : "Could not load tracks.");
+        }
+    }
+
+    platform_unlock();
+    free(items);
+    app_wake();
+}
+
+static void invalidate_playlist_caches_locked(const char *playlist_id) {
+    BrowseRequest pls = {.kind = BROWSE_PLAYLISTS};
+    BrowseRequest prof = {.kind = BROWSE_PROFILE_PLAYLISTS};
+    browse_cache_invalidate(&app_state.browse_cache, &pls);
+    browse_cache_invalidate(&app_state.browse_cache, &prof);
+
+    if (playlist_id && playlist_id[0]) {
+        BrowseRequest pl_tracks = {.kind = BROWSE_PLAYLIST_TRACKS};
+        copy_utf8(pl_tracks.id, sizeof(pl_tracks.id), playlist_id);
+        browse_cache_invalidate(&app_state.browse_cache, &pl_tracks);
+
+        for (unsigned i = 0; i < TRACK_CACHE_SLOTS; ++i) {
+            if (!strcmp(app_state.track_cache[i].id, playlist_id)) {
+                free(app_state.track_cache[i].items);
+                memset(&app_state.track_cache[i], 0, sizeof(app_state.track_cache[i]));
+            }
+        }
+    }
+}
+
+static void refresh_playlist_views(Spotify *spotify, unsigned session, const char *playlist_id) {
+    BrowseRequest reopen = {0};
+    bool should_reopen = false;
+
+    platform_lock();
+
+    if (session == app_state.view.session_revision) {
+        invalidate_playlist_caches_locked(playlist_id);
+        BrowseKind kind = app_state.view.list.request.kind;
+
+        if (kind == BROWSE_PLAYLISTS || kind == BROWSE_PROFILE_PLAYLISTS ||
+            (kind == BROWSE_PLAYLIST_TRACKS && playlist_id &&
+             !strcmp(app_state.view.list.request.id, playlist_id))) {
+            reopen = app_state.view.list.request;
+            reopen.offset = 0;
+            should_reopen = true;
+        }
+    }
+
+    platform_unlock();
+
+    app_load_library(spotify, session);
+
+    if (should_reopen) {
+        Job refresh = {.action = ACTION_REFRESH, .browse = reopen};
+        app_submit(refresh);
+    }
+}
+
+bool app_playlist_update(const char *playlist_id, const char *name, int make_public) {
+    if (!spotify_id_valid(playlist_id) || ((!name || !name[0]) && make_public < 0)) {
+        return false;
+    }
+
+    Job job = {.action = ACTION_PLAYLIST_UPDATE};
+    copy_utf8(job.browse.id, sizeof(job.browse.id), playlist_id);
+
+    if (name && name[0]) {
+        copy_utf8(job.browse.title, sizeof(job.browse.title), name);
+    }
+
+    job.value = make_public < 0 ? 2u : (make_public ? 1u : 0u);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    if (app_state.view.list.request.kind == BROWSE_PLAYLIST_TRACKS &&
+        !strcmp(app_state.view.list.request.id, playlist_id)) {
+        if (name && name[0]) {
+            copy_utf8(app_state.view.list.request.title, sizeof(app_state.view.list.request.title), name);
+        }
+
+        if (make_public >= 0) {
+            app_state.view.list.playlist_public = make_public != 0;
+        }
+    }
+
+    if (app_state.playlists) {
+        for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
+            if (!strcmp(app_state.playlists[i].id, playlist_id)) {
+                if (name && name[0]) {
+                    copy_utf8(app_state.playlists[i].title, sizeof(app_state.playlists[i].title), name);
+                }
+
+                if (make_public >= 0) {
+                    app_state.playlists[i].public_playlist = make_public != 0;
+                }
+
+                ++app_state.view.playlists.revision;
+                break;
+            }
+        }
+    }
+
+    BrowsePage *lib_pl = &app_state.view.library[2];
+
+    for (unsigned i = 0; i < lib_pl->count; ++i) {
+        if (!strcmp(lib_pl->items[i].id, playlist_id)) {
+            if (name && name[0]) {
+                copy_utf8(lib_pl->items[i].title, sizeof(lib_pl->items[i].title), name);
+            }
+
+            if (make_public >= 0) {
+                lib_pl->items[i].public_playlist = make_public != 0;
+            }
+
+            break;
+        }
+    }
+
+    invalidate_playlist_caches_locked(playlist_id);
+    platform_unlock();
+    app_wake();
+    return app_submit(job);
+}
+
+bool app_playlist_remove(const char *playlist_id) {
+    if (!spotify_id_valid(playlist_id)) {
+        return false;
+    }
+
+    Job job = {.action = ACTION_PLAYLIST_REMOVE};
+    copy_utf8(job.browse.id, sizeof(job.browse.id), playlist_id);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    /* Optimistically drop the removed playlist from sidebar and library cache immediately. */
+    if (app_state.playlists) {
+        for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
+            if (!strcmp(app_state.playlists[i].id, playlist_id)) {
+                for (unsigned j = i + 1; j < app_state.view.playlists.count; ++j) {
+                    app_state.playlists[j - 1] = app_state.playlists[j];
+                }
+
+                --app_state.view.playlists.count;
+                ++app_state.view.playlists.revision;
+                break;
+            }
+        }
+    }
+
+    BrowsePage *lib_pl = &app_state.view.library[2];
+
+    for (unsigned i = 0; i < lib_pl->count; ++i) {
+        if (!strcmp(lib_pl->items[i].id, playlist_id)) {
+            for (unsigned j = i + 1; j < lib_pl->count; ++j) {
+                lib_pl->items[j - 1] = lib_pl->items[j];
+            }
+
+            --lib_pl->count;
+            break;
+        }
+    }
+
+    invalidate_playlist_caches_locked(playlist_id);
+    platform_unlock();
+    app_wake();
+    return app_submit(job);
+}
+
+bool app_playlist_add_track(const char *playlist_id, const char *track_id) {
+    if (!spotify_id_valid(playlist_id) || !spotify_id_valid(track_id)) {
+        return false;
+    }
+
+    Job job = {.action = ACTION_PLAYLIST_ADD_TRACK};
+    copy_utf8(job.browse.id, sizeof(job.browse.id), playlist_id);
+    copy_utf8(job.item.id, sizeof(job.item.id), track_id);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    platform_unlock();
+    return app_submit(job);
+}
+
+bool app_playlist_remove_track(const char *playlist_id, const char *track_id) {
+    if (!spotify_id_valid(playlist_id) || !spotify_id_valid(track_id)) {
+        return false;
+    }
+
+    Job job = {.action = ACTION_PLAYLIST_REMOVE_TRACK};
+    copy_utf8(job.browse.id, sizeof(job.browse.id), playlist_id);
+    copy_utf8(job.item.id, sizeof(job.item.id), track_id);
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    platform_unlock();
+    return app_submit(job);
+}
+
+static void handle_playlist_update(Spotify *spotify, const Job *job) {
+    int make_public = job->value == 2u ? -1 : (int)job->value;
+    bool ok = spotify_update_playlist(spotify, job->browse.id, job->browse.title, make_public);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision) {
+        if (ok) {
+            if (make_public == 0) {
+                copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                          "Playlist set to private (hidden from profile).");
+            } else if (make_public == 1) {
+                copy_utf8(app_state.view.status, sizeof(app_state.view.status), "Playlist set to public.");
+            } else {
+                copy_utf8(app_state.view.status, sizeof(app_state.view.status), "Playlist updated.");
+            }
+        } else {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      spotify->message[0] ? spotify->message : "Could not update playlist.");
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+
+    if (ok) {
+        refresh_playlist_views(spotify, job->session, job->browse.id);
+    }
+}
+
+static void handle_playlist_remove(Spotify *spotify, const Job *job) {
+    bool ok = spotify_unfollow_playlist(spotify, job->browse.id);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision) {
+        if (ok) {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status), "Removed playlist from library.");
+        } else {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      spotify->message[0] ? spotify->message : "Could not remove playlist.");
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+
+    if (ok) {
+        refresh_playlist_views(spotify, job->session, job->browse.id);
+    }
+}
+
+static void handle_playlist_add_track(Spotify *spotify, const Job *job) {
+    bool ok = spotify_add_playlist_track(spotify, job->browse.id, job->item.id);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision) {
+        if (ok) {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status), "Added song to playlist.");
+        } else {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      spotify->message[0] ? spotify->message : "Could not add song to playlist.");
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+
+    if (ok) {
+        refresh_playlist_views(spotify, job->session, job->browse.id);
+    }
+}
+
+static void handle_playlist_remove_track(Spotify *spotify, const Job *job) {
+    bool ok = spotify_remove_playlist_track(spotify, job->browse.id, job->item.id);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision) {
+        if (ok) {
+            if (app_state.view.list.request.kind == BROWSE_PLAYLIST_TRACKS &&
+                !strcmp(app_state.view.list.request.id, job->browse.id) && app_state.collection) {
+                for (unsigned i = 0; i < app_state.collection_count; ++i) {
+                    if (!strcmp(app_state.collection[i].id, job->item.id)) {
+                        for (unsigned j = i + 1; j < app_state.collection_count; ++j) {
+                            app_state.collection[j - 1] = app_state.collection[j];
+                        }
+
+                        --app_state.collection_count;
+
+                        if (app_state.view.list.total > 0) {
+                            --app_state.view.list.total;
+                        }
+
+                        app_arrange_list_locked();
+                        break;
+                    }
+                }
+            }
+
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status), "Removed song from playlist.");
+        } else {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      spotify->message[0] ? spotify->message : "Could not remove song from playlist.");
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+
+    if (ok) {
+        refresh_playlist_views(spotify, job->session, job->browse.id);
+    }
+}
+
 void app_run_content(Spotify *spotify, const Job *job) {
     if (job->action == ACTION_LIKES) {
         handle_likes(spotify, job);
@@ -2215,6 +3823,46 @@ void app_run_content(Spotify *spotify, const Job *job) {
 
     if (job->action == ACTION_HOME) {
         handle_home(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_REC_BUILD) {
+        handle_rec_build(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_REC_SEED_SEARCH) {
+        handle_rec_seed_search(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_REC_SEED_OPEN) {
+        handle_rec_seed_open(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_REC_SAVE_PLAYLIST) {
+        handle_rec_save_playlist(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_PLAYLIST_UPDATE) {
+        handle_playlist_update(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_PLAYLIST_REMOVE) {
+        handle_playlist_remove(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_PLAYLIST_ADD_TRACK) {
+        handle_playlist_add_track(spotify, job);
+        return;
+    }
+
+    if (job->action == ACTION_PLAYLIST_REMOVE_TRACK) {
+        handle_playlist_remove_track(spotify, job);
         return;
     }
 

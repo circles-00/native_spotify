@@ -66,7 +66,9 @@ bool ui_controller_is_editing(const UiController *controller) {
         return controller->scene.focus == HIT_CLIENT_ID;
     }
 
-    return controller->scene.focus == HIT_SEARCH || controller->scene.focus == HIT_LIST_FILTER;
+    return controller->scene.focus == HIT_SEARCH || controller->scene.focus == HIT_LIST_FILTER ||
+           controller->scene.focus == HIT_LIBRARY_FILTER || controller->scene.focus == HIT_PLAYLIST_RENAME ||
+           controller->scene.focus == HIT_BUILDER_SEARCH || controller->scene.focus == HIT_ADD_SONG_SEARCH;
 }
 
 UiCursor ui_controller_cursor(const UiController *controller) {
@@ -76,7 +78,9 @@ UiCursor ui_controller_cursor(const UiController *controller) {
     }
 
     if (controller->scene.hot == HIT_SEARCH || controller->scene.hot == HIT_LIST_FILTER ||
-        controller->scene.hot == HIT_CLIENT_ID) {
+        controller->scene.hot == HIT_LIBRARY_FILTER || controller->scene.hot == HIT_PLAYLIST_RENAME ||
+        controller->scene.hot == HIT_CLIENT_ID || controller->scene.hot == HIT_BUILDER_SEARCH ||
+        controller->scene.hot == HIT_ADD_SONG_SEARCH) {
         return UI_CURSOR_IBEAM;
     }
 
@@ -269,6 +273,25 @@ UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool
             scene->client_id[0] = 0;
             scene->client_id_input = (InputState){0};
             scene->select_all = false;
+            return UI_SHORTCUT_HANDLED;
+        }
+
+        if (key == 'u' && scene->focus == HIT_BUILDER_SEARCH) {
+            scene->builder_search[0] = 0;
+            scene->builder_search_input = (InputState){0};
+            scene->select_all = false;
+            scene->builder_search_due = 0;
+            app_rec_seed_search("", scene->builder_search_filter);
+            return UI_SHORTCUT_HANDLED;
+        }
+
+        if (key == 'u' && scene->focus == HIT_LIBRARY_FILTER) {
+            scene->library_filter[0] = 0;
+            scene->library_filter_input = (InputState){0};
+            scene->select_all = false;
+            scene->library_scroll = (Scroll){0};
+            scene->library_first = 0;
+            app_library_filter("");
             return UI_SHORTCUT_HANDLED;
         }
 

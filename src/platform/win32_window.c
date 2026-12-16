@@ -237,8 +237,9 @@ static LRESULT frame_hit(HWND hwnd, LPARAM position) {
         return HTCLIENT;
     }
 
-    const HitId controls[] = {HIT_HOME, HIT_BACK, HIT_FORWARD, HIT_TOP_HOME, HIT_SEARCH, HIT_PLAYING_ON,
-                              HIT_PROFILE};
+    const HitId controls[] = {HIT_MIX_BUILDER, HIT_LIBRARY_COLLAPSE, HIT_REFRESH, HIT_PLAYLISTS, HIT_ALBUMS,
+                              HIT_ARTISTS, HIT_TRACKS, HIT_BACK, HIT_FORWARD, HIT_TOP_HOME, HIT_SEARCH,
+                              HIT_PLAYING_ON, HIT_PROFILE};
 
     for (unsigned i = 0; i < ARRAYSIZE(controls); ++i) {
         if (scene_contains(scene->hits[controls[i]].rect, x, y)) {

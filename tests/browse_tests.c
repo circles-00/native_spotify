@@ -488,6 +488,15 @@ static void test_collection_browsing_and_history(void) {
     CHECK(page.count == 1 && page.has_next && !strcmp(page.next_after, "abcdefghijkl0123456789"));
 
     request = (BrowseRequest){.kind = BROWSE_PROFILE_PLAYLISTS, .owner_id = "me123"};
+    CHECK(browse_url(&request, url, sizeof(url)) &&
+          !strcmp(url, "https://api.spotify.com/v1/me/playlists?limit=10&offset=0"));
+
+    BrowseRequest other_profile = {.kind = BROWSE_PROFILE_PLAYLISTS, .query = "another.user", .offset = 10};
+    CHECK(browse_url(&other_profile, url, sizeof(url)) &&
+          !strcmp(url, "https://api.spotify.com/v1/users/another.user/playlists?limit=10&offset=10"));
+    snprintf(other_profile.query, sizeof(other_profile.query), "..");
+    CHECK(!browse_url(&other_profile, url, sizeof(url)));
+
     CHECK(browse_parse(
         "{" PAGING ",\"items\":["
         "{\"id\":\"" ID
@@ -532,8 +541,7 @@ static void test_collection_browsing_and_history(void) {
     ProfileInfo profile = {0};
     CHECK(profile_parse("{\"id\":\"user42\",\"display_name\":\"Listener\",\"followers\":{\"total\":7}}",
                         &profile));
-    CHECK(profile.loaded && !strcmp(profile.id, "user42") && !strcmp(profile.name, "Listener") &&
-          profile.followers_known && profile.followers == 7);
+    CHECK(profile.loaded && !strcmp(profile.id, "user42") && !strcmp(profile.name, "Listener"));
 }
 
 static void test_full_track_lists(void) {

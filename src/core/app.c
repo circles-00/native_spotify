@@ -1,4 +1,5 @@
 #include "app_internal.h"
+#include "track_order.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -813,8 +814,12 @@ void app_reset_session(void) {
     app_state.view.recent_count = 0;
     app_state.view.recent_loaded = false;
     app_state.view.recent_permission_required = false;
+    app_state.view.rec_preview.playlist_permission_required = false;
+    app_state.library_filter[0] = 0;
     memset(app_state.view.daily_mixes, 0, sizeof(app_state.view.daily_mixes));
     app_state.view.daily_mix_count = 0;
+    memset(app_state.view.discover_mixes, 0, sizeof(app_state.view.discover_mixes));
+    app_state.view.discover_mix_count = 0;
     memset(app_state.view.suggested_playlists, 0, sizeof(app_state.view.suggested_playlists));
     app_state.view.suggested_playlist_count = 0;
     memset(app_state.view.recommended_tracks, 0, sizeof(app_state.view.recommended_tracks));
@@ -875,6 +880,7 @@ void app_initialize(void) {
     load_search_history();
     load_settings();
     load_playlist_usage();
+    app_load_custom_home();
     app_workers_configure();
     snprintf(app_state.view.status, sizeof(app_state.view.status), "Connect to Spotify to get started.");
     app_state.view.playback.volume_percent = -1;
@@ -1769,6 +1775,60 @@ bool app_play_song_radio(void) {
     return radio && app_play_list();
 }
 
+bool app_rec_play_preview(unsigned start_index) {
+    Job job = {.action = ACTION_PLAY_ITEM};
+
+    platform_lock();
+
+    if (!app_state.view.authenticated || !app_state.view.rec_preview.ready ||
+        !app_state.rec_preview_tracks || start_index >= app_state.view.rec_preview.count) {
+        platform_unlock();
+        return false;
+    }
+
+    const RecPreview *preview = &app_state.view.rec_preview;
+    const RecPreviewTrack *first = &app_state.rec_preview_tracks[start_index];
+    job.item.kind = ITEM_TRACK;
+    copy_utf8(job.item.id, sizeof(job.item.id), first->id);
+    copy_utf8(job.item.title, sizeof(job.item.title), first->title);
+    copy_utf8(job.item.detail, sizeof(job.item.detail), first->detail);
+    copy_utf8(job.item.artwork, sizeof(job.item.artwork), first->artwork);
+    job.item.duration_ms = first->duration_ms;
+    job.item.playable = first->playable;
+    job.item.explicit_content = first->explicit_content;
+    job.item.liked = first->liked;
+    job.target = app_state.view.playback;
+
+    for (unsigned i = start_index; i < preview->count && job.track_count < SONG_RADIO_LIMIT; ++i) {
+        if (app_state.rec_preview_tracks[i].playable &&
+            spotify_id_valid(app_state.rec_preview_tracks[i].id)) {
+            memcpy(job.track_ids[job.track_count++], app_state.rec_preview_tracks[i].id,
+                   sizeof(app_state.rec_preview_tracks[i].id));
+        }
+    }
+
+    if (!job.track_count) {
+        platform_unlock();
+        return false;
+    }
+
+    bool local = !app_state.view.remote_selected && app_state.view.engine == ENGINE_READY &&
+                 app_state.view.engine_device_id[0];
+    bool remote = app_state.view.remote_selected && app_state.view.playback.has_device;
+    bool preparing = app_state.view.engine == ENGINE_DOWNLOADING ||
+                     app_state.view.engine == ENGINE_STARTING || app_state.view.engine == ENGINE_PAIRING ||
+                     (app_state.view.engine == ENGINE_OFF && app_state.view.authenticated);
+
+    if (local || remote || preparing || job.target.has_device) {
+        app_replace_up_next_locked();
+        app_explicit_play_locked(job.item.id);
+        app_capture_play_order_locked(&job);
+    }
+
+    platform_unlock();
+    return command(job);
+}
+
 /* Plays the open track list from its first playable row, in the order it is shown. */
 bool app_play_list(void) {
     CatalogItem item = {0};
@@ -1961,6 +2021,8 @@ bool app_regenerate_home_suggestions(unsigned mask) {
         if (mask & HOME_CACHE_MIXES) {
             memset(app_state.view.daily_mixes, 0, sizeof(app_state.view.daily_mixes));
             app_state.view.daily_mix_count = 0;
+            memset(app_state.view.discover_mixes, 0, sizeof(app_state.view.discover_mixes));
+            app_state.view.discover_mix_count = 0;
         }
 
         if (mask & HOME_CACHE_PLAYLISTS) {
@@ -2051,6 +2113,15 @@ void app_engine_forget(void) {
     app_workers_forget_key();
 }
 
+void app_library_filter(const char *text) {
+    platform_lock();
+    copy_utf8(app_state.library_filter, sizeof(app_state.library_filter), text ? text : "");
+    app_state.library_first = 0;
+    ++app_state.view.playlists.revision;
+    platform_unlock();
+    app_wake();
+}
+
 void app_snapshot_into(View *out) {
     if (!out) {
         return;
@@ -2101,25 +2172,53 @@ void app_snapshot_into(View *out) {
     out->playback_liked = !strncmp(out->playback.uri, "spotify:track:", 14) &&
                           visible_song_like(out->playback.uri + 14, app_song_liked(out->playback.uri + 14));
 
-    unsigned library_start = app_state.library_first > 16 ? app_state.library_first - 16 : 0;
+    if (app_state.library_filter[0] && app_state.playlists) {
+        unsigned matched = 0;
+        unsigned library_start = app_state.library_first > 16 ? app_state.library_first - 16 : 0;
+        unsigned copied = 0;
 
-    if (library_start > app_state.view.playlists.count) {
-        library_start = app_state.view.playlists.count;
+        for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
+            const CatalogItem *pl = &app_state.playlists[i];
+
+            if (!track_filter_matches(pl->title, pl->detail, "", app_state.library_filter)) {
+                continue;
+            }
+
+            if (matched >= library_start && copied < LIST_WINDOW) {
+                out->playlists.rows[copied++] = *pl;
+            }
+
+            ++matched;
+        }
+
+        if (library_start > matched) {
+            library_start = matched;
+        }
+
+        out->playlists.count = matched;
+        out->playlists.first = library_start;
+        out->playlists.rows_count = copied;
+    } else {
+        unsigned library_start = app_state.library_first > 16 ? app_state.library_first - 16 : 0;
+
+        if (library_start > app_state.view.playlists.count) {
+            library_start = app_state.view.playlists.count;
+        }
+
+        unsigned library_rows = app_state.view.playlists.count - library_start;
+
+        if (library_rows > LIST_WINDOW) {
+            library_rows = LIST_WINDOW;
+        }
+
+        if (library_rows) {
+            memcpy(out->playlists.rows, app_state.playlists + library_start,
+                   library_rows * sizeof(*app_state.playlists));
+        }
+
+        out->playlists.first = library_start;
+        out->playlists.rows_count = library_rows;
     }
-
-    unsigned library_rows = app_state.view.playlists.count - library_start;
-
-    if (library_rows > LIST_WINDOW) {
-        library_rows = LIST_WINDOW;
-    }
-
-    if (library_rows) {
-        memcpy(out->playlists.rows, app_state.playlists + library_start,
-               library_rows * sizeof(*app_state.playlists));
-    }
-
-    out->playlists.first = library_start;
-    out->playlists.rows_count = library_rows;
     platform_unlock();
 
     app_request_like_status(out);

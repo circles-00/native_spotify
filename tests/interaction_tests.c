@@ -150,10 +150,8 @@ static TEST_NOINLINE void test_layout(void) {
 
     CHECK(scene_hit(&scene, scene.search.x + 60, 24) == HIT_SEARCH);
     CHECK(scene_hit(&scene, 0, 0) == HIT_NONE);
-    Rect nav = scene.hits[HIT_SEARCH_NAV].rect;
-    CHECK(scene_hit(&scene, nav.x + 12, nav.y + 12) == HIT_SEARCH_NAV);
-    scene_activate(&scene, &view, HIT_SEARCH_NAV);
-    CHECK(scene.focus == HIT_SEARCH && scene.select_all);
+    Rect library = scene.hits[HIT_LIBRARY_COLLAPSE].rect;
+    CHECK(scene_hit(&scene, library.x + 12, library.y + 12) == HIT_LIBRARY_COLLAPSE);
     CHECK(!scene.hits[HIT_SEEK].enabled && !scene.hits[HIT_VOLUME].enabled);
 
     for (unsigned i = 0; i < 4; ++i) {
@@ -245,23 +243,23 @@ static TEST_NOINLINE void test_input_and_activation(void) {
 static TEST_NOINLINE void test_animation(void) {
     Scene scene;
     scene_init(&scene);
-    scene_hover(&scene, HIT_HOME, 1000);
+    scene_hover(&scene, HIT_TOP_HOME, 1000);
     CHECK(scene.animating);
     CHECK(scene_tick(&scene, 1016));
-    CHECK(scene.hover[HIT_HOME] > 0 && scene.hover[HIT_HOME] < 1);
+    CHECK(scene.hover[HIT_TOP_HOME] > 0 && scene.hover[HIT_TOP_HOME] < 1);
 
     for (unsigned i = 2; i < 80; ++i) {
         scene_tick(&scene, 1000 + i * 16);
     }
 
-    CHECK(!scene.animating && scene.hover[HIT_HOME] == 1);
+    CHECK(!scene.animating && scene.hover[HIT_TOP_HOME] == 1);
     CHECK(!scene_tick(&scene, 10000));
 
     scene_hover(&scene, HIT_NONE, 10000);
     for (unsigned i = 1; i < 80; ++i) {
         scene_tick(&scene, 10000 + i * 16);
     }
-    CHECK(!scene.animating && scene.hover[HIT_HOME] == 0);
+    CHECK(!scene.animating && scene.hover[HIT_TOP_HOME] == 0);
 
     scene.entrance = 1;
     scene.animating = true;
@@ -474,15 +472,18 @@ static TEST_NOINLINE void test_login_screen(void) {
     view.library[1].count = 1;
     view.library[2].count = 2;
     view.daily_mix_count = 1;
+    view.discover_mix_count = 1;
     view.suggested_playlist_count = 1;
     view.recommended_track_count = 1;
-    CHECK(scene_home_item(&view, 0) == &view.library[2].items[0]);
-    CHECK(scene_home_item(&view, 1) == &view.library[2].items[1]);
-    CHECK(scene_home_item(&view, HOME_SHELF_COLUMNS) == NULL);
-    CHECK(scene_home_item(&view, 2 * HOME_SHELF_COLUMNS) == &view.daily_mixes[0]);
-    CHECK(scene_home_item(&view, 3 * HOME_SHELF_COLUMNS) == &view.suggested_playlists[0]);
-    CHECK(scene_home_item(&view, 4 * HOME_SHELF_COLUMNS) == &view.recommended_tracks[0]);
-    CHECK(scene_home_item(&view, 5 * HOME_SHELF_COLUMNS) == &view.library[1].items[0]);
+    CHECK(scene_home_item(&view, 0) == NULL);
+    CHECK(scene_home_item(&view, 1 * HOME_SHELF_COLUMNS) == &view.daily_mixes[0]);
+    CHECK(scene_home_item(&view, 2 * HOME_SHELF_COLUMNS) == &view.discover_mixes[0]);
+    CHECK(scene_home_item(&view, 3 * HOME_SHELF_COLUMNS) == &view.recommended_tracks[0]);
+    CHECK(scene_home_item(&view, 4 * HOME_SHELF_COLUMNS) == &view.suggested_playlists[0]);
+    CHECK(scene_home_item(&view, 5 * HOME_SHELF_COLUMNS) == NULL);
+    CHECK(scene_home_item(&view, 6 * HOME_SHELF_COLUMNS) == &view.library[2].items[0]);
+    CHECK(scene_home_item(&view, 6 * HOME_SHELF_COLUMNS + 1) == &view.library[2].items[1]);
+    CHECK(scene_home_item(&view, 7 * HOME_SHELF_COLUMNS) == &view.library[1].items[0]);
     CHECK(scene_home_quick_item(&view, 0) == NULL);
     CHECK(scene_home_quick_item(&view, 1) == &view.library[2].items[0]);
 }
@@ -1180,14 +1181,15 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     scene_layout(&scene, &view, 960, 640);
     CHECK(scene.home_extent > scene.content.h);
     CHECK(scene.hits[HIT_HOME_QUICK_FIRST + 7].rect.w > 100);
-    CHECK(scene.hits[HIT_CARD_FIRST].rect.h > scene.hits[HIT_CARD_FIRST].rect.w);
+    HitId playlist_card = (HitId)(HIT_CARD_FIRST + 6 * HOME_SHELF_COLUMNS);
+    CHECK(scene.hits[playlist_card].rect.h > scene.hits[playlist_card].rect.w);
 
     for (unsigned i = 0; i < 40; ++i) {
         scene_scroll(&scene, &view, 1);
     }
 
     scene_layout(&scene, &view, 960, 640);
-    HitId bottom_id = HIT_CARD_FIRST + 5 * HOME_SHELF_COLUMNS;
+    HitId bottom_id = (HitId)(HIT_CARD_FIRST + 7 * HOME_SHELF_COLUMNS);
     Rect bottom = scene.hits[bottom_id].rect;
     CHECK(bottom.w > 100 && bottom.y + bottom.h <= scene.content.y + scene.content.h - 16);
     CHECK(scene_hit(&scene, bottom.x + 16, scene.player.y + 4) != bottom_id);
@@ -1342,29 +1344,6 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     scene_activate(&scene, &view, HIT_CTX_FIRST);
     wait_loaded();
     CHECK(!scene.menu.open && scene.section == BROWSE_PROFILE_PLAYLISTS);
-    view.profile = (ProfileInfo){.loaded = true,
-                                 .id = "user123",
-                                 .name = "Spotify Listener",
-                                 .followers = 12,
-                                 .followers_known = true,
-                                 .following_count = 1,
-                                 .following_total = 1,
-                                 .following_known = true};
-    view.profile.following[0] = view.details.artist;
-    scene_layout(&scene, &view, 1280, 900);
-    CHECK(scene.hits[HIT_PROFILE_FOLLOWING].enabled && scene.hits[HIT_PROFILE_ARTIST_FIRST].enabled);
-
-    // Right-click context menu on Now Playing bar and artist cards.
-    Rect artist_card = scene.hits[HIT_PROFILE_ARTIST_FIRST].rect;
-    scene_context_press(&scene, &view, artist_card.x + 12, artist_card.y + 12);
-    scene_layout(&scene, &view, 1280, 900);
-    CHECK(scene.menu.open && scene.menu.count >= 2 && scene.hits[HIT_CTX_FIRST].enabled);
-    CHECK(scene_hit(&scene, scene.hits[HIT_CTX_FIRST].rect.x + 8, scene.hits[HIT_CTX_FIRST].rect.y + 8) ==
-          HIT_CTX_FIRST);
-    scene_activate(&scene, &view, HIT_CTX_FIRST);
-    wait_loaded();
-    CHECK(!scene.menu.open && scene.section == BROWSE_ARTIST_ALBUMS);
-
     snprintf(view.playback.uri, sizeof(view.playback.uri), "spotify:track:0123456789abcdefghijkl");
     snprintf(view.playback.artist_id, sizeof(view.playback.artist_id), "abcdefghijkl0123456789");
     snprintf(view.playback.album_id, sizeof(view.playback.album_id), "0123456789abcdefghijkl");
@@ -1621,7 +1600,7 @@ static TEST_NOINLINE void test_navigation_rendering(void) {
     }
 
     CHECK(backend.retained == NULL);
-    scene_activate(&scene, &view, HIT_HOME);
+    scene_activate(&scene, &view, HIT_TOP_HOME);
     CHECK(!scene.retain_content && scene.entrance == 1);
     scene_layout(&scene, &view, 1280, 800);
     scene_draw(&scene, &view, &canvas);
@@ -1756,19 +1735,7 @@ static TEST_NOINLINE void test_rendering(void) {
                 snprintf(view.list.rows[i].album_type, sizeof(view.list.rows[i].album_type), "Album");
             }
 
-            view.profile = (ProfileInfo){.loaded = true,
-                                         .id = "user123",
-                                         .name = "Native Listener",
-                                         .followers = 18,
-                                         .followers_known = true,
-                                         .following_count = 3,
-                                         .following_total = 3,
-                                         .following_known = true};
-            for (unsigned i = 0; i < 3; ++i) {
-                view.profile.following[i] = view.details.artist;
-                snprintf(view.profile.following[i].title, sizeof(view.profile.following[i].title),
-                         "Followed artist %u", i + 1);
-            }
+            view.profile = (ProfileInfo){.loaded = true, .id = "user123", .name = "Native Listener"};
         }
 
         if (state == 7 || state == 8) {
@@ -2084,7 +2051,7 @@ static TEST_NOINLINE void test_controller_and_raster(void) {
 
     controller.scene.hot = HIT_SEARCH;
     CHECK(ui_controller_cursor(&controller) == UI_CURSOR_IBEAM);
-    controller.scene.hot = HIT_HOME;
+    controller.scene.hot = HIT_TOP_HOME;
     CHECK(ui_controller_cursor(&controller) == UI_CURSOR_HAND);
 
     controller.scene.login_screen = false;
@@ -2261,10 +2228,10 @@ static TEST_NOINLINE void test_space_toggles_playback(void) {
     scene_layout(&scene, &view, 1280, 800);
 
     // Space plays even when a control holds the focus, instead of pressing that control.
-    scene.focus = HIT_HOME;
+    scene.focus = HIT_TOP_HOME;
     CHECK(scene_key(&scene, &view, KEY_SPACE, false));
     CHECK(worker->count == 1 && worker->jobs[worker->head].action == ACTION_PLAY);
-    CHECK(scene.home && scene.focus == HIT_HOME);
+    CHECK(scene.home && scene.focus == HIT_TOP_HOME);
 
     // In a text field Space is typed, never a playback shortcut.
     scene.focus = HIT_LIST_FILTER;
@@ -2741,7 +2708,9 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     CHECK(view->settings.search_radio);
     view->authenticated = true;
     scene_layout(&scene, view, 1280, 800);
-    CHECK(scene.hits[HIT_TRACKS].rect.y == 192.0f && scene.library_rows.y == 246.0f);
+    CHECK(scene.hits[HIT_MIX_BUILDER].enabled &&
+          scene.hits[HIT_MIX_BUILDER].rect.y < scene.hits[HIT_LIBRARY_COLLAPSE].rect.y);
+    CHECK(scene.hits[HIT_TRACKS].rect.y == 162.0f && scene.library_rows.y == 222.0f);
 
     /* Open Settings through Profile context menu and toggle search radio setting persistently. */
     scene_activate(&scene, view, HIT_PROFILE);
@@ -2906,7 +2875,7 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
     view->authenticated = true;
     scene_layout(&controller.scene, view, 1280, 800);
     CHECK(controller.scene.intro_screen && !controller.scene.login_screen && controller.scene.animating);
-    CHECK(!controller.scene.hits[HIT_HOME].enabled && !controller.scene.hits[HIT_PLAY].enabled &&
+    CHECK(!controller.scene.hits[HIT_TOP_HOME].enabled && !controller.scene.hits[HIT_PLAY].enabled &&
           !controller.scene.hits[HIT_ACCOUNT].enabled);
     CHECK(!ui_controller_is_editing(&controller) && ui_controller_cursor(&controller) == UI_CURSOR_ARROW);
 
@@ -3283,6 +3252,162 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     app_reset_session();
 }
 
+static TEST_NOINLINE void test_mix_builder_scene(void) {
+    Scene scene;
+    scene_init(&scene);
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+
+    view->authenticated = true;
+    view->recent_count = 2;
+    view->recent[0] = (CatalogItem){.kind = ITEM_TRACK,
+                                    .id = "seedtrack0000000000001",
+                                    .title = "Track One",
+                                    .detail = "Artist One",
+                                    .playable = true};
+    view->recent[1] = (CatalogItem){.kind = ITEM_TRACK,
+                                    .id = "seedtrack0000000000002",
+                                    .title = "Track Two",
+                                    .detail = "Artist Two",
+                                    .playable = true};
+
+    scene_layout(&scene, view, 1280, 800);
+
+    /* Mix Builder is positioned above Library in both expanded and collapsed sidebar states. */
+    Rect mix_btn = scene.hits[HIT_MIX_BUILDER].rect;
+    CHECK(scene.hits[HIT_MIX_BUILDER].enabled);
+    CHECK(mix_btn.y + mix_btn.h < scene.hits[HIT_LIBRARY_COLLAPSE].rect.y);
+    CHECK(scene_hit(&scene, mix_btn.x + 12, mix_btn.y + 12) == HIT_MIX_BUILDER);
+
+    scene.library_collapsed = true;
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.hits[HIT_MIX_BUILDER].enabled);
+    CHECK(scene.hits[HIT_MIX_BUILDER].rect.y + scene.hits[HIT_MIX_BUILDER].rect.h <
+          scene.hits[HIT_LIBRARY_COLLAPSE].rect.y);
+    scene.library_collapsed = false;
+    scene_layout(&scene, view, 1280, 800);
+
+    /* Activating Sound Lab opens BROWSE_MIX_BUILDER with search, tabs, and results. */
+    scene_activate(&scene, view, HIT_MIX_BUILDER);
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(!scene.home && scene.section == BROWSE_MIX_BUILDER);
+    CHECK(scene.hits[HIT_BUILDER_SEARCH].enabled);
+    CHECK(scene.hits[HIT_BUILDER_TAB_SONGS].enabled);
+    CHECK(scene.hits[HIT_BUILDER_TAB_PLAYLISTS].enabled);
+    CHECK(scene.hits[HIT_BUILDER_TAB_ALBUMS].enabled);
+    CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].enabled);
+
+    /* Clicking a song row in the Seed Browser adds it to Selected Seeds. */
+    scene_activate(&scene, view, HIT_BUILDER_RESULT_FIRST);
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.builder_draft.seed_count == 1);
+    CHECK(rec_engine_has_seed(&scene.builder_draft, "seedtrack0000000000001"));
+    CHECK(scene.hits[HIT_BUILDER_REMOVE_SEED_FIRST].enabled);
+
+    /* Clicking the selected seed chip removes it cleanly. */
+    scene_activate(&scene, view, HIT_BUILDER_REMOVE_SEED_FIRST);
+    CHECK(scene.builder_draft.seed_count == 0);
+
+    /* Switching to Playlists tab updates the filter. */
+    scene_activate(&scene, view, HIT_BUILDER_TAB_PLAYLISTS);
+    CHECK(scene.builder_search_filter == SEARCH_PLAYLISTS);
+
+    /* Typing into the Seed Search input works through UiController (is_editing + text). */
+    UiController ctl;
+    ui_controller_init(&ctl, 1);
+    ctl.scene = scene;
+    Rect sb = ctl.scene.hits[HIT_BUILDER_SEARCH].rect;
+    scene_press(&ctl.scene, view, sb.x + 20.0f, sb.y + sb.h * 0.5f, 50);
+    CHECK(ctl.scene.focus == HIT_BUILDER_SEARCH);
+    CHECK(ui_controller_is_editing(&ctl));
+    CHECK(ui_controller_text(&ctl, "radiohead", 9));
+    CHECK(!strcmp(ctl.scene.builder_search, "radiohead"));
+    scene = ctl.scene;
+    ui_controller_destroy(&ctl);
+
+    /* Dragging the discovery slider updates draft.discovery cleanly. */
+    scene_layout(&scene, view, 1280, 800);
+    Rect disc = scene.hits[HIT_BUILDER_SLIDER_DISCOVERY].rect;
+    scene_press(&scene, view, disc.x + disc.w * 0.8f, disc.y + disc.h * 0.5f, 100);
+    CHECK(scene.dragging == HIT_BUILDER_SLIDER_DISCOVERY);
+    CHECK(scene.builder_draft.discovery >= 75 && scene.builder_draft.discovery <= 85);
+    scene_release(&scene, view, disc.x + disc.w * 0.8f, disc.y + disc.h * 0.5f);
+    CHECK(scene.dragging == HIT_NONE);
+
+    /* Back button returns to Home. */
+    scene_activate(&scene, view, HIT_BACK);
+    CHECK(scene.home);
+
+    /* Pinned Sound Lab mix appears as a playlist card on Home shelf 6 and opens its full tracklist. */
+    platform_lock();
+    app_state.view.rec_preview.ready = true;
+    app_state.view.rec_preview.count = 2;
+
+    if (!app_state.rec_preview_tracks) {
+        app_state.rec_preview_tracks = calloc(REC_RESULT_LIMIT, sizeof(*app_state.rec_preview_tracks));
+    }
+
+    CHECK(app_state.rec_preview_tracks != NULL);
+    snprintf(app_state.rec_preview_tracks[0].id, 23, "seedtrack0000000000001");
+    snprintf(app_state.rec_preview_tracks[0].title, 96, "Track One");
+    snprintf(app_state.rec_preview_tracks[0].detail, 96, "Artist One");
+    app_state.rec_preview_tracks[0].playable = true;
+    snprintf(app_state.rec_preview_tracks[1].id, 23, "seedtrack0000000000002");
+    snprintf(app_state.rec_preview_tracks[1].title, 96, "Track Two");
+    snprintf(app_state.rec_preview_tracks[1].detail, 96, "Artist Two");
+    app_state.rec_preview_tracks[1].playable = true;
+    platform_unlock();
+
+    CHECK(app_rec_pin_home("Sound Lab · Track One"));
+    app_snapshot_into(view);
+    view->authenticated = true;
+    CHECK(view->custom_home_count == 1);
+    CHECK(view->custom_home[0].kind == ITEM_PLAYLIST);
+    CHECK(!strcmp(view->custom_home[0].title, "Sound Lab · Track One"));
+
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene_home_item(view, 0) != NULL);
+    CHECK(scene.home_headings[0] > -9000.0f);
+
+    /* Clicking the pinned mix card opens its full tracklist as a playlist view. */
+    scene_activate(&scene, view, (HitId)(HIT_CARD_FIRST));
+    app_snapshot_into(view);
+    CHECK(!scene.home && scene.section == BROWSE_SONG_RADIO);
+    CHECK(view->list.loaded && view->list.count == 2);
+
+    /* Removing a track from an opened Mixtape updates both the open list and persisted mix. */
+    CHECK(app_custom_mix_remove_track(view->list.request.id, view->list.request.title,
+                                      view->list.rows[0].id));
+    app_snapshot_into(view);
+    CHECK(view->list.count == 1);
+
+    /* Removing the Mixtape from Home clears it and routes cleanly. */
+    CHECK(app_remove_custom_mix_by_id(view->list.request.id, view->list.request.title));
+    app_snapshot_into(view);
+    CHECK(view->custom_home_count == 0);
+
+    /* Sidebar local library filter narrows playlists without network requests. */
+    platform_lock();
+    if (!app_state.playlists) {
+        app_state.playlists = calloc(PLAYLISTS_LIMIT, sizeof(*app_state.playlists));
+    }
+    CHECK(app_state.playlists != NULL);
+    snprintf(app_state.playlists[0].title, 256, "Late Night Jazz");
+    snprintf(app_state.playlists[1].title, 256, "Morning Metal");
+    app_state.view.playlists.count = 2;
+    platform_unlock();
+
+    app_library_filter("jazz");
+    app_snapshot_into(view);
+    CHECK(view->playlists.count == 1);
+    CHECK(!strcmp(view->playlists.rows[0].title, "Late Night Jazz"));
+    app_library_filter("");
+    app_snapshot_into(view);
+    CHECK(view->playlists.count == 2);
+
+    free(view);
+}
+
 int main(void) {
 #ifndef _WIN32
     char data_template[] = "/tmp/native-spotify-tests-XXXXXX";
@@ -3332,6 +3457,7 @@ int main(void) {
     test_playlist_queue_and_cache();
     test_song_radio_and_art_play();
     test_playlist_sorting_and_settings();
+    test_mix_builder_scene();
     printf("PASS: %u interaction checks (native scene layout, hit testing, input, animation settling, "
            "deferred commands)\n",
            checks);

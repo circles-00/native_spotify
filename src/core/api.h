@@ -4,6 +4,7 @@
 #include "browse.h"
 #include "player.h"
 #include "collection.h"
+#include "recommend.h"
 
 typedef struct {
     char client_id[33];
@@ -43,6 +44,7 @@ bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size
 bool spotify_save_song(Spotify *spotify, const char *id, bool liked);
 bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item);
 bool spotify_profile(Spotify *spotify, ProfileInfo *profile);
+bool spotify_user_profile(Spotify *spotify, const char *id, ProfileInfo *profile);
 bool spotify_enqueue(Spotify *spotify, const Playback *target, const CatalogItem *item);
 bool spotify_play_radio(Spotify *spotify, const Playback *target, const CatalogItem *seed, bool play_first);
 typedef struct {
@@ -56,6 +58,16 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
                               CatalogItem *playlists, unsigned *playlist_count, CatalogItem *tracks,
                               unsigned *track_count, unsigned limit);
 bool spotify_song_radio(Spotify *spotify, const CatalogItem *seed, SongRadio *radio);
+bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, const CatalogItem *recent,
+                                   unsigned recent_count, const CatalogItem *liked, unsigned liked_count,
+                                   const CatalogItem *playlists, unsigned playlist_count,
+                                   const CatalogItem *albums, unsigned album_count, RecResult *result);
+bool spotify_create_playlist(Spotify *spotify, const char *user_id, const char *name,
+                             const char track_ids[][23], unsigned count, char created_id[23]);
+bool spotify_update_playlist(Spotify *spotify, const char *playlist_id, const char *name, int make_public);
+bool spotify_unfollow_playlist(Spotify *spotify, const char *playlist_id);
+bool spotify_add_playlist_track(Spotify *spotify, const char *playlist_id, const char *track_id);
+bool spotify_remove_playlist_track(Spotify *spotify, const char *playlist_id, const char *track_id);
 bool spotify_play_tracks(Spotify *spotify, const Playback *target, const char ids[][23], unsigned count);
 bool spotify_play_restored(Spotify *spotify, const Playback *target, const Playback *restored,
                            const Queue *queue);

@@ -9,6 +9,7 @@
 #include "platform.h"
 #include "search_scene.h"
 #include "settings_scene.h"
+#include "builder_scene.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -139,11 +140,45 @@ static float measure_prefix(Canvas *canvas, const char *value, unsigned bytes) {
     return canvas->measure(canvas->context, scratch, 13);
 }
 
-static void input_text(Scene *scene, Canvas *canvas, Rect rect, const char *value, const char *placeholder,
-                       HitId id, bool focused) {
-    InputState *state = id == HIT_CLIENT_ID    ? &scene->client_id_input
-                        : id == HIT_LIST_FILTER ? &scene->filter_input
-                                                : &scene->search_input;
+static unsigned input_hit_pos(Canvas *canvas, Rect rect, const char *value, unsigned len,
+                              const InputState *state, float click_x) {
+    if (!len || !canvas->measure) {
+        return len;
+    }
+
+    float target_x = click_x - rect.x + state->scroll_x;
+
+    if (target_x <= 0.0f) {
+        return 0;
+    }
+
+    unsigned pos = 0;
+    float prev_w = 0.0f;
+
+    while (pos < len) {
+        unsigned next = input_utf8_next(value, pos, len);
+        float next_w = measure_prefix(canvas, value, next);
+
+        if (target_x <= (prev_w + next_w) * 0.5f) {
+            return pos;
+        }
+
+        pos = next;
+        prev_w = next_w;
+    }
+
+    return len;
+}
+
+void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *value,
+                           const char *placeholder, HitId id, bool focused) {
+    InputState *state = id == HIT_CLIENT_ID         ? &scene->client_id_input
+                        : id == HIT_LIST_FILTER     ? &scene->filter_input
+                        : id == HIT_LIBRARY_FILTER  ? &scene->library_filter_input
+                        : id == HIT_PLAYLIST_RENAME ? &scene->playlist_rename_input
+                        : id == HIT_BUILDER_SEARCH  ? &scene->builder_search_input
+                        : id == HIT_ADD_SONG_SEARCH ? &scene->add_song_input
+                                                    : &scene->search_input;
     unsigned len = (unsigned)strlen(value);
 
     if (state->cursor > len) {
@@ -161,34 +196,19 @@ static void input_text(Scene *scene, Canvas *canvas, Rect rect, const char *valu
 
     if (focused && scene->input_click_pending) {
         scene->input_click_pending = false;
-
-        if (!len || !canvas->measure) {
-            state->cursor = len;
-            state->anchor = len;
-        } else {
-            float target_x = scene->input_click_x - rect.x + state->scroll_x;
-            unsigned pos = 0;
-            unsigned best = len;
-            float prev_w = 0.0f;
-
-            while (pos < len) {
-                unsigned next = input_utf8_next(value, pos, len);
-                float next_w = measure_prefix(canvas, value, next);
-
-                if (target_x <= (prev_w + next_w) * 0.5f) {
-                    best = pos;
-                    break;
-                }
-
-                pos = next;
-                prev_w = next_w;
-            }
-
-            state->cursor = best;
-            state->anchor = best;
-        }
-
+        unsigned best = input_hit_pos(canvas, rect, value, len, state, scene->input_click_x);
+        state->cursor = best;
+        state->anchor = best;
         scene->select_all = false;
+    }
+
+    if (focused && scene->input_drag_pending) {
+        scene->input_drag_pending = false;
+        unsigned best = input_hit_pos(canvas, rect, value, len, state, scene->input_click_x);
+        state->cursor = best;
+        unsigned s = state->cursor < state->anchor ? state->cursor : state->anchor;
+        unsigned e = state->cursor < state->anchor ? state->anchor : state->cursor;
+        scene->select_all = len > 0 && s == 0 && e == len;
     }
 
     unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
@@ -311,7 +331,7 @@ static void header(Scene *scene, const View *view, Canvas *canvas) {
 
     Rect input = {scene->search.x + 38, scene->search.y + 6, scene->search.w - (scene->query[0] ? 70 : 52),
                   scene->search.h - 12};
-    input_text(scene, canvas, input, scene->query, "Search", HIT_SEARCH, search_focused);
+    scene_draw_input_text(scene, canvas, input, scene->query, "Search", HIT_SEARCH, search_focused);
 
     if (scene->query[0]) {
         Rect clear = scene->hits[HIT_SEARCH_CLEAR].rect;
@@ -363,6 +383,19 @@ static bool playlist_open(const Scene *scene, const View *view, const CatalogIte
 
 /* The collapsed library: centred icons and artwork only, like Spotify's narrow library. */
 static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
+    Rect builder = scene->hits[HIT_MIX_BUILDER].rect;
+    bool builder_active = !scene->home && scene->section == BROWSE_MIX_BUILDER;
+    float builder_hover = scene->hover[HIT_MIX_BUILDER];
+
+    if (builder_active || builder_hover > .01f) {
+        canvas->box(canvas->context, builder, 6,
+                    color_mix(builder_active ? DARK_SELECTED : DARK_CHROME, DARK_HOVER, builder_hover));
+    }
+
+    canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){builder.x + (builder.w - 19) / 2, builder.y + 7, 19, 19},
+                builder_active ? DARK_PROGRESS : color_mix(MUTED, WHITE, builder_hover));
+    canvas->box(canvas->context, (Rect){14, 49, scene->sidebar.w - 28, 1}, 0, DARK_BORDER);
+
     Rect toggle = scene->hits[HIT_LIBRARY_COLLAPSE].rect;
 
     if (scene->hover[HIT_LIBRARY_COLLAPSE] > .01f) {
@@ -433,34 +466,25 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
     bool collapsed = scene->library_collapsed;
 
     canvas->box(canvas->context, bounds, 0, DARK_CHROME);
-    const HitId nav_ids[] = {HIT_HOME, HIT_SEARCH_NAV};
-    const Icon nav_icons[] = {ICON_HOME, ICON_SEARCH};
-    const char *nav_labels[] = {"Home", "Search"};
-
-    for (unsigned i = 0; i < 2; ++i) {
-        HitId id = nav_ids[i];
-        Rect row = scene->hits[id].rect;
-        bool active = i == 0 ? scene->home : !scene->home && scene->section == BROWSE_SEARCH;
-        if (scene->hover[id] > .01f) {
-            canvas->box(canvas->context, row, 6, color_mix(DARK_CHROME, DARK_HOVER, scene->hover[id]));
-        }
-
-        Color color = active ? WHITE : MUTED;
-        float icon_x = collapsed ? row.x + (row.w - 19) / 2 : row.x + 10;
-        canvas_icon(canvas, nav_icons[i], (Rect){icon_x, row.y + 9, 19, 19}, color);
-
-        if (!collapsed) {
-            canvas->text(canvas->context, nav_labels[i], (Rect){row.x + 40, row.y, row.w - 46, row.h}, 13,
-                         TEXT_BOLD | TEXT_VCENTER, color);
-        }
-    }
-
-    line(canvas, 14, 104, bounds.w - 26, DARK_BORDER);
 
     if (collapsed) {
         collapsed_library(scene, view, canvas);
         return;
     }
+
+    Rect builder = scene->hits[HIT_MIX_BUILDER].rect;
+    bool builder_active = !scene->home && scene->section == BROWSE_MIX_BUILDER;
+    float builder_hover = scene->hover[HIT_MIX_BUILDER];
+
+    if (builder_active || builder_hover > .01f) {
+        canvas->box(canvas->context, builder, 6,
+                    color_mix(builder_active ? DARK_SELECTED : DARK_CHROME, DARK_HOVER, builder_hover));
+    }
+
+    canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){17, builder.y + 8, 18, 18},
+                builder_active ? DARK_PROGRESS : color_mix(MUTED, WHITE, builder_hover));
+    text(canvas, "Mixtape", (Rect){44, builder.y + 6, bounds.w - 58, 22}, 13, true, WHITE);
+    canvas->box(canvas->context, (Rect){14, 49, bounds.w - 28, 1}, 0, DARK_BORDER);
 
     Rect toggle = scene->hits[HIT_LIBRARY_COLLAPSE].rect;
     float toggle_hover = scene->hover[HIT_LIBRARY_COLLAPSE];
@@ -469,13 +493,33 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, toggle, 6, color_mix(DARK_CHROME, DARK_HOVER, toggle_hover));
     }
 
-    canvas_icon(canvas, ICON_LIBRARY, (Rect){17, 118, 17, 17}, color_mix(MUTED, WHITE, toggle_hover));
-    text(canvas, "Library", (Rect){44, 115, bounds.w - 89, 22}, 13, true, WHITE);
+    canvas_icon(canvas, ICON_LIBRARY, (Rect){17, toggle.y + 6, 17, 17}, color_mix(MUTED, WHITE, toggle_hover));
+    text(canvas, "Library", (Rect){44, toggle.y + 3, bounds.w - 89, 22}, 13, true, WHITE);
     button(scene, canvas, HIT_REFRESH, NULL, ICON_REFRESH, false, DARK_CHROME, 16, true);
 
     pill(scene, canvas, HIT_PLAYLISTS, "Playlists", scene->home || scene->section == BROWSE_PLAYLISTS);
     pill(scene, canvas, HIT_ALBUMS, "Albums", !scene->home && scene->section == BROWSE_SAVED_ALBUMS);
     pill(scene, canvas, HIT_ARTISTS, "Artists", !scene->home && scene->section == BROWSE_FOLLOWED_ARTISTS);
+
+    Rect lib_search = scene->hits[HIT_LIBRARY_FILTER].rect;
+    bool lib_focused = scene->focus == HIT_LIBRARY_FILTER;
+    canvas->box(canvas->context, lib_search, lib_search.h * 0.5f,
+                lib_focused ? DARK_PROGRESS : color_mix(DARK_BORDER, 0x3a424du, scene->hover[HIT_LIBRARY_FILTER]));
+    canvas->box(canvas->context,
+                (Rect){lib_search.x + 1, lib_search.y + 1, lib_search.w - 2, lib_search.h - 2},
+                lib_search.h * 0.5f - 1, DARK_BODY);
+    canvas_icon(canvas, ICON_SEARCH, (Rect){lib_search.x + 9, lib_search.y + 7, 14, 14},
+                lib_focused ? WHITE : MUTED);
+    float lib_text_right = scene->library_filter[0] ? 26.0f : 10.0f;
+    scene_draw_input_text(scene, canvas,
+                          (Rect){lib_search.x + 28, lib_search.y, lib_search.w - 28 - lib_text_right, lib_search.h},
+                          scene->library_filter, "Filter library...", HIT_LIBRARY_FILTER, lib_focused);
+
+    if (scene->hits[HIT_LIBRARY_FILTER_CLEAR].enabled) {
+        Rect clr = scene->hits[HIT_LIBRARY_FILTER_CLEAR].rect;
+        canvas_icon(canvas, ICON_CLOSE, (Rect){clr.x + 4, clr.y + 4, 12, 12},
+                    color_mix(MUTED, WHITE, scene->hover[HIT_LIBRARY_FILTER_CLEAR]));
+    }
 
     Rect liked = scene->hits[HIT_TRACKS].rect;
     bool liked_active = !scene->home && scene->section == BROWSE_SAVED_TRACKS;
@@ -604,8 +648,8 @@ static void list_filter(Scene *scene, Canvas *canvas) {
     const char *placeholder = scene->section == BROWSE_SAVED_TRACKS ? "Search in Liked Songs"
                               : scene->section == BROWSE_SONG_RADIO ? "Search in radio"
                                                                     : "Search in playlist";
-    input_text(scene, canvas, (Rect){box.x + 32, box.y + 4, box.w - 66, box.h - 8}, scene->list_filter,
-               placeholder, HIT_LIST_FILTER, focused);
+    scene_draw_input_text(scene, canvas, (Rect){box.x + 32, box.y + 4, box.w - 66, box.h - 8},
+                          scene->list_filter, placeholder, HIT_LIST_FILTER, focused);
 
     Rect clear = scene->hits[HIT_LIST_FILTER_CLEAR].rect;
 
@@ -670,8 +714,20 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
         float meta_x = x + 180;
         float meta_w = bounds.w - 204;
         text(canvas, kind_label, (Rect){meta_x, y + 48, meta_w, 20}, 13, true, WHITE);
-        text(canvas, title, (Rect){meta_x, y + 72, meta_w, 56}, strlen(title) > 26 || meta_w < 420 ? 30 : 42,
-             true, WHITE);
+
+        if (scene->section == BROWSE_PLAYLIST_TRACKS && scene->playlist_editing &&
+            scene->hits[HIT_PLAYLIST_RENAME].enabled) {
+            Rect rename = scene->hits[HIT_PLAYLIST_RENAME].rect;
+            canvas->box(canvas->context, rename, 8, DARK_PROGRESS);
+            canvas->box(canvas->context, (Rect){rename.x + 1, rename.y + 1, rename.w - 2, rename.h - 2}, 7,
+                        DARK_BODY);
+            scene_draw_input_text(scene, canvas, (Rect){rename.x + 12, rename.y, rename.w - 24, rename.h},
+                                  scene->playlist_rename, "Playlist name...", HIT_PLAYLIST_RENAME,
+                                  scene->focus == HIT_PLAYLIST_RENAME);
+        } else {
+            text(canvas, title, (Rect){meta_x, y + 72, meta_w, 56},
+                 strlen(title) > 26 || meta_w < 420 ? 30 : 42, true, WHITE);
+        }
 
         char summary[384];
         unsigned total = loaded ? view->list.total : 0;
@@ -705,7 +761,30 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
                                                         : DARK_TILE;
         canvas->box(canvas->context, play, play.h / 2, play_fill);
         canvas_icon(canvas, ICON_PLAY, (Rect){play.x + 13, play.y + 13, 18, 18}, BLACK);
-        button(scene, canvas, HIT_LINK, NULL, ICON_LINK, false, PANEL, 20, true);
+        if (scene->hits[HIT_LINK].enabled) {
+            button(scene, canvas, HIT_LINK, NULL, ICON_LINK, false, PANEL, 20, true);
+        }
+
+        if (scene->hits[HIT_PLAYLIST_MORE].enabled) {
+            button(scene, canvas, HIT_PLAYLIST_MORE, NULL, ICON_MORE, false, PANEL, 20, true);
+        }
+
+        if (scene->hits[HIT_PLAYLIST_ADD_SONG].enabled) {
+            Rect r = scene->hits[HIT_PLAYLIST_ADD_SONG].rect;
+            canvas->box(canvas->context, r, r.h * 0.5f,
+                        color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_PLAYLIST_ADD_SONG]));
+            canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 11, r.y + 9, 14, 14}, WHITE);
+            canvas->text(canvas->context, "Add songs", (Rect){r.x + 29, r.y, r.w - 35, r.h}, 12,
+                         TEXT_BOLD | TEXT_VCENTER, WHITE);
+        }
+
+        if (scene->hits[HIT_PLAYLIST_EDIT].enabled) {
+            Rect r = scene->hits[HIT_PLAYLIST_EDIT].rect;
+            canvas->box(canvas->context, r, r.h * 0.5f,
+                        color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_PLAYLIST_EDIT]));
+            canvas->text(canvas->context, "Save", r, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+        }
+
         list_filter(scene, canvas);
 
         bool sortable = scene->hits[HIT_SORT_TITLE].enabled;
@@ -807,6 +886,21 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
             char dur[24];
             snprintf(dur, sizeof(dur), "%u:%02u", item->duration_ms / 60000, item->duration_ms / 1000 % 60);
             text(canvas, dur, (Rect){bounds.x + bounds.w - 72, row.y + 17, 44, 22}, 13, false, MUTED);
+        }
+
+        HitId rm_id = (HitId)(HIT_ROW_REMOVE_FIRST + slot);
+
+        if (scene->hits[rm_id].enabled) {
+            float rm_hov = scene->hover[rm_id];
+            float row_show = hover > rm_hov ? hover : rm_hov;
+
+            if (row_show > 0.01f) {
+                Rect rm = scene->hits[rm_id].rect;
+                Color bg = color_mix(DARK_TILE, 0xdc2626u, rm_hov);
+                canvas->box(canvas->context, rm, rm.h * 0.5f, bg);
+                canvas_icon(canvas, ICON_CLOSE, (Rect){rm.x + 6.0f, rm.y + 6.0f, 12.0f, 12.0f},
+                            color_mix(MUTED, WHITE, rm_hov));
+            }
         }
     }
 
@@ -1077,8 +1171,8 @@ static void login(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, (Rect){field.x + 1, field.y + 1, field.w - 2, field.h - 2}, 7, fill);
     }
 
-    input_text(scene, canvas, (Rect){field.x + 12, field.y + 4, field.w - 24, field.h - 8}, scene->client_id,
-               "Paste 32-character Client ID", HIT_CLIENT_ID, focused);
+    scene_draw_input_text(scene, canvas, (Rect){field.x + 12, field.y + 4, field.w - 24, field.h - 8},
+                          scene->client_id, "Paste 32-character Client ID", HIT_CLIENT_ID, focused);
 
     button(scene, canvas, HIT_ACCOUNT, view->connecting ? "Check your browser…" : "Continue with Spotify",
            ICON_LINK, true, PANEL, 18, false);
@@ -1182,6 +1276,174 @@ static void search_history(Scene *scene, const View *view, Canvas *canvas) {
     }
 }
 
+static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
+    if (!scene->confirm_remove_open) {
+        return;
+    }
+
+    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, 0xa8000000u);
+    Rect panel = scene->confirm_panel;
+    canvas->box(canvas->context, panel, 12, DARK_BORDER);
+    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
+
+    const char *heading = "Remove playlist?";
+    const char *action_label = "Remove";
+    char body[256];
+    const char *label_name = scene->confirm_remove_title[0] ? scene->confirm_remove_title : "This item";
+
+    switch (scene->confirm_kind) {
+    case CONFIRM_HOME_MIX_REMOVE:
+        heading = "Remove Mixtape?";
+        snprintf(body, sizeof(body), "\"%s\" will be removed from your Home screen.", label_name);
+        break;
+    case CONFIRM_PLAYLIST_TRACK_REMOVE:
+        heading = "Remove from playlist?";
+        snprintf(body, sizeof(body), "\"%s\" will be removed from this playlist.", label_name);
+        break;
+    case CONFIRM_MIX_TRACK_REMOVE:
+        heading = "Remove from Mixtape?";
+        snprintf(body, sizeof(body), "\"%s\" will be removed from this Mixtape.", label_name);
+        break;
+    case CONFIRM_DISCONNECT:
+        heading = "Sign out?";
+        action_label = "Sign out";
+        snprintf(body, sizeof(body), "You will be disconnected from your Spotify account.");
+        break;
+    case CONFIRM_PLAYLIST_REMOVE:
+    default:
+        heading = "Remove playlist?";
+        snprintf(body, sizeof(body), "\"%s\" will be removed from your library and profile.", label_name);
+        break;
+    }
+
+    text(canvas, heading, (Rect){panel.x + 24, panel.y + 22, panel.w - 48, 28}, 18, true, WHITE);
+    text(canvas, body, (Rect){panel.x + 24, panel.y + 60, panel.w - 48, 44}, 13, false, MUTED);
+
+    Rect cancel = scene->hits[HIT_CONFIRM_CANCEL].rect;
+    canvas->box(canvas->context, cancel, cancel.h * 0.5f,
+                color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_CONFIRM_CANCEL]));
+    canvas->text(canvas->context, "Cancel", cancel, 12.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+
+    Rect remove = scene->hits[HIT_CONFIRM_REMOVE].rect;
+    canvas->box(canvas->context, remove, remove.h * 0.5f,
+                color_mix(0xd63649u, 0xe84a5eu, scene->hover[HIT_CONFIRM_REMOVE]));
+    canvas->text(canvas->context, action_label, remove, 12.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+}
+
+static void playlist_picker_dialog(const Scene *scene, const View *view, Canvas *canvas) {
+    if (!scene->playlist_picker_open) {
+        return;
+    }
+
+    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, 0xa8000000u);
+    Rect panel = scene->picker_panel;
+    canvas->box(canvas->context, panel, 12, DARK_BORDER);
+    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
+
+    text(canvas, "Add to playlist", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16, true, WHITE);
+    text(canvas, scene->playlist_picker_track.title, (Rect){panel.x + 20, panel.y + 42, panel.w - 40, 18},
+         12, false, MUTED);
+
+    Rect close = scene->hits[HIT_PICKER_CLOSE].rect;
+    canvas_icon(canvas, ICON_CLOSE, (Rect){close.x + 6, close.y + 6, 14, 14},
+                color_mix(MUTED, WHITE, scene->hover[HIT_PICKER_CLOSE]));
+
+    unsigned rows = view->library[2].count < 8 ? view->library[2].count : 8;
+
+    if (!rows) {
+        text(canvas, "No playlists loaded yet.", (Rect){panel.x + 20, panel.y + 78, panel.w - 40, 20}, 13,
+             false, MUTED);
+        return;
+    }
+
+    for (unsigned i = 0; i < rows; ++i) {
+        HitId id = (HitId)(HIT_PICKER_ROW_FIRST + i);
+        Rect r = scene->hits[id].rect;
+        const CatalogItem *pl = &view->library[2].items[i];
+
+        if (scene->hover[id] > 0.01f) {
+            canvas->box(canvas->context, r, 8, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
+        }
+
+        Rect art = {r.x + 8, r.y + 5, 30, 30};
+        draw_rounded_art(canvas, pl->artwork, art, 4, 2, false);
+        canvas->text(canvas->context, pl->title, (Rect){r.x + 48, r.y, r.w - 80, r.h}, 13, TEXT_VCENTER,
+                     WHITE);
+        canvas_icon(canvas, ICON_PLUS, (Rect){r.x + r.w - 26, r.y + 13, 14, 14},
+                    color_mix(MUTED, DARK_PROGRESS, scene->hover[id]));
+    }
+}
+
+static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
+    if (!scene->add_song_open) {
+        return;
+    }
+
+    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, 0xa8000000u);
+    Rect panel = scene->add_song_panel;
+    canvas->box(canvas->context, panel, 12, DARK_BORDER);
+    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
+
+    text(canvas, "Add songs to playlist", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16, true,
+         WHITE);
+    text(canvas, scene->add_song_playlist_title, (Rect){panel.x + 20, panel.y + 40, panel.w - 40, 18}, 12,
+         false, MUTED);
+
+    Rect close = scene->hits[HIT_ADD_SONG_CLOSE].rect;
+    canvas_icon(canvas, ICON_CLOSE, (Rect){close.x + 6, close.y + 6, 14, 14},
+                color_mix(MUTED, WHITE, scene->hover[HIT_ADD_SONG_CLOSE]));
+
+    Rect search = scene->hits[HIT_ADD_SONG_SEARCH].rect;
+    bool focused = scene->focus == HIT_ADD_SONG_SEARCH;
+    canvas->box(canvas->context, search, search.h * 0.5f, focused ? DARK_PROGRESS : DARK_BORDER);
+    canvas->box(canvas->context, (Rect){search.x + 1, search.y + 1, search.w - 2, search.h - 2},
+                search.h * 0.5f - 1, DARK_CHROME);
+    canvas_icon(canvas, ICON_SEARCH, (Rect){search.x + 12, search.y + 10, 16, 16}, focused ? WHITE : MUTED);
+    scene_draw_input_text(scene, canvas, (Rect){search.x + 34, search.y, search.w - 46, search.h},
+                          scene->add_song_query, "Search Spotify songs to add...", HIT_ADD_SONG_SEARCH,
+                          focused);
+
+    RecSeedItem items[7];
+    unsigned count = 0;
+
+    if (scene->add_song_query[0]) {
+        count = app_rec_seed_items(items, 7);
+    } else {
+        for (unsigned i = 0; i < view->recent_count && count < 7; ++i) {
+            items[count].kind = ITEM_TRACK;
+            copy_utf8(items[count].id, sizeof(items[count].id), view->recent[i].id);
+            copy_utf8(items[count].title, sizeof(items[count].title), view->recent[i].title);
+            copy_utf8(items[count].detail, sizeof(items[count].detail), view->recent[i].detail);
+            copy_utf8(items[count].artwork, sizeof(items[count].artwork), view->recent[i].artwork);
+            ++count;
+        }
+    }
+
+    if (view->rec_seed_browser.loading) {
+        text(canvas, "Searching...", (Rect){panel.x + 22, panel.y + 120, panel.w - 44, 20}, 13, false, MUTED);
+        return;
+    }
+
+    for (unsigned i = 0; i < count; ++i) {
+        HitId id = (HitId)(HIT_ADD_SONG_ROW_FIRST + i);
+        Rect r = scene->hits[id].rect;
+        float hover = scene->hover[id];
+
+        if (hover > 0.01f) {
+            canvas->box(canvas->context, r, 8, color_mix(DARK_TILE, DARK_HOVER, hover));
+        }
+
+        Rect art = {r.x + 8, r.y + 6, 36, 36};
+        draw_rounded_art(canvas, items[i].artwork, art, 5, 1, false);
+        text(canvas, items[i].title, (Rect){r.x + 54, r.y + 6, r.w - 134, 18}, 13, false, WHITE);
+        text(canvas, items[i].detail, (Rect){r.x + 54, r.y + 25, r.w - 134, 16}, 12, false, MUTED);
+
+        Rect btn = {r.x + r.w - 68, r.y + 10, 60, 28};
+        canvas->box(canvas->context, btn, 14, color_mix(DARK_CHROME, DARK_BRAND, hover));
+        canvas->text(canvas->context, "+ Add", btn, 11.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+    }
+}
+
 void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     const char *priority_art[DESKTOP_SEARCH_HISTORY_LIMIT + 1];
     unsigned priority_count = 0;
@@ -1212,12 +1474,33 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             }
 
             if (scene->section == BROWSE_PROFILE_PLAYLISTS) {
-                for (unsigned i = 0; i < view->profile.following_count; ++i) {
-                    artwork_pin(view->profile.following[i].artwork);
+                artwork_pin(view->viewed_profile.artwork);
+            }
+        } else if (scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS &&
+                   scene->section != BROWSE_MIX_BUILDER) {
+            artwork_pin(scene->collection_artwork);
+        }
+
+        if (scene->section == BROWSE_MIX_BUILDER) {
+            RecSeedItem seed_items[12];
+            unsigned seed_count = app_rec_seed_items(seed_items, 12);
+
+            for (unsigned i = 0; i < seed_count; ++i) {
+                if (scene->hits[HIT_BUILDER_RESULT_FIRST + i].enabled) {
+                    artwork_pin(seed_items[i].artwork);
                 }
             }
-        } else if (scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS) {
-            artwork_pin(scene->collection_artwork);
+
+            if (view->rec_preview.ready) {
+                RecPreviewTrack preview_tracks[REC_RESULT_LIMIT];
+                unsigned count = app_rec_preview_tracks(preview_tracks, REC_RESULT_LIMIT);
+
+                for (unsigned i = 0; i < count && i < REC_RESULT_LIMIT; ++i) {
+                    if (scene->hits[HIT_BUILDER_PREVIEW_FIRST + i].enabled) {
+                        artwork_pin(preview_tracks[i].artwork);
+                    }
+                }
+            }
         }
     }
 
@@ -1322,12 +1605,16 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         settings_scene_draw(scene, view, canvas);
     }
 
+    if (!scene->home && scene->section == BROWSE_MIX_BUILDER) {
+        builder_scene_draw(scene, view, canvas);
+    }
+
     if (!scene->home && scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS &&
-        !collection_page(scene->section)) {
+        scene->section != BROWSE_MIX_BUILDER && !collection_page(scene->section)) {
         content(scene, view, canvas);
     }
 
-    if (!scene->home && scene->section != BROWSE_SETTINGS) {
+    if (!scene->home && scene->section != BROWSE_SETTINGS && scene->section != BROWSE_MIX_BUILDER) {
         list_hearts(scene, view, canvas, HIT_TOP_LIKE, HIT_POPULAR_LIKE_LAST);
     }
 
@@ -1361,8 +1648,18 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             canvas->box(canvas->context, row, 4, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
             static const Icon icons[] = {
                 [CTX_PLAY] = ICON_PLAY,    [CTX_QUEUE] = ICON_QUEUE,  [CTX_DEQUEUE] = ICON_CLOSE,       [CTX_RADIO] = ICON_RADIO,
-                [CTX_ALBUM] = ICON_ALBUM,  [CTX_ARTIST] = ICON_USER,       [CTX_LINK] = ICON_EXTERNAL_LINK,
-                [CTX_PROFILE] = ICON_USER, [CTX_SETTINGS] = ICON_SETTINGS, [CTX_LOGOUT] = ICON_LOGOUT};
+                [CTX_ALBUM] = ICON_ALBUM,
+                [CTX_ARTIST] = ICON_USER,
+                [CTX_LINK] = ICON_EXTERNAL_LINK,
+                [CTX_PROFILE] = ICON_USER,
+                [CTX_SETTINGS] = ICON_SETTINGS,
+                [CTX_LOGOUT] = ICON_LOGOUT,
+                [CTX_ADD_TO_PLAYLIST] = ICON_PLUS,
+                [CTX_REMOVE_FROM_PLAYLIST] = ICON_CLOSE,
+                [CTX_PLAYLIST_EDIT] = ICON_SETTINGS,
+                [CTX_PLAYLIST_PRIVACY] = ICON_USER,
+                [CTX_PLAYLIST_REMOVE] = ICON_CLOSE,
+                [CTX_REMOVE_HOME_MIX] = ICON_CLOSE};
             ContextAction action = scene->menu.actions[i];
             Icon icon = icons[action];
 
@@ -1376,10 +1673,17 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                                               : ICON_PLAYLIST;
             }
 
+            bool danger = action == CTX_PLAYLIST_REMOVE || action == CTX_REMOVE_FROM_PLAYLIST ||
+                          action == CTX_REMOVE_HOME_MIX;
             canvas_icon(canvas, icon, (Rect){row.x + 10, row.y + (row.h - 18) / 2, 18, 18},
-                        color_mix(MUTED, WHITE, scene->hover[id]));
+                        danger ? DARK_ERROR : color_mix(MUTED, WHITE, scene->hover[id]));
             canvas->text(canvas->context, scene->menu.labels[i],
-                         (Rect){row.x + 38, row.y, row.w - 48, row.h}, 13, TEXT_VCENTER, WHITE);
+                         (Rect){row.x + 38, row.y, row.w - 48, row.h}, 13, TEXT_VCENTER,
+                         danger ? DARK_ERROR : WHITE);
         }
     }
+
+    confirm_remove_dialog(scene, canvas);
+    playlist_picker_dialog(scene, view, canvas);
+    add_song_dialog(scene, view, canvas);
 }

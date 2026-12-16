@@ -26,9 +26,6 @@ bool profile_parse(const char *json, ProfileInfo *profile) {
         copy_utf8(profile->id, sizeof(profile->id), id);
         copy_utf8(profile->name, sizeof(profile->name), name && name[0] ? name : id);
         artwork_url_parse(yyjson_obj_get(root, "images"), profile->artwork);
-        yyjson_val *followers = yyjson_obj_get(yyjson_obj_get(root, "followers"), "total");
-        profile->followers_known = yyjson_is_uint(followers);
-        profile->followers = yyjson_get_uint(followers);
     }
 
     yyjson_doc_free(doc);

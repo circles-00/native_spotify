@@ -252,6 +252,7 @@ static void test_loopback(void) {
 }
 
 #include "track_order.h"
+#include "recommend.h"
 
 static void test_track_order(void) {
     CHECK(track_compare_text("beta", "Alpha") > 0);
@@ -261,8 +262,148 @@ static void test_track_order(void) {
     CHECK(track_filter_matches("A", "B", "C", " \t"));
 }
 
+static CatalogItem make_rec_track(const char *id, const char *title, const char *artist,
+                                  unsigned char popularity, bool explicit_content, bool liked) {
+    CatalogItem item = {0};
+    item.kind = ITEM_TRACK;
+    snprintf(item.id, sizeof(item.id), "%s", id);
+    snprintf(item.title, sizeof(item.title), "%s", title);
+    snprintf(item.detail, sizeof(item.detail), "%s", artist);
+    item.playable = true;
+    item.popularity = popularity;
+    item.explicit_content = explicit_content;
+    item.liked = liked;
+    return item;
+}
+
+static void test_recommendation_engine(void) {
+    RecEngine engine;
+    rec_engine_default(&engine);
+    CHECK(engine.sources == (REC_SOURCE_RECENT | REC_SOURCE_LIKED));
+    CHECK(engine.track_limit == 25);
+
+    /* Deduplication of identical tracks and remasters. */
+    RecCandidate pool[16];
+    unsigned pool_count = 0;
+
+    CatalogItem t1 = make_rec_track("rec0000000000000000001", "Midnight Echo", "Artist A", 80, false, true);
+    CatalogItem t1_remaster =
+        make_rec_track("rec0000000000000000002", "Midnight Echo (2024 Remaster)", "Artist A", 75, false, false);
+    CatalogItem t2 = make_rec_track("rec0000000000000000003", "Velvet Sky", "Artist A", 70, false, false);
+    CatalogItem t3 = make_rec_track("rec0000000000000000004", "Neon Drift", "Artist B", 30, false, false);
+    CatalogItem t4 = make_rec_track("rec0000000000000000005", "Loud Night", "Artist C", 85, true, false);
+    CatalogItem t5 = make_rec_track("rec0000000000000000006", "Quiet Morning", "Artist D", 25, false, false);
+
+    rec_candidate_pool_add(pool, &pool_count, 16, &t1, REC_CAND_LIKED);
+    rec_candidate_pool_add(pool, &pool_count, 16, &t1_remaster, REC_CAND_SEARCH);
+    rec_candidate_pool_add(pool, &pool_count, 16, &t2, REC_CAND_SEARCH);
+    rec_candidate_pool_add(pool, &pool_count, 16, &t3, REC_CAND_API);
+    rec_candidate_pool_add(pool, &pool_count, 16, &t4, REC_CAND_API);
+    rec_candidate_pool_add(pool, &pool_count, 16, &t5, REC_CAND_API);
+
+    /* Remaster collapsed into t1 with co-occurrence boost. */
+    CHECK(pool_count == 5);
+    CHECK(pool[0].occurrences == 2);
+
+    /* Strict diversity (max 1/artist) + explicit filter + skip_recent. */
+    engine.diversity = 90;
+    engine.allow_explicit = false;
+    engine.skip_recent = true;
+    engine.prefer_unheard = false;
+    engine.discovery = 80;
+    engine.popularity = 30;
+    engine.track_limit = 10;
+
+    CatalogItem recent[1] = {t2};
+    RecContext ctx = {.recent = recent, .recent_count = 1, .engine = &engine, .random_seed = 42};
+    RecResult res;
+    rec_rank_candidates(pool, pool_count, &ctx, &res);
+
+    /* t2 skipped (recent), t4 skipped (explicit); t1, t3, t5 remain (3 unique artists). */
+    CHECK(res.count == 3);
+    CHECK(res.unique_artists == 3);
+
+    for (unsigned i = 0; i < res.count; ++i) {
+        CHECK(!res.tracks[i].explicit_content);
+        CHECK(strcmp(res.tracks[i].id, t2.id) != 0);
+    }
+
+    /* Prefer unheard filters out liked tracks. */
+    engine.prefer_unheard = true;
+    rec_rank_candidates(pool, pool_count, &ctx, &res);
+    CHECK(res.count == 2);
+
+    for (unsigned i = 0; i < res.count; ++i) {
+        CHECK(strcmp(res.tracks[i].id, t1.id) != 0);
+    }
+
+    /* Seed toggling & JSON persistence round-trip. */
+    RecEngine saved[2];
+    rec_engine_preset(&saved[0], 1);
+    snprintf(saved[0].id, sizeof(saved[0].id), "mix-test-1");
+    CHECK(rec_engine_toggle_seed(&saved[0], &t3));
+    CHECK(rec_engine_has_seed(&saved[0], t3.id));
+    CHECK(saved[0].seed_count == 1);
+
+    rec_engine_preset(&saved[1], 3);
+    snprintf(saved[1].id, sizeof(saved[1].id), "mix-test-2");
+
+    char *json = rec_engines_serialize(saved, 2);
+    CHECK(json != NULL);
+
+    RecEngine parsed[REC_ENGINE_LIMIT];
+    unsigned parsed_count = 0;
+    CHECK(rec_engines_parse(json, parsed, &parsed_count, REC_ENGINE_LIMIT));
+    CHECK(parsed_count == 2);
+    CHECK(!strcmp(parsed[0].id, "mix-test-1"));
+    CHECK(!strcmp(parsed[0].name, "Fresh Discovery"));
+    CHECK(parsed[0].discovery == 85);
+    CHECK(parsed[0].seed_count == 1);
+    CHECK(!strcmp(parsed[0].seeds[0].id, t3.id));
+    CHECK(!strcmp(parsed[1].id, "mix-test-2"));
+    CHECK(parsed[1].popularity == 20);
+    free(json);
+
+    /* Cross-seed intersection + neighbor proximity + era scoring. */
+    CHECK(rec_parse_year("1995-03-13") == 1995);
+    CHECK(rec_parse_year("invalid") == 0);
+
+    RecEngine adv;
+    rec_engine_default(&adv);
+    adv.era_weight = 90;
+    adv.discovery = 50;
+    adv.popularity = 50;
+    adv.skip_recent = false;
+    adv.track_limit = 10;
+
+    CatalogItem s1 = make_rec_track("seed000000000000000001", "Seed 90s", "Seed Artist", 60, false, false);
+    snprintf(s1.release_date, sizeof(s1.release_date), "1995-05-01");
+    rec_engine_toggle_seed(&adv, &s1);
+    CHECK(adv.seeds[0].year == 1995);
+
+    CatalogItem bridge_90s =
+        make_rec_track("cand000000000000000001", "90s Bridge", "Artist X", 50, false, false);
+    snprintf(bridge_90s.release_date, sizeof(bridge_90s.release_date), "1996-02-01");
+    CatalogItem distant_2025 =
+        make_rec_track("cand000000000000000002", "2025 Track", "Artist Y", 50, false, false);
+    snprintf(distant_2025.release_date, sizeof(distant_2025.release_date), "2025-01-01");
+
+    RecCandidate sig_pool[4];
+    unsigned sig_count = 0;
+    rec_candidate_pool_add_signal(sig_pool, &sig_count, 4, &bridge_90s, REC_CAND_PLAYLIST, 1u, true);
+    rec_candidate_pool_add_signal(sig_pool, &sig_count, 4, &bridge_90s, REC_CAND_PLAYLIST, 2u, false);
+    rec_candidate_pool_add_signal(sig_pool, &sig_count, 4, &distant_2025, REC_CAND_PLAYLIST, 1u, false);
+
+    RecContext sig_ctx = {.engine = &adv, .random_seed = 7};
+    RecResult sig_res;
+    rec_rank_candidates(sig_pool, sig_count, &sig_ctx, &sig_res);
+    CHECK(sig_res.count == 2);
+    CHECK(!strcmp(sig_res.tracks[0].id, bridge_90s.id));
+}
+
 int main(void) {
     test_track_order();
+    test_recommendation_engine();
     CHECK(platform_init());
 
     test_encoding();

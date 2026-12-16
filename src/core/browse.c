@@ -66,8 +66,20 @@ bool browse_url(const BrowseRequest *request, char *out, size_t capacity) {
         break;
 
     case BROWSE_PLAYLISTS:
-    case BROWSE_PROFILE_PLAYLISTS:
         snprintf(path, sizeof(path), "me/playlists?");
+        break;
+
+    case BROWSE_PROFILE_PLAYLISTS:
+        if (request->query[0]) {
+            if (!browse_user_id_valid(request->query)) {
+                return false;
+            }
+
+            snprintf(path, sizeof(path), "users/%s/playlists?", request->query);
+        } else {
+            snprintf(path, sizeof(path), "me/playlists?");
+        }
+
         break;
 
     case BROWSE_FOLLOWED_ARTISTS: {
@@ -132,6 +144,8 @@ const char *browse_label(BrowseKind kind) {
         return "Song Radio";
     case BROWSE_SETTINGS:
         return "Settings";
+    case BROWSE_MIX_BUILDER:
+        return "Mixtape";
     case BROWSE_SAVED_ALBUMS:
         return "Saved albums";
     case BROWSE_PLAYLISTS:
@@ -147,7 +161,7 @@ const char *browse_label(BrowseKind kind) {
     case BROWSE_PROFILE_PLAYLISTS:
         return "Profile";
     case BROWSE_FOLLOWED_ARTISTS:
-        return "Following";
+        return "Followed artists";
     }
 
     return "Browse";
@@ -201,7 +215,7 @@ bool item_play_body(const CatalogItem *item, char *out, size_t capacity) {
 bool browse_user_id_valid(const char *id) {
     size_t length = strlen(id);
 
-    if (!length || length >= 64) {
+    if (!length || length >= 64 || !strcmp(id, ".") || !strcmp(id, "..")) {
         return false;
     }
 

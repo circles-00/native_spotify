@@ -30,12 +30,16 @@ Windows setup**; usage varies with platform and workload, and Soloist runs separ
 
 - Search songs, artists, albums and playlists, with search history and filters.
 - Browse your library, Liked Songs, artist pages, albums and recently played music.
+- Build a Mixtape from songs you choose, adjust discovery and artist variety,
+  then preview it, pin it to Home or save it as a Spotify playlist.
+- Filter your library, rename playlists you own and add or remove songs.
 - Play locally through [Spotify Soloist](https://developer.spotify.com/documentation/soloist),
   or transfer playback to another Spotify Connect device.
 - Queue controls, shuffle, repeat, seeking, volume and synced lyrics from [LRCLIB](https://lrclib.net/).
 - Resizable side panels and a collapsible library, with your desktop layout saved.
 - Windows system media controls, keyboard navigation and native text rendering.
-- Browser-based sign-in and OS-protected credentials. No client secret to configure.
+- Browser-based sign-in without a client secret. Windows and Android use the OS
+  credential store. Linux stores credentials in owner-only plaintext files.
 
 Desktop rendering is event-driven: there is no permanent animation loop at rest.
 The official Spotify desktop app does not need to stay open for local playback.

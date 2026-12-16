@@ -91,9 +91,14 @@ typedef struct {
 } PlaylistUsage;
 
 typedef struct {
+    RecPreviewTrack tracks[REC_RESULT_LIMIT];
+    unsigned count;
+} CustomHomeMix;
+
+typedef struct {
     View view;
     Worker workers[LANE_COUNT];
-    Job worker_jobs[LANE_SYNC][LANE_CAPACITY];
+    Job *worker_jobs;
     Job sync_job;
     Tokens tokens;
     BrowseCache browse_cache;
@@ -117,6 +122,12 @@ typedef struct {
     uint64_t playback_saved_ms;
     Job deferred;
     bool has_deferred;
+    unsigned rec_build_seq;
+    RecPreviewTrack *rec_preview_tracks;
+    unsigned rec_seed_seq;
+    RecSeedItem *rec_seed_items;
+    CustomHomeMix *custom_home_mixes;
+    char library_filter[SEARCH_CAPACITY];
     /* Every loaded row in Spotify's order; `order` maps displayed rows when sorted or filtered. */
     CatalogItem *collection;
     unsigned collection_capacity;
@@ -216,6 +227,7 @@ void app_up_next_save_locked(yyjson_mut_doc *doc, yyjson_mut_val *root);
 void app_up_next_restore_locked(yyjson_val *root);
 
 void app_load_library(Spotify *spotify, unsigned session);
+void app_load_custom_home(void);
 void app_run_content(Spotify *spotify, const Job *job);
 void app_run_player(Spotify *spotify, const Job *job);
 

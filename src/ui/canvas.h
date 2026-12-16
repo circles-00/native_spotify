@@ -52,7 +52,8 @@ typedef enum {
     ICON_SPEAKER,
     ICON_PHONE,
     ICON_MINI_PLAYER,
-    ICON_MUTE
+    ICON_MUTE,
+    ICON_MIX_BUILDER
 } Icon;
 
 typedef struct {

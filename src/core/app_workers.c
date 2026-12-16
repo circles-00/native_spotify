@@ -67,7 +67,9 @@ static bool supersedes(Action queued, Action incoming) {
            (incoming == ACTION_HOME || incoming == ACTION_QUEUE_PANEL || incoming == ACTION_SEEK ||
             incoming == ACTION_VOLUME || incoming == ACTION_SYNC || incoming == ACTION_DEVICES ||
             incoming == ACTION_MORE || incoming == ACTION_QUEUE || incoming == ACTION_LYRICS ||
-            incoming == ACTION_PLAYBACK_FOLLOWUP || incoming == ACTION_SYNC_WEB);
+            incoming == ACTION_PLAYBACK_FOLLOWUP || incoming == ACTION_SYNC_WEB ||
+            incoming == ACTION_REC_BUILD || incoming == ACTION_REC_SEED_SEARCH ||
+            incoming == ACTION_REC_SEED_OPEN);
 }
 
 static void run_job(Worker *worker, Job *job);
@@ -816,36 +818,9 @@ void app_run_player(Spotify *spotify, const Job *job) {
         }
         break;
     case ACTION_PLAY_ITEM: {
-        platform_lock();
-        bool search_radio =
-            !soloist && !job->track_count && job->browse.kind == BROWSE_SEARCH && job->item.kind == ITEM_TRACK &&
-            spotify_id_valid(job->item.id) && job->session == app_state.view.session_revision &&
-            app_state.view.settings.search_radio &&
-            (job->target.repeat == REPEAT_OFF || app_state.view.playback.repeat == REPEAT_OFF);
-        platform_unlock();
-
-        // Search radio starts as one playback list. Queued songs would outlive it and play before the next
-        // playlist, and Spotify offers no way to remove them.
-        unsigned radio_count = 0;
-        char (*radio_ids)[23] = search_radio ? malloc(SEARCH_RADIO_LIMIT * sizeof(*radio_ids)) : NULL;
-        CatalogItem *radio_tracks =
-            search_radio ? malloc((SEARCH_RADIO_LIMIT - 1) * sizeof(*radio_tracks)) : NULL;
-
-        if (radio_ids && radio_tracks) {
-            memcpy(radio_ids[0], job->item.id, sizeof(radio_ids[0]));
-            unsigned found = spotify_radio_tracks(spotify, &job->item, radio_tracks, SEARCH_RADIO_LIMIT - 1);
-
-            for (unsigned i = 0; i < found; ++i) {
-                memcpy(radio_ids[i + 1], radio_tracks[i].id, sizeof(radio_ids[0]));
-            }
-
-            radio_count = 1 + found;
-        }
-
+        // Start the chosen song immediately. Playback sync can add search radio after it starts.
         if (job->track_count) {
             accepted = spotify_play_tracks(spotify, &target, job->track_ids, job->track_count);
-        } else if (radio_count > 1) {
-            accepted = spotify_play_tracks(spotify, &target, (const char (*)[23])radio_ids, radio_count);
         } else {
             EngineCommand result = ENGINE_COMMAND_UNAVAILABLE;
             const char *type = job->item.kind == ITEM_TRACK      ? "track"
@@ -872,21 +847,6 @@ void app_run_player(Spotify *spotify, const Job *job) {
         if (!accepted && job->browse.kind == BROWSE_SAVED_TRACKS && job->browse.owner_id[0] &&
             (spotify->last_status == 400 || spotify->last_status == 404)) {
             accepted = spotify_play_item(spotify, &target, &job->item, &(BrowseRequest){.kind = BROWSE_SEARCH});
-        }
-
-        free(radio_ids);
-        free(radio_tracks);
-
-        if (accepted && radio_count > 1) {
-            platform_lock();
-
-            // The radio is already in place, so playback sync must not queue another one for this song.
-            if (job->session == app_state.view.session_revision) {
-                snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s",
-                         job->item.id);
-            }
-
-            platform_unlock();
         }
 
         if (accepted) {
@@ -1235,9 +1195,15 @@ static void engine_changed(EngineState state, const char *message) {
 }
 
 void app_workers_configure(void) {
+    if (!app_state.worker_jobs) {
+        app_state.worker_jobs = calloc((size_t)LANE_SYNC * LANE_CAPACITY, sizeof(*app_state.worker_jobs));
+    }
+
     for (unsigned i = 0; i < LANE_COUNT; ++i) {
-        app_state.workers[i].jobs = i == LANE_SYNC ? &app_state.sync_job : app_state.worker_jobs[i];
-        app_state.workers[i].capacity = i == LANE_SYNC ? 1 : LANE_CAPACITY;
+        app_state.workers[i].jobs =
+            i == LANE_SYNC ? &app_state.sync_job
+                           : (app_state.worker_jobs ? app_state.worker_jobs + (size_t)i * LANE_CAPACITY : NULL);
+        app_state.workers[i].capacity = i == LANE_SYNC ? 1 : (app_state.worker_jobs ? LANE_CAPACITY : 0);
         snprintf(app_state.workers[i].spotify.client_id, sizeof(app_state.workers[i].spotify.client_id), "%s",
                  app_state.view.settings.client_id);
         app_state.workers[i].spotify.notify = login_progress;

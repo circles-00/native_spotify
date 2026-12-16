@@ -7,7 +7,7 @@
 
 #define ROW_SLOTS (HIT_ROW_LAST - HIT_ROW_FIRST + 1)
 #define HOME_SHELF_COLUMNS 7
-#define HOME_SHELF_COUNT 6
+#define HOME_SHELF_COUNT 8
 #define LIBRARY_ROW_HEIGHT 53.33f
 #define QUEUE_ROW_HEIGHT 42.67f
 #define QUEUE_LIST_TOP 198.0f
@@ -27,11 +27,9 @@
 
 typedef enum {
     HIT_NONE,
-    HIT_HOME,
     HIT_TOP_HOME,
     HIT_BACK,
     HIT_FORWARD,
-    HIT_SEARCH_NAV,
     HIT_SEARCH,
     HIT_SEARCH_CLEAR,
     HIT_ACCOUNT,
@@ -79,11 +77,8 @@ typedef enum {
     HIT_DETAIL_LINK,
     HIT_DETAIL_ALL,
     HIT_PROFILE,
-    HIT_PROFILE_FOLLOWING,
     HIT_POPULAR_FIRST,
     HIT_POPULAR_LAST = HIT_POPULAR_FIRST + 9,
-    HIT_PROFILE_ARTIST_FIRST,
-    HIT_PROFILE_ARTIST_LAST = HIT_PROFILE_ARTIST_FIRST + 4,
     HIT_CTX_FIRST,
     HIT_CTX_LAST = HIT_CTX_FIRST + 5,
     HIT_OPEN,
@@ -142,6 +137,23 @@ typedef enum {
     HIT_SETTING_REGEN_ALL,
     HIT_LIST_FILTER,
     HIT_LIST_FILTER_CLEAR,
+    HIT_LIBRARY_FILTER,
+    HIT_LIBRARY_FILTER_CLEAR,
+    HIT_PLAYLIST_EDIT,
+    HIT_PLAYLIST_RENAME,
+    HIT_PLAYLIST_MORE,
+    HIT_PLAYLIST_ADD_SONG,
+    HIT_ROW_REMOVE_FIRST,
+    HIT_ROW_REMOVE_LAST = HIT_ROW_REMOVE_FIRST + ROW_SLOTS - 1,
+    HIT_CONFIRM_CANCEL,
+    HIT_CONFIRM_REMOVE,
+    HIT_PICKER_CLOSE,
+    HIT_PICKER_ROW_FIRST,
+    HIT_PICKER_ROW_LAST = HIT_PICKER_ROW_FIRST + 7,
+    HIT_ADD_SONG_CLOSE,
+    HIT_ADD_SONG_SEARCH,
+    HIT_ADD_SONG_ROW_FIRST,
+    HIT_ADD_SONG_ROW_LAST = HIT_ADD_SONG_ROW_FIRST + 6,
     HIT_SORT_INDEX,
     HIT_SORT_TITLE,
     HIT_SORT_ALBUM,
@@ -150,6 +162,38 @@ typedef enum {
     HIT_LIBRARY_COLLAPSE,
     HIT_LIBRARY_RESIZE,
     HIT_PANEL_RESIZE,
+    HIT_MIX_BUILDER,
+    HIT_BUILDER_SEARCH,
+    HIT_BUILDER_SEARCH_CLEAR,
+    HIT_BUILDER_TAB_SONGS,
+    HIT_BUILDER_TAB_PLAYLISTS,
+    HIT_BUILDER_TAB_ALBUMS,
+    HIT_BUILDER_SEED_BACK,
+    HIT_BUILDER_REMOVE_SEED_FIRST,
+    HIT_BUILDER_REMOVE_SEED_LAST = HIT_BUILDER_REMOVE_SEED_FIRST + REC_SEED_LIMIT - 1,
+    HIT_BUILDER_RESULT_FIRST,
+    HIT_BUILDER_RESULT_LAST = HIT_BUILDER_RESULT_FIRST + 11,
+    HIT_BUILDER_SLIDER_DISCOVERY,
+    HIT_BUILDER_SLIDER_DIVERSITY,
+    HIT_BUILDER_ADVANCED_TOGGLE,
+    HIT_BUILDER_SLIDER_POPULARITY,
+    HIT_BUILDER_SLIDER_ERA,
+    HIT_BUILDER_LEN_FIRST,
+    HIT_BUILDER_LEN_LAST = HIT_BUILDER_LEN_FIRST + 3,
+    HIT_BUILDER_TOGGLE_SKIP_RECENT,
+    HIT_BUILDER_TOGGLE_EXPLICIT,
+    HIT_BUILDER_GENERATE,
+    HIT_BUILDER_PLAY,
+    HIT_BUILDER_SAVE_PLAYLIST,
+    HIT_BUILDER_PIN_HOME,
+    HIT_BUILDER_RECONNECT,
+    HIT_BUILDER_OPEN_PLAYLIST,
+    HIT_BUILDER_PREVIEW_FIRST,
+    HIT_BUILDER_PREVIEW_LAST = HIT_BUILDER_PREVIEW_FIRST + REC_RESULT_LIMIT - 1,
+    HIT_BUILDER_PREVIEW_LIKE_FIRST,
+    HIT_BUILDER_PREVIEW_LIKE_LAST = HIT_BUILDER_PREVIEW_LIKE_FIRST + REC_RESULT_LIMIT - 1,
+    HIT_BUILDER_PREVIEW_REMOVE_FIRST,
+    HIT_BUILDER_PREVIEW_REMOVE_LAST = HIT_BUILDER_PREVIEW_REMOVE_FIRST + REC_RESULT_LIMIT - 1,
     HIT_HISTORY_FIRST,
     HIT_HISTORY_LAST = HIT_HISTORY_FIRST + SEARCH_HISTORY_LIMIT - 1,
     HIT_HISTORY_LIKE_FIRST,
@@ -197,9 +241,25 @@ typedef enum {
     CTX_DEQUEUE,
     CTX_LINK,
     CTX_PROFILE,
+    CTX_OWNER_PROFILE,
     CTX_SETTINGS,
-    CTX_LOGOUT
+    CTX_LOGOUT,
+    CTX_ADD_TO_PLAYLIST,
+    CTX_REMOVE_FROM_PLAYLIST,
+    CTX_PLAYLIST_EDIT,
+    CTX_PLAYLIST_PRIVACY,
+    CTX_PLAYLIST_REMOVE,
+    CTX_REMOVE_HOME_MIX
 } ContextAction;
+
+typedef enum {
+    CONFIRM_NONE,
+    CONFIRM_PLAYLIST_REMOVE,
+    CONFIRM_HOME_MIX_REMOVE,
+    CONFIRM_PLAYLIST_TRACK_REMOVE,
+    CONFIRM_MIX_TRACK_REMOVE,
+    CONFIRM_DISCONNECT
+} ConfirmKind;
 
 typedef struct {
     bool open;
@@ -268,11 +328,40 @@ typedef struct {
     uint64_t search_due;
     char query[SEARCH_CAPACITY];
     char list_filter[SEARCH_CAPACITY];
+    char library_filter[SEARCH_CAPACITY];
+    char playlist_rename[SEARCH_CAPACITY];
+    bool playlist_editing;
+    bool confirm_remove_open;
+    ConfirmKind confirm_kind;
+    char confirm_remove_id[23];
+    char confirm_parent_id[23];
+    char confirm_parent_title[128];
+    char confirm_remove_title[128];
+    Rect confirm_panel;
+    bool playlist_picker_open;
+    CatalogItem playlist_picker_track;
+    Rect picker_panel;
+    bool add_song_open;
+    char add_song_playlist_id[23];
+    char add_song_playlist_title[128];
+    char add_song_query[SEARCH_CAPACITY];
+    InputState add_song_input;
+    uint64_t add_song_due;
+    Rect add_song_panel;
     char client_id[SEARCH_CAPACITY];
-    InputState search_input, filter_input, client_id_input;
+    char builder_search[SEARCH_CAPACITY];
+    SearchFilter builder_search_filter;
+    uint64_t builder_search_due;
+    InputState search_input, filter_input, library_filter_input, playlist_rename_input, client_id_input,
+        builder_search_input;
+    RecEngine builder_draft;
+    bool builder_initialized;
+    bool builder_advanced_open;
+    bool builder_loading;
     bool client_id_synced;
     float input_click_x;
     bool input_click_pending;
+    bool input_drag_pending;
     Rect login_panel;
     Rect setup_panel;
     unsigned setup_revision;

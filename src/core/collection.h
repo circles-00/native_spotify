@@ -28,13 +28,6 @@ typedef struct {
     char id[128];
     char name[256];
     char artwork[ARTWORK_URL_CAPACITY];
-    uint64_t followers;
-    bool followers_known;
-    CatalogItem following[10];
-    unsigned following_count;
-    unsigned following_total;
-    bool following_known;
-    bool permission_required;
     bool loaded;
 } ProfileInfo;
 

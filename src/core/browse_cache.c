@@ -18,7 +18,7 @@ static int first_slot(const BrowseRequest *request) {
     case BROWSE_FOLLOWED_ARTISTS:
         return 3;
     case BROWSE_PROFILE_PLAYLISTS:
-        return 4;
+        return request->query[0] ? -1 : 4;
     case BROWSE_ALBUM_TRACKS:
     case BROWSE_PLAYLIST_TRACKS:
     case BROWSE_ARTIST_ALBUMS:

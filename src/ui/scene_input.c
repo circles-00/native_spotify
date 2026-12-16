@@ -1,4 +1,5 @@
 #include "scene_internal.h"
+#include "builder_scene.h"
 #include "lyrics_scene.h"
 #include "collection_scene.h"
 #include "platform.h"
@@ -32,7 +33,25 @@ static Scroll *scrollbar_state(Scene *scene, HitId id) {
                                     : &scene->main_scroll;
 }
 
+static bool is_text_input(HitId id) {
+    return id == HIT_SEARCH || id == HIT_LIST_FILTER || id == HIT_LIBRARY_FILTER ||
+           id == HIT_PLAYLIST_RENAME || id == HIT_CLIENT_ID || id == HIT_BUILDER_SEARCH ||
+           id == HIT_ADD_SONG_SEARCH;
+}
+
 void scene_motion(Scene *scene, float x) {
+    if (is_text_input(scene->dragging)) {
+        scene->input_click_x = x;
+        scene->input_drag_pending = true;
+        return;
+    }
+
+    if (scene->dragging == HIT_BUILDER_SLIDER_DISCOVERY || scene->dragging == HIT_BUILDER_SLIDER_DIVERSITY ||
+        scene->dragging == HIT_BUILDER_SLIDER_POPULARITY || scene->dragging == HIT_BUILDER_SLIDER_ERA) {
+        builder_scene_drag_slider(scene, scene->dragging, x);
+        return;
+    }
+
     if (scene->dragging != HIT_SEEK && scene->dragging != HIT_VOLUME) {
         return;
     }
@@ -184,23 +203,29 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
     scene->click_ms = now;
     scene->focus = target;
 
-    if (target == HIT_SEARCH || target == HIT_LIST_FILTER || target == HIT_CLIENT_ID) {
+    if (is_text_input(target)) {
         if (scene->double_click) {
             scene_select_input_all(scene);
             scene->input_click_pending = false;
+            scene->input_drag_pending = false;
         } else {
             scene->select_all = false;
             scene->input_click_x = x;
             scene->input_click_pending = true;
+            scene->input_drag_pending = false;
+            scene->dragging = target;
         }
     } else {
         scene->select_all = false;
         scene->input_click_pending = false;
+        scene->input_drag_pending = false;
     }
 
     scene_hover(scene, target, now);
 
-    if (target == HIT_SEEK || target == HIT_VOLUME) {
+    if (target == HIT_SEEK || target == HIT_VOLUME || target == HIT_BUILDER_SLIDER_DISCOVERY ||
+        target == HIT_BUILDER_SLIDER_DIVERSITY || target == HIT_BUILDER_SLIDER_POPULARITY ||
+        target == HIT_BUILDER_SLIDER_ERA) {
         scene->dragging = target;
         scene_motion(scene, x);
         return;
@@ -237,7 +262,8 @@ void scene_release(Scene *scene, const View *view, float x, float y) {
         scene_save_layout(scene);
     }
 
-    if (scene->dragging == HIT_NONE && scene->pressed == scene_hit(scene, x, y)) {
+    if ((scene->dragging == HIT_NONE || is_text_input(scene->dragging)) &&
+        scene->pressed == scene_hit(scene, x, y)) {
         scene_activate(scene, view, scene->pressed);
 
         bool art = scene->pressed_song_art && scene_contains(scene_song_art(scene, scene->pressed), x, y);
@@ -363,9 +389,21 @@ static bool active_input(Scene *scene, char **buffer, InputState **state) {
     if (scene->focus == HIT_LIST_FILTER) {
         *buffer = scene->list_filter;
         *state = &scene->filter_input;
+    } else if (scene->focus == HIT_LIBRARY_FILTER) {
+        *buffer = scene->library_filter;
+        *state = &scene->library_filter_input;
+    } else if (scene->focus == HIT_PLAYLIST_RENAME) {
+        *buffer = scene->playlist_rename;
+        *state = &scene->playlist_rename_input;
     } else if (scene->focus == HIT_CLIENT_ID) {
         *buffer = scene->client_id;
         *state = &scene->client_id_input;
+    } else if (scene->focus == HIT_BUILDER_SEARCH) {
+        *buffer = scene->builder_search;
+        *state = &scene->builder_search_input;
+    } else if (scene->focus == HIT_ADD_SONG_SEARCH) {
+        *buffer = scene->add_song_query;
+        *state = &scene->add_song_input;
     } else if (scene->focus == HIT_SEARCH) {
         *buffer = scene->query;
         *state = &scene->search_input;
@@ -404,8 +442,32 @@ static void input_notify_changed(Scene *scene) {
         return;
     }
 
+    if (scene->focus == HIT_LIBRARY_FILTER) {
+        scene->library_scroll = (Scroll){0};
+        scene->library_first = 0;
+        app_library_filter(scene->library_filter);
+        return;
+    }
+
     if (scene->focus == HIT_SEARCH) {
         scene_query_changed(scene);
+        return;
+    }
+
+    if (scene->focus == HIT_BUILDER_SEARCH) {
+        builder_scene_search_changed(scene);
+        scene->animating = scene->builder_search_due != 0 || scene->animating;
+        return;
+    }
+
+    if (scene->focus == HIT_ADD_SONG_SEARCH) {
+        scene->add_song_due = scene->add_song_query[0] ? platform_milliseconds() + 260 : 0;
+
+        if (!scene->add_song_query[0]) {
+            app_rec_seed_search("", SEARCH_SONGS);
+        }
+
+        scene->animating = scene->add_song_due != 0 || scene->animating;
     }
 }
 
@@ -507,6 +569,28 @@ bool scene_input(Scene *scene, const char *text, size_t size) {
 
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl) {
     if (key == KEY_ESCAPE) {
+        if (scene->playlist_picker_open) {
+            scene->playlist_picker_open = false;
+            return true;
+        }
+
+        if (scene->add_song_open) {
+            scene->add_song_open = false;
+            scene->add_song_due = 0;
+            scene->focus = HIT_NONE;
+            return true;
+        }
+
+        if (scene->confirm_remove_open) {
+            scene->confirm_remove_open = false;
+            return true;
+        }
+
+        if (scene->playlist_editing) {
+            scene->playlist_editing = false;
+            scene->focus = HIT_NONE;
+            return true;
+        }
         scene->select_all = false;
         scene->input_click_pending = false;
 
@@ -551,7 +635,8 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
                 scene->search_history_open =
                     next == HIT_SEARCH || next == HIT_SEARCH_CLEAR || next >= HIT_HISTORY_FIRST;
 
-                if (next == HIT_SEARCH || next == HIT_LIST_FILTER || next == HIT_CLIENT_ID) {
+                if (next == HIT_SEARCH || next == HIT_LIST_FILTER || next == HIT_LIBRARY_FILTER ||
+                    next == HIT_CLIENT_ID || next == HIT_BUILDER_SEARCH) {
                     scene_select_input_all(scene);
                 } else {
                     scene->select_all = false;
@@ -581,6 +666,34 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
 
             if (scene->focus == HIT_LIST_FILTER) {
                 app_list_filter(scene->list_filter);
+                return true;
+            }
+
+            if (scene->focus == HIT_LIBRARY_FILTER) {
+                app_library_filter(scene->library_filter);
+                return true;
+            }
+
+            if (scene->focus == HIT_PLAYLIST_RENAME) {
+                scene->playlist_editing = false;
+
+                if (scene->playlist_rename[0] && spotify_id_valid(view->list.request.id)) {
+                    copy_utf8(scene->collection, sizeof(scene->collection), scene->playlist_rename);
+                    app_playlist_update(view->list.request.id, scene->playlist_rename, -1);
+                }
+
+                scene->focus = HIT_NONE;
+                return true;
+            }
+
+            if (scene->focus == HIT_BUILDER_SEARCH) {
+                builder_scene_search_submit(scene);
+                return true;
+            }
+
+            if (scene->focus == HIT_ADD_SONG_SEARCH) {
+                scene->add_song_due = 0;
+                app_rec_seed_search(scene->add_song_query, SEARCH_SONGS);
                 return true;
             }
 

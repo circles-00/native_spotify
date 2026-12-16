@@ -348,6 +348,25 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
             }
         }
         return;
+
+    case ICON_MIX_BUILDER: {
+        static const float xs[5] = {2.8f, 7.0f, 11.2f, 15.4f, 19.6f};
+        static const float hs[5] = {7.0f, 14.0f, 19.0f, 12.5f, 8.0f};
+        float bar_w = 2.3f * rect.w / 24.0f;
+
+        if (bar_w < 1.8f) {
+            bar_w = 1.8f;
+        }
+
+        for (unsigned i = 0; i < 5; ++i) {
+            float bx = rect.x + xs[i] * rect.w / 24.0f;
+            float bh = hs[i] * rect.h / 24.0f;
+            float by = rect.y + (rect.h - bh) * 0.5f;
+            canvas->box(canvas->context, (Rect){bx, by, bar_w, bh}, bar_w * 0.5f, color);
+        }
+
+        return;
+    }
     }
 }
 

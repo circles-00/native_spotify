@@ -7,6 +7,7 @@
 #include "player.h"
 #include "lyrics.h"
 #include "collection.h"
+#include "recommend.h"
 
 typedef enum {
     ACTION_RESTORE,
@@ -42,7 +43,15 @@ typedef enum {
     ACTION_TOGGLE_PLAYBACK,
     ACTION_LYRICS,
     ACTION_PLAYBACK_FOLLOWUP,
-    ACTION_SYNC_WEB
+    ACTION_SYNC_WEB,
+    ACTION_REC_BUILD,
+    ACTION_REC_SEED_SEARCH,
+    ACTION_REC_SEED_OPEN,
+    ACTION_REC_SAVE_PLAYLIST,
+    ACTION_PLAYLIST_UPDATE,
+    ACTION_PLAYLIST_REMOVE,
+    ACTION_PLAYLIST_ADD_TRACK,
+    ACTION_PLAYLIST_REMOVE_TRACK
 } Action;
 
 /* Rows around the scroll position; the full collection stays in the app so snapshots stay small. */
@@ -76,6 +85,7 @@ typedef struct {
     bool loaded;
     bool more;
     bool loading;
+    bool playlist_public;
     unsigned revision;
 } ListView;
 
@@ -90,11 +100,69 @@ typedef struct {
     char client_id[33];
 } AppSettings;
 
+#define REC_SEED_RESULTS_LIMIT 50
+
+typedef struct {
+    ItemKind kind;
+    char id[23];
+    char title[96];
+    char detail[96];
+    char artwork[128];
+    char release_date[11];
+    unsigned duration_ms;
+    bool playable;
+} RecSeedItem;
+
+typedef struct {
+    bool loading;
+    bool drilled;
+    SearchFilter filter;
+    char container_title[96];
+    char container_id[23];
+    unsigned count;
+    unsigned revision;
+    char error[128];
+} RecSeedBrowser;
+
+typedef struct {
+    char id[23];
+    char title[96];
+    char detail[96];
+    char artwork[128];
+    char release_date[11];
+    unsigned duration_ms;
+    bool playable;
+    bool explicit_content;
+    bool liked;
+} RecPreviewTrack;
+
+typedef struct {
+    RecEngine active;
+    unsigned count;
+    unsigned candidates_evaluated;
+    unsigned unique_artists;
+    unsigned average_popularity;
+    bool loading;
+    bool ready;
+    bool saving_playlist;
+    bool playlist_permission_required;
+    bool pinned_home;
+    char saved_playlist_id[23];
+    char saved_playlist_name[64];
+    unsigned revision;
+    char error[160];
+    char save_notice[128];
+} RecPreview;
+
 typedef struct {
     Playback playback;
     Lyrics lyrics;
     CollectionInfo details;
     ProfileInfo profile;
+    struct {
+        char name[256];
+        char artwork[ARTWORK_URL_CAPACITY];
+    } viewed_profile;
     ListView list;
     ListView playlists;
     CatalogItem search_artists[5];
@@ -123,6 +191,8 @@ typedef struct {
     bool recent_permission_required;
     CatalogItem daily_mixes[HOME_SUGGESTION_LIMIT];
     unsigned daily_mix_count;
+    CatalogItem discover_mixes[HOME_SUGGESTION_LIMIT];
+    unsigned discover_mix_count;
     CatalogItem suggested_playlists[HOME_SUGGESTION_LIMIT];
     unsigned suggested_playlist_count;
     CatalogItem recommended_tracks[HOME_SUGGESTION_LIMIT];
@@ -139,6 +209,10 @@ typedef struct {
     bool remote_selected;
     unsigned setup_revision;
     AppSettings settings;
+    CatalogItem custom_home[HOME_SUGGESTION_LIMIT];
+    unsigned custom_home_count;
+    RecPreview rec_preview;
+    RecSeedBrowser rec_seed_browser;
 } View;
 
 typedef void (*AppWake)(void);
@@ -182,6 +256,7 @@ bool app_search(const char *query, SearchFilter filter);
 bool app_load_more(void);
 void app_viewport(unsigned first);
 void app_library_viewport(unsigned first);
+void app_library_filter(const char *text);
 void app_queue_visible(bool visible);
 void app_devices_visible(bool visible);
 bool app_transfer_to(int index);
@@ -202,6 +277,23 @@ void app_engine_forget(void);
 void app_engine_stop(void);
 bool app_set_search_radio(bool enabled);
 bool app_regenerate_home_suggestions(unsigned mask);
+bool app_rec_generate(const RecEngine *engine);
+bool app_rec_play_preview(unsigned start_index);
+bool app_rec_remove_preview_track(unsigned index);
+unsigned app_rec_preview_tracks(RecPreviewTrack *out, unsigned limit);
+bool app_rec_pin_home(const char *title);
+bool app_open_custom_mix(unsigned index);
+bool app_remove_custom_mix(unsigned index);
+bool app_remove_custom_mix_by_id(const char *id, const char *title);
+bool app_custom_mix_remove_track(const char *mix_id, const char *mix_title, const char *track_id);
+bool app_rec_save_playlist(const char *name);
+bool app_playlist_update(const char *playlist_id, const char *name, int make_public);
+bool app_playlist_remove(const char *playlist_id);
+bool app_playlist_add_track(const char *playlist_id, const char *track_id);
+bool app_playlist_remove_track(const char *playlist_id, const char *track_id);
+bool app_rec_seed_search(const char *query, SearchFilter filter);
+bool app_rec_seed_open(const RecSeedItem *container);
+unsigned app_rec_seed_items(RecSeedItem *out, unsigned limit);
 bool app_set_client_id(const char *client_id);
 void app_open_developer_dashboard(void);
 void app_open_setup_guide(void);

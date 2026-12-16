@@ -1,4 +1,5 @@
 #include "scene_internal.h"
+#include "builder_scene.h"
 #include "panel_scene.h"
 #include "search_scene.h"
 #include "ui.h"
@@ -34,11 +35,11 @@ static void record_route(Scene *scene, const SceneRoute *route) {
     scene->history_count = scene->history_index + 1;
 }
 
-void scene_open_section(Scene *scene, BrowseKind kind) {
+static void open_section(Scene *scene, BrowseKind kind, const char *query) {
     scene->search_due = 0;
     scene->search_history_open = false;
 
-    if (kind != BROWSE_QUEUE && !app_browse(kind, NULL)) {
+    if (kind != BROWSE_QUEUE && !app_browse(kind, query)) {
         return;
     }
 
@@ -46,7 +47,13 @@ void scene_open_section(Scene *scene, BrowseKind kind) {
         app_action(ACTION_QUEUE);
     }
 
-    record_route(scene, &(SceneRoute){.kind = kind});
+    SceneRoute route = {.kind = kind};
+
+    if (query) {
+        copy_utf8(route.query, sizeof(route.query), query);
+    }
+
+    record_route(scene, &route);
     scene->home = false;
     scene->last_click = HIT_NONE;
     scene->section = kind;
@@ -59,6 +66,10 @@ void scene_open_section(Scene *scene, BrowseKind kind) {
     scene->entrance = 1;
     scene->retain_content = false;
     app_viewport(0);
+}
+
+void scene_open_section(Scene *scene, BrowseKind kind) {
+    open_section(scene, kind, NULL);
 }
 
 void scene_search(Scene *scene) {
@@ -145,6 +156,27 @@ static void scene_open_settings(Scene *scene) {
     scene->retain_content = false;
 }
 
+static void scene_open_mix_builder(Scene *scene, const View *view) {
+    scene->search_due = 0;
+    scene->search_history_open = false;
+    record_route(scene, &(SceneRoute){.kind = BROWSE_MIX_BUILDER});
+    scene->home = false;
+    scene->last_click = HIT_NONE;
+    scene->section = BROWSE_MIX_BUILDER;
+    scene->collection_artwork[0] = 0;
+    scene->pending_browse = false;
+    scene->first_row = 0;
+    scene->main_scroll = (Scroll){0};
+    scene->main_origin = 0;
+    scene->main_row_height = 0;
+    scene->main_columns = 0;
+    scene->popular_expanded = false;
+    scene->popular_selected = 0;
+    scene->entrance = 1;
+    scene->retain_content = false;
+    builder_scene_ensure_draft(scene, view);
+}
+
 static void menu_add(ContextMenu *menu, ContextAction action, const char *label) {
     if (menu->count >= 6) {
         return;
@@ -179,6 +211,26 @@ static void open_song_radio(Scene *scene, const CatalogItem *song) {
         strcat(scene->collection, " Radio");
     }
     copy_utf8(scene->collection_artwork, sizeof(scene->collection_artwork), song->artwork);
+}
+
+static void open_custom_mix(Scene *scene, unsigned index, const CatalogItem *item) {
+    if (!app_open_custom_mix(index)) {
+        return;
+    }
+
+    record_route(scene, &(SceneRoute){.kind = BROWSE_SONG_RADIO, .item = *item});
+    scene->section = BROWSE_SONG_RADIO;
+    scene->home = false;
+    scene->pending_browse = false;
+    scene->first_row = 0;
+    scene->main_scroll = (Scroll){0};
+    scene->search_due = 0;
+    scene->search_history_open = false;
+    scene->last_click = HIT_NONE;
+    scene->retain_content = false;
+    scene->entrance = 1;
+    copy_utf8(scene->collection, sizeof(scene->collection), item->title);
+    copy_utf8(scene->collection_artwork, sizeof(scene->collection_artwork), item->artwork);
 }
 
 static void open_player_artist(Scene *scene, const View *view) {
@@ -232,6 +284,18 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
 
     switch (scene->menu.actions[idx]) {
     case CTX_PLAY:
+        if (item.kind == ITEM_PLAYLIST && !strncmp(item.id, "soundlabmix", 11)) {
+            for (unsigned i = 0; i < view->custom_home_count; ++i) {
+                if (!strcmp(view->custom_home[i].id, item.id) ||
+                    !strcmp(view->custom_home[i].title, item.title)) {
+                    open_custom_mix(scene, i, &view->custom_home[i]);
+                    return;
+                }
+            }
+
+            return;
+        }
+
         if (item.kind == ITEM_ALBUM || item.kind == ITEM_ARTIST || item.kind == ITEM_PLAYLIST) {
             scene_open_collection(scene, &item);
             return;
@@ -255,6 +319,68 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
         return;
     case CTX_DEQUEUE:
         app_dequeue(item.id);
+        return;
+    case CTX_ADD_TO_PLAYLIST:
+        if (item.kind == ITEM_TRACK && spotify_id_valid(item.id)) {
+            scene->playlist_picker_open = true;
+            scene->playlist_picker_track = item;
+        }
+
+        return;
+    case CTX_REMOVE_FROM_PLAYLIST:
+        if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_PLAYLIST_TRACK_REMOVE;
+            copy_utf8(scene->confirm_remove_id, sizeof(scene->confirm_remove_id), item.id);
+            copy_utf8(scene->confirm_parent_id, sizeof(scene->confirm_parent_id), view->list.request.id);
+            copy_utf8(scene->confirm_remove_title, sizeof(scene->confirm_remove_title),
+                      item.title[0] ? item.title : "This song");
+        } else if (scene->section == BROWSE_SONG_RADIO &&
+                   !strncmp(view->list.request.id, "soundlabmix", 11)) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_MIX_TRACK_REMOVE;
+            copy_utf8(scene->confirm_remove_id, sizeof(scene->confirm_remove_id), item.id);
+            copy_utf8(scene->confirm_parent_id, sizeof(scene->confirm_parent_id), view->list.request.id);
+            copy_utf8(scene->confirm_parent_title, sizeof(scene->confirm_parent_title),
+                      view->list.request.title);
+            copy_utf8(scene->confirm_remove_title, sizeof(scene->confirm_remove_title),
+                      item.title[0] ? item.title : "This song");
+        }
+
+        return;
+    case CTX_PLAYLIST_EDIT:
+        if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
+            scene->playlist_editing = true;
+            copy_utf8(scene->playlist_rename, sizeof(scene->playlist_rename),
+                      scene->collection[0] ? scene->collection : view->list.request.title);
+            scene->playlist_rename_input = (InputState){0};
+            scene->focus = HIT_PLAYLIST_RENAME;
+            scene_select_input_all(scene);
+        }
+
+        return;
+    case CTX_PLAYLIST_PRIVACY:
+        if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
+            app_playlist_update(view->list.request.id, NULL, view->list.playlist_public ? 0 : 1);
+        }
+
+        return;
+    case CTX_PLAYLIST_REMOVE:
+        if (spotify_id_valid(item.id)) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_PLAYLIST_REMOVE;
+            copy_utf8(scene->confirm_remove_id, sizeof(scene->confirm_remove_id), item.id);
+            copy_utf8(scene->confirm_remove_title, sizeof(scene->confirm_remove_title),
+                      item.title[0] ? item.title : "Playlist");
+        }
+
+        return;
+    case CTX_REMOVE_HOME_MIX:
+        scene->confirm_remove_open = true;
+        scene->confirm_kind = CONFIRM_HOME_MIX_REMOVE;
+        copy_utf8(scene->confirm_remove_id, sizeof(scene->confirm_remove_id), item.id);
+        copy_utf8(scene->confirm_remove_title, sizeof(scene->confirm_remove_title),
+                  item.title[0] ? item.title : "Mixtape");
         return;
     case CTX_ALBUM:
         if (spotify_id_valid(item.album_id)) {
@@ -294,6 +420,10 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
         return;
     case CTX_PROFILE:
         scene_open_section(scene, BROWSE_PROFILE_PLAYLISTS);
+        return;
+    case CTX_OWNER_PROFILE:
+        open_section(scene, BROWSE_PROFILE_PLAYLISTS,
+                     strcmp(item.owner_id, view->profile.id) ? item.owner_id : NULL);
         return;
     case CTX_SETTINGS:
         scene_open_settings(scene);
@@ -440,12 +570,35 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         return;
     }
 
+    if (id >= HIT_ROW_REMOVE_FIRST && id <= HIT_ROW_REMOVE_LAST) {
+        unsigned slot = (unsigned)(id - HIT_ROW_REMOVE_FIRST);
+        const CatalogItem *item = list_row(&view->list, scene->first_row + slot);
+
+        if (item && scene->section == BROWSE_SONG_RADIO &&
+            !strncmp(view->list.request.id, "soundlabmix", 11)) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_MIX_TRACK_REMOVE;
+            copy_utf8(scene->confirm_remove_id, sizeof(scene->confirm_remove_id), item->id);
+            copy_utf8(scene->confirm_parent_id, sizeof(scene->confirm_parent_id), view->list.request.id);
+            copy_utf8(scene->confirm_parent_title, sizeof(scene->confirm_parent_title),
+                      view->list.request.title);
+            copy_utf8(scene->confirm_remove_title, sizeof(scene->confirm_remove_title),
+                      item->title[0] ? item->title : "This song");
+        }
+
+        return;
+    }
+
     if (id >= HIT_CARD_FIRST && id <= HIT_CARD_LAST) {
         unsigned card_index = (unsigned)(id - HIT_CARD_FIRST);
         const CatalogItem *item = scene_home_item(view, card_index);
 
         if (item) {
-            if (card_index / HOME_SHELF_COLUMNS == 2) {
+            unsigned shelf = card_index / HOME_SHELF_COLUMNS;
+
+            if (shelf == 0) {
+                open_custom_mix(scene, card_index % HOME_SHELF_COLUMNS, item);
+            } else if (shelf == 1 || shelf == 2) {
                 open_song_radio(scene, item);
             } else if (item->kind == ITEM_TRACK) {
                 app_play_track(item);
@@ -482,16 +635,6 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         return;
     }
 
-    if (id >= HIT_PROFILE_ARTIST_FIRST && id <= HIT_PROFILE_ARTIST_LAST) {
-        unsigned index = (unsigned)(id - HIT_PROFILE_ARTIST_FIRST);
-
-        if (index < view->profile.following_count) {
-            scene_open_collection(scene, &view->profile.following[index]);
-        }
-
-        return;
-    }
-
     if (id >= HIT_DISC_ALL && id <= HIT_DISC_SINGLES) {
         static const char *groups[] = {NULL, "album", "single"};
         app_filter_discography(groups[id - HIT_DISC_ALL]);
@@ -516,7 +659,7 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         scene->restoring_route = true;
 
         if (route->home) {
-            scene_activate(scene, view, HIT_HOME);
+            scene_activate(scene, view, HIT_TOP_HOME);
         } else if (route->kind == BROWSE_SEARCH) {
             copy_utf8(scene->query, sizeof(scene->query), route->query);
             scene->search_filter = route->filter;
@@ -527,6 +670,10 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
             open_song_radio(scene, &route->item);
         } else if (route->kind == BROWSE_SETTINGS) {
             scene_open_settings(scene);
+        } else if (route->kind == BROWSE_MIX_BUILDER) {
+            scene_open_mix_builder(scene, view);
+        } else if (route->kind == BROWSE_PROFILE_PLAYLISTS && route->query[0]) {
+            open_section(scene, route->kind, route->query);
         } else if (route->item.id[0]) {
             scene_open_collection(scene, &route->item);
         } else {
@@ -540,12 +687,6 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_SEARCH:
         scene->search_history_open = true;
         return;
-    case HIT_SEARCH_NAV:
-        scene->focus = HIT_SEARCH;
-        scene_select_input_all(scene);
-        scene->search_history_open = true;
-        return;
-
     case HIT_SEARCH_CLEAR:
         scene->query[0] = 0;
         scene->search_input = (InputState){0};
@@ -588,7 +729,6 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_HOME_PLAYLISTS:
         scene_open_section(scene, BROWSE_PLAYLISTS);
         return;
-    case HIT_HOME:
     case HIT_TOP_HOME:
         scene->search_due = 0;
         app_action(ACTION_HOME);
@@ -613,15 +753,6 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         scene->menu.rect =
             (Rect){scene->hits[HIT_PROFILE].rect.x - 120, 42, 152, 12 + scene->menu.count * 34.0f};
         scene->menu.open = true;
-        return;
-    case HIT_PROFILE_FOLLOWING:
-        if (view->profile.permission_required) {
-            app_connect();
-            return;
-        }
-
-        scene_open_section(scene, BROWSE_PROFILE_PLAYLISTS == scene->section ? BROWSE_FOLLOWED_ARTISTS
-                                                                             : BROWSE_PROFILE_PLAYLISTS);
         return;
     case HIT_DETAIL_PLAY:
         app_play_collection();
@@ -735,7 +866,10 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         return;
     case HIT_ACCOUNT:
         if (view->authenticated) {
-            app_action(ACTION_DISCONNECT);
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_DISCONNECT;
+            scene->confirm_remove_id[0] = 0;
+            scene->confirm_remove_title[0] = 0;
             return;
         }
 
@@ -861,10 +995,179 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_SETUP_FORGET:
         app_engine_forget();
         return;
+    case HIT_MIX_BUILDER:
+        scene_open_mix_builder(scene, view);
+        return;
+    case HIT_LIBRARY_FILTER_CLEAR:
+        scene->library_filter[0] = 0;
+        scene->library_filter_input = (InputState){0};
+        scene->library_scroll = (Scroll){0};
+        scene->library_first = 0;
+        app_library_filter("");
+        return;
+    case HIT_PLAYLIST_EDIT:
+        if (scene->section != BROWSE_PLAYLIST_TRACKS || !spotify_id_valid(view->list.request.id)) {
+            return;
+        }
+
+        scene->playlist_editing = false;
+
+        if (scene->playlist_rename[0]) {
+            copy_utf8(scene->collection, sizeof(scene->collection), scene->playlist_rename);
+            app_playlist_update(view->list.request.id, scene->playlist_rename, -1);
+        }
+
+        return;
+    case HIT_PLAYLIST_MORE: {
+        bool is_custom_mix = scene->section == BROWSE_SONG_RADIO &&
+                             !strncmp(view->list.request.id, "soundlabmix", 11);
+
+        if (!is_custom_mix &&
+            (scene->section != BROWSE_PLAYLIST_TRACKS || !spotify_id_valid(view->list.request.id))) {
+            return;
+        }
+
+        memset(&scene->menu, 0, sizeof(scene->menu));
+        scene->menu.item.kind = ITEM_PLAYLIST;
+        copy_utf8(scene->menu.item.id, sizeof(scene->menu.item.id), view->list.request.id);
+        copy_utf8(scene->menu.item.title, sizeof(scene->menu.item.title),
+                  scene->collection[0] ? scene->collection : view->list.request.title);
+
+        if (is_custom_mix) {
+            menu_add(&scene->menu, CTX_REMOVE_HOME_MIX, "Remove from Home");
+        } else {
+            menu_add(&scene->menu, CTX_PLAYLIST_EDIT, "Edit name");
+            menu_add(&scene->menu, CTX_PLAYLIST_PRIVACY,
+                     view->list.playlist_public ? "Make private" : "Make public");
+            menu_add(&scene->menu, CTX_PLAYLIST_REMOVE, "Remove playlist");
+        }
+
+        Rect btn = scene->hits[HIT_PLAYLIST_MORE].rect;
+        float w = 188.0f;
+        float h = 12.0f + scene->menu.count * 34.0f;
+        float mx = btn.x + w > scene->width - 12 ? scene->width - w - 12 : btn.x;
+        float my = btn.y + btn.h + 6;
+
+        if (my + h > scene->height - 12) {
+            my = btn.y - h - 6;
+        }
+
+        scene->menu.rect = (Rect){mx < 12 ? 12 : mx, my < 12 ? 12 : my, w, h};
+        scene->menu.open = true;
+        return;
+    }
+    case HIT_PLAYLIST_ADD_SONG:
+        if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
+            scene->add_song_open = true;
+            copy_utf8(scene->add_song_playlist_id, sizeof(scene->add_song_playlist_id),
+                      view->list.request.id);
+            copy_utf8(scene->add_song_playlist_title, sizeof(scene->add_song_playlist_title),
+                      scene->collection[0] ? scene->collection : view->list.request.title);
+            scene->add_song_query[0] = 0;
+            scene->add_song_input = (InputState){0};
+            scene->add_song_due = 0;
+            scene->focus = HIT_ADD_SONG_SEARCH;
+            app_rec_seed_search("", SEARCH_SONGS);
+        }
+
+        return;
+    case HIT_PICKER_CLOSE:
+        scene->playlist_picker_open = false;
+        return;
+    case HIT_ADD_SONG_CLOSE:
+        scene->add_song_open = false;
+        scene->add_song_due = 0;
+        scene->focus = HIT_NONE;
+        return;
+    case HIT_CONFIRM_CANCEL:
+        scene->confirm_remove_open = false;
+        scene->confirm_kind = CONFIRM_NONE;
+        return;
+    case HIT_CONFIRM_REMOVE: {
+        ConfirmKind kind = scene->confirm_kind;
+        char remove_id[23];
+        char parent_id[23];
+        char parent_title[128];
+        char remove_title[128];
+        copy_utf8(remove_id, sizeof(remove_id), scene->confirm_remove_id);
+        copy_utf8(parent_id, sizeof(parent_id), scene->confirm_parent_id);
+        copy_utf8(parent_title, sizeof(parent_title), scene->confirm_parent_title);
+        copy_utf8(remove_title, sizeof(remove_title), scene->confirm_remove_title);
+        scene->confirm_remove_open = false;
+        scene->confirm_kind = CONFIRM_NONE;
+        scene->playlist_editing = false;
+
+        switch (kind) {
+        case CONFIRM_PLAYLIST_REMOVE:
+            if (spotify_id_valid(remove_id)) {
+                app_playlist_remove(remove_id);
+                open_section(scene, BROWSE_PROFILE_PLAYLISTS, "");
+            }
+            break;
+        case CONFIRM_HOME_MIX_REMOVE:
+            app_remove_custom_mix_by_id(remove_id, remove_title);
+
+            if (!scene->home && scene->section == BROWSE_SONG_RADIO &&
+                !strncmp(view->list.request.id, "soundlabmix", 11)) {
+                record_route(scene, &(SceneRoute){.home = true});
+                scene->home = true;
+                scene->pending_browse = false;
+                app_action(ACTION_HOME);
+            }
+            break;
+        case CONFIRM_PLAYLIST_TRACK_REMOVE:
+            if (spotify_id_valid(parent_id) && spotify_id_valid(remove_id)) {
+                app_playlist_remove_track(parent_id, remove_id);
+            }
+            break;
+        case CONFIRM_MIX_TRACK_REMOVE:
+            app_custom_mix_remove_track(parent_id, parent_title, remove_id);
+            break;
+        case CONFIRM_DISCONNECT:
+            app_action(ACTION_DISCONNECT);
+            break;
+        default:
+            break;
+        }
+
+        return;
+    }
     case HIT_CLOSE_SETUP:
         scene->setup_popup = false;
         return;
     default:
+        if (id >= HIT_PICKER_ROW_FIRST && id <= HIT_PICKER_ROW_LAST) {
+            unsigned idx = (unsigned)(id - HIT_PICKER_ROW_FIRST);
+
+            if (idx < view->library[2].count && spotify_id_valid(scene->playlist_picker_track.id)) {
+                app_playlist_add_track(view->library[2].items[idx].id, scene->playlist_picker_track.id);
+            }
+
+            scene->playlist_picker_open = false;
+            return;
+        }
+
+        if (id >= HIT_ADD_SONG_ROW_FIRST && id <= HIT_ADD_SONG_ROW_LAST) {
+            unsigned idx = (unsigned)(id - HIT_ADD_SONG_ROW_FIRST);
+
+            if (scene->add_song_query[0]) {
+                RecSeedItem items[7];
+                unsigned count = app_rec_seed_items(items, 7);
+
+                if (idx < count && spotify_id_valid(items[idx].id)) {
+                    app_playlist_add_track(scene->add_song_playlist_id, items[idx].id);
+                }
+            } else if (idx < view->recent_count && spotify_id_valid(view->recent[idx].id)) {
+                app_playlist_add_track(scene->add_song_playlist_id, view->recent[idx].id);
+            }
+
+            return;
+        }
+
+        if (id >= HIT_BUILDER_SEARCH && id <= HIT_BUILDER_PREVIEW_REMOVE_LAST) {
+            builder_scene_activate(scene, view, id);
+        }
+
         return;
     }
 }
@@ -926,15 +1229,6 @@ static bool item_at(const Scene *scene, const View *view, float x, float y, Cata
 
         if (item) {
             *out = *item;
-            return true;
-        }
-    }
-
-    if (id >= HIT_PROFILE_ARTIST_FIRST && id <= HIT_PROFILE_ARTIST_LAST) {
-        unsigned index = (unsigned)(id - HIT_PROFILE_ARTIST_FIRST);
-
-        if (index < view->profile.following_count) {
-            *out = view->profile.following[index];
             return true;
         }
     }
@@ -1006,6 +1300,15 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
             menu_add(&scene->menu, CTX_ARTIST, "Go to artist");
         }
 
+        if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
+            menu_add(&scene->menu, CTX_REMOVE_FROM_PLAYLIST, "Remove from playlist");
+        } else if (scene->section == BROWSE_SONG_RADIO &&
+                   !strncmp(view->list.request.id, "soundlabmix", 11)) {
+            menu_add(&scene->menu, CTX_REMOVE_FROM_PLAYLIST, "Remove from Mixtape");
+        } else {
+            menu_add(&scene->menu, CTX_ADD_TO_PLAYLIST, "Add to playlist");
+        }
+
         menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
     } else if (item.kind == ITEM_ALBUM) {
         menu_add(&scene->menu, CTX_PLAY, "Open album");
@@ -1021,8 +1324,19 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
         menu_add(&scene->menu, CTX_RADIO, "Go to artist radio");
         menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
     } else if (item.kind == ITEM_PLAYLIST) {
-        menu_add(&scene->menu, CTX_PLAY, "Open playlist");
-        menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
+        if (!strncmp(item.id, "soundlabmix", 11)) {
+            menu_add(&scene->menu, CTX_PLAY, "Open Mixtape");
+            menu_add(&scene->menu, CTX_REMOVE_HOME_MIX, "Remove from Home");
+        } else {
+            menu_add(&scene->menu, CTX_PLAY, "Open playlist");
+
+            if (browse_user_id_valid(item.owner_id)) {
+                menu_add(&scene->menu, CTX_OWNER_PROFILE, "Open owner's profile");
+            }
+
+            menu_add(&scene->menu, CTX_PLAYLIST_REMOVE, "Remove playlist");
+            menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
+        }
     }
 
     if (!scene->menu.count) {

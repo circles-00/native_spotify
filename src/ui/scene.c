@@ -7,6 +7,7 @@
 #include "platform.h"
 #include "search_scene.h"
 #include "settings_scene.h"
+#include "builder_scene.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -191,6 +192,55 @@ static bool setup_hit(int id) {
 }
 
 HitId scene_hit(const Scene *scene, float x, float y) {
+    if (scene->playlist_picker_open) {
+        if (scene->hits[HIT_PICKER_CLOSE].enabled &&
+            scene_contains(scene->hits[HIT_PICKER_CLOSE].rect, x, y)) {
+            return HIT_PICKER_CLOSE;
+        }
+
+        for (int i = HIT_PICKER_ROW_LAST; i >= HIT_PICKER_ROW_FIRST; --i) {
+            if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
+                return (HitId)i;
+            }
+        }
+
+        return HIT_NONE;
+    }
+
+    if (scene->add_song_open) {
+        if (scene->hits[HIT_ADD_SONG_CLOSE].enabled &&
+            scene_contains(scene->hits[HIT_ADD_SONG_CLOSE].rect, x, y)) {
+            return HIT_ADD_SONG_CLOSE;
+        }
+
+        if (scene->hits[HIT_ADD_SONG_SEARCH].enabled &&
+            scene_contains(scene->hits[HIT_ADD_SONG_SEARCH].rect, x, y)) {
+            return HIT_ADD_SONG_SEARCH;
+        }
+
+        for (int i = HIT_ADD_SONG_ROW_LAST; i >= HIT_ADD_SONG_ROW_FIRST; --i) {
+            if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
+                return (HitId)i;
+            }
+        }
+
+        return HIT_NONE;
+    }
+
+    if (scene->confirm_remove_open) {
+        if (scene->hits[HIT_CONFIRM_REMOVE].enabled &&
+            scene_contains(scene->hits[HIT_CONFIRM_REMOVE].rect, x, y)) {
+            return HIT_CONFIRM_REMOVE;
+        }
+
+        if (scene->hits[HIT_CONFIRM_CANCEL].enabled &&
+            scene_contains(scene->hits[HIT_CONFIRM_CANCEL].rect, x, y)) {
+            return HIT_CONFIRM_CANCEL;
+        }
+
+        return HIT_NONE;
+    }
+
     if (scene->menu.open) {
         for (int i = HIT_CTX_LAST; i >= HIT_CTX_FIRST; --i) {
             if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
@@ -249,7 +299,10 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         bool content_control = (i >= HIT_ROW_FIRST && i <= HIT_ROW_LAST) ||
                                (i >= HIT_ROW_LIKE_FIRST && i <= HIT_POPULAR_LIKE_LAST) ||
                                i == HIT_ARTIST_LIKES || i == HIT_SETTING_SEARCH_RADIO ||
-                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_REGEN_ALL);
+                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_REGEN_ALL) ||
+                               (i >= HIT_PLAYLIST_EDIT && i <= HIT_PLAYLIST_ADD_SONG) ||
+                               (i >= HIT_ROW_REMOVE_FIRST && i <= HIT_ROW_REMOVE_LAST) ||
+                               (i >= HIT_BUILDER_SEARCH && i <= HIT_BUILDER_PREVIEW_REMOVE_LAST);
 
         if (!scene->home && scene->section != BROWSE_SEARCH && content_control &&
             (y < scene->content.y || y >= scene->content.y + scene->content.h || x < scene->content.x ||
@@ -455,6 +508,9 @@ static void layout_main_list(Scene *scene, const View *view) {
 
         float list_y = y + 280 - scene->main_scroll.offset;
 
+        bool is_custom_mix = scene->section == BROWSE_SONG_RADIO &&
+                             !strncmp(view->list.request.id, "soundlabmix", 11);
+
         for (unsigned slot = 0; slot < ROW_SLOTS && scene->first_row + slot < display_count; ++slot) {
             unsigned index = scene->first_row + slot;
             Rect rect = {x - 8, list_y + index * 56, scene->content.w - 32, 56};
@@ -466,6 +522,12 @@ static void layout_main_list(Scene *scene, const View *view) {
             bool row_visible = rect.y + rect.h > scene->content.y &&
                                rect.y + rect.h <= scene->content.y + scene->content.h - 8;
             hit(scene, (HitId)(HIT_ROW_FIRST + slot), rect, row_visible && index < count);
+
+            if (is_custom_mix && row_visible && index < count) {
+                hit(scene, (HitId)(HIT_ROW_REMOVE_FIRST + slot),
+                    (Rect){rect.x + rect.w - 134.0f, rect.y + 16.0f, 24.0f, 24.0f}, true);
+            }
+
             shown = slot + 1;
         }
 
@@ -477,7 +539,11 @@ static void layout_main_list(Scene *scene, const View *view) {
         hit(scene, HIT_OPEN, (Rect){x, controls_y, 44, 44},
             (arrangeable ? count > 0 : selected) && controls_y + 44 > scene->content.y && controls_y < bottom);
         hit(scene, HIT_LINK, (Rect){x + 56, controls_y + 6, 32, 32},
-            selected && controls_y + 38 > scene->content.y && controls_y + 6 < bottom);
+            !is_custom_mix && selected && controls_y + 38 > scene->content.y && controls_y + 6 < bottom);
+
+        if (is_custom_mix && controls_y + 38 > scene->content.y && controls_y + 6 < bottom) {
+            hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
+        }
 
         // Search box and sortable column headers for track lists. The app owns the filter unless it is being typed.
         if (scene->focus != HIT_LIST_FILTER) {
@@ -490,6 +556,27 @@ static void layout_main_list(Scene *scene, const View *view) {
         hit(scene, HIT_LIST_FILTER, filter, filter_visible);
         hit(scene, HIT_LIST_FILTER_CLEAR, (Rect){filter.x + filter.w - 30, filter.y + 4, 24, 24},
             filter_visible && scene->list_filter[0]);
+
+        bool playlist_controls = scene->section == BROWSE_PLAYLIST_TRACKS &&
+                                 spotify_id_valid(view->list.request.id) &&
+                                 controls_y + 38 > scene->content.y && controls_y + 6 < bottom;
+
+        if (playlist_controls) {
+            hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 96, controls_y + 6, 32, 32}, true);
+            float add_x = x + (scene->playlist_editing ? 214.0f : 136.0f);
+
+            if (add_x + 108.0f <= (filter_visible ? filter.x - 12.0f : right)) {
+                hit(scene, HIT_PLAYLIST_ADD_SONG, (Rect){add_x, controls_y + 6, 108, 32}, true);
+            }
+
+            if (scene->playlist_editing) {
+                hit(scene, HIT_PLAYLIST_EDIT, (Rect){x + 136, controls_y + 6, 70, 32}, true);
+                float title_y = y + 76.0f - scene->main_scroll.offset;
+                Rect rename_r = {x + 180.0f, title_y, scene->content.w - 228.0f, 44.0f};
+                hit(scene, HIT_PLAYLIST_RENAME, rename_r,
+                    rename_r.y + rename_r.h > scene->content.y && rename_r.y < bottom);
+            }
+        }
 
         float header_y = y + 250 - scene->main_scroll.offset;
         bool header_visible = arrangeable && header_y >= scene->content.y && header_y + 26 <= bottom;
@@ -518,6 +605,45 @@ static void layout_popups(Scene *scene, const View *view, float width, float hei
         hit(scene, HIT_SETUP_KEY, (Rect){panel.x + 32, panel.y + 248, 186, 44}, true);
         hit(scene, HIT_SETUP_PASTE, (Rect){panel.x + 242, panel.y + 248, 186, 44}, true);
         hit(scene, HIT_SETUP_FORGET, (Rect){panel.x + panel.w / 2 - 70, panel.y + 300, 140, 28}, keyed);
+    }
+
+    if (scene->confirm_remove_open) {
+        Rect panel = {width / 2 - 200, height / 2 - 92, 400, 184};
+        scene->confirm_panel = panel;
+        hit(scene, HIT_CONFIRM_CANCEL, (Rect){panel.x + panel.w - 216, panel.y + panel.h - 56, 94, 36}, true);
+        hit(scene, HIT_CONFIRM_REMOVE, (Rect){panel.x + panel.w - 112, panel.y + panel.h - 56, 92, 36}, true);
+    }
+
+    if (scene->playlist_picker_open) {
+        unsigned rows = view->library[2].count < 8 ? view->library[2].count : 8;
+        float h = 92.0f + (rows > 0 ? (float)rows * 44.0f : 44.0f);
+        Rect panel = {width / 2 - 200, height / 2 - h * 0.5f, 400, h};
+        scene->picker_panel = panel;
+        hit(scene, HIT_PICKER_CLOSE, (Rect){panel.x + panel.w - 40, panel.y + 16, 26, 26}, true);
+
+        for (unsigned i = 0; i < rows; ++i) {
+            hit(scene, (HitId)(HIT_PICKER_ROW_FIRST + i),
+                (Rect){panel.x + 14, panel.y + 72 + (float)i * 44.0f, panel.w - 28, 40}, true);
+        }
+    }
+
+    if (scene->add_song_open) {
+        Rect panel = {width / 2 - 250, height / 2 - 250, 500, 500};
+        scene->add_song_panel = panel;
+        hit(scene, HIT_ADD_SONG_CLOSE, (Rect){panel.x + panel.w - 40, panel.y + 16, 26, 26}, true);
+        hit(scene, HIT_ADD_SONG_SEARCH, (Rect){panel.x + 20, panel.y + 64, panel.w - 40, 36}, true);
+
+        unsigned res_count =
+            scene->add_song_query[0] ? view->rec_seed_browser.count : view->recent_count;
+
+        if (res_count > 7) {
+            res_count = 7;
+        }
+
+        for (unsigned i = 0; i < res_count; ++i) {
+            hit(scene, (HitId)(HIT_ADD_SONG_ROW_FIRST + i),
+                (Rect){panel.x + 14, panel.y + 114 + (float)i * 52.0f, panel.w - 28, 48}, true);
+        }
     }
 
     if (scene->menu.open) {
@@ -571,6 +697,13 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     if (scene->session_revision != view->session_revision) {
         scene->session_revision = view->session_revision;
         scene->query[0] = 0;
+        scene->library_filter[0] = 0;
+        scene->library_filter_input = (InputState){0};
+        scene->playlist_editing = false;
+        scene->confirm_remove_open = false;
+        scene->playlist_picker_open = false;
+        scene->add_song_open = false;
+        scene->add_song_due = 0;
         scene->home_scroll = 0;
         scene->search_scroll = 0;
         scene->main_scroll = (Scroll){0};
@@ -620,7 +753,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     bool docked = width >= 1080;
     float rail = library_width(scene, width);
     float panel = panel_width(scene, width, rail);
-    float library_top = scene->library_collapsed ? 210 : 246;
+    float library_top = scene->library_collapsed ? 154 : 222;
     scene->sidebar = (Rect){0, 0, rail, height - 78};
     scene->library_rows = (Rect){0, library_top, rail, height - 85 - library_top};
     scene->header = (Rect){0, 0, width, 54};
@@ -738,11 +871,9 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         return;
     }
 
-    hit(scene, HIT_HOME, (Rect){11, 12, rail - 22, 39}, true);
     hit(scene, HIT_TOP_HOME, top_home, true);
     hit(scene, HIT_BACK, (Rect){rail + 21, 11, 28, 28}, scene->history_index > 0);
     hit(scene, HIT_FORWARD, (Rect){rail + 57, 11, 28, 28}, scene->history_index + 1 < scene->history_count);
-    hit(scene, HIT_SEARCH_NAV, (Rect){11, 53, rail - 22, 39}, true);
     hit(scene, HIT_SEARCH, scene->search, true);
     hit(scene, HIT_SEARCH_CLEAR,
         (Rect){scene->search.x + scene->search.w - 30, scene->search.y + (scene->search.h - 24) / 2, 24, 24},
@@ -750,13 +881,17 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     hit(scene, HIT_PROFILE, avatar, true);
     hit(scene, HIT_PLAYING_ON, playing_on, playing_on.w > 0);
 
-    // A collapsed library keeps only artwork: no filters, no refresh, and Liked Songs moves up.
+    // Mix Builder sits in its own section above Library, both expanded and collapsed.
     bool expanded = !scene->library_collapsed;
-    hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 112, expanded ? rail - 50 : rail - 22, 30}, true);
-    hit(scene, HIT_PLAYLISTS, (Rect){11, 149, 66, 27}, expanded);
-    hit(scene, HIT_ALBUMS, (Rect){82, 149, 63, 27}, expanded);
-    hit(scene, HIT_ARTISTS, (Rect){150, 149, rail < 200 ? 38 : 58, 27}, expanded);
-    hit(scene, HIT_TRACKS, (Rect){11, expanded ? 192 : 152, rail - 22, LIBRARY_ROW_HEIGHT}, true);
+    hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);
+    hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 56, expanded ? rail - 50 : rail - 22, 30}, true);
+    hit(scene, HIT_PLAYLISTS, (Rect){11, 93, 66, 27}, expanded);
+    hit(scene, HIT_ALBUMS, (Rect){82, 93, 63, 27}, expanded);
+    hit(scene, HIT_ARTISTS, (Rect){150, 93, rail < 200 ? 38 : 58, 27}, expanded);
+    hit(scene, HIT_LIBRARY_FILTER, (Rect){11, 126, rail - 22, 28}, expanded);
+    hit(scene, HIT_LIBRARY_FILTER_CLEAR, (Rect){rail - 35, 130, 20, 20},
+        expanded && scene->library_filter[0] != 0);
+    hit(scene, HIT_TRACKS, (Rect){11, expanded ? 162 : 96, rail - 22, LIBRARY_ROW_HEIGHT}, true);
     hit(scene, HIT_LIBRARY_RESIZE, (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
     hit(scene, HIT_QUEUE, (Rect){width - 227, height - 54, 26, 28}, true);
     hit(scene, HIT_DEVICES, (Rect){width - 195, height - 54, 26, 28}, true);
@@ -805,8 +940,17 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         settings_scene_layout(scene, view);
     }
 
+    scene->builder_loading = false;
+
+    if (!scene->home && scene->section == BROWSE_MIX_BUILDER) {
+        scene->main_origin = 0;
+        scene->main_row_height = 0;
+        scene->main_columns = 0;
+        builder_scene_layout(scene, view);
+    }
+
     if (!scene->home && scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS &&
-        !collection_page(scene->section)) {
+        scene->section != BROWSE_MIX_BUILDER && !collection_page(scene->section)) {
         layout_main_list(scene, view);
     }
 
@@ -817,7 +961,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     hit(scene, HIT_SCROLL_MAIN, main_thumb, main_thumb.h > 0);
 
     float seek_w = width >= 1200 ? 400 : width >= 1000 ? 352 : 260;
-    hit(scene, HIT_REFRESH, (Rect){rail - 35, 115, 27, 24}, !scene->library_collapsed);
+    hit(scene, HIT_REFRESH, (Rect){rail - 35, 59, 27, 24}, !scene->library_collapsed);
     hit(scene, HIT_PREVIOUS, (Rect){width / 2 - 52, height - 60, 28, 28},
         playback_can_command(&view->playback, "previous"));
     hit(scene, HIT_PLAY, (Rect){width / 2 - 16, height - 62, 32, 32}, true);
@@ -904,11 +1048,19 @@ bool scene_tick(Scene *scene, uint64_t now) {
         }
     }
 
+    builder_scene_tick(scene, now);
+
+    if (scene->add_song_due && now >= scene->add_song_due) {
+        scene->add_song_due = 0;
+        app_rec_seed_search(scene->add_song_query, SEARCH_SONGS);
+    }
+
     bool main_moving = scroll_tick(&scene->main_scroll, now);
     bool library_moving = scroll_tick(&scene->library_scroll, now);
     bool panel_moving = scroll_tick(&scene->panel_scroll, now);
     bool history_moving = scene->search_history_open && scroll_tick(&scene->search_history_scroll, now);
-    bool active = scene->intro_screen || scene->search_due != 0 || main_moving || library_moving ||
+    bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
+                  scene->add_song_due != 0 || scene->builder_loading || main_moving || library_moving ||
                   panel_moving || history_moving;
 
     if (library_moving) {
@@ -961,23 +1113,31 @@ const CatalogItem *scene_home_item(const View *view, unsigned index) {
     unsigned shelf = index / HOME_SHELF_COLUMNS;
     unsigned slot = index % HOME_SHELF_COLUMNS;
 
-    if (shelf == 1) {
-        return slot < view->recent_count ? &view->recent[slot] : NULL;
+    if (shelf == 0) {
+        return slot < view->custom_home_count ? &view->custom_home[slot] : NULL;
     }
 
-    if (shelf == 2) {
+    if (shelf == 1) {
         return slot < view->daily_mix_count ? &view->daily_mixes[slot] : NULL;
     }
 
-    if (shelf == 3) {
-        return slot < view->suggested_playlist_count ? &view->suggested_playlists[slot] : NULL;
+    if (shelf == 2) {
+        return slot < view->discover_mix_count ? &view->discover_mixes[slot] : NULL;
     }
 
-    if (shelf == 4) {
+    if (shelf == 3) {
         return slot < view->recommended_track_count ? &view->recommended_tracks[slot] : NULL;
     }
 
-    if (shelf == 0) {
+    if (shelf == 4) {
+        return slot < view->suggested_playlist_count ? &view->suggested_playlists[slot] : NULL;
+    }
+
+    if (shelf == 5) {
+        return slot < view->recent_count ? &view->recent[slot] : NULL;
+    }
+
+    if (shelf == 6) {
         const BrowsePage *playlists = &view->library[2];
         unsigned featured = 0;
 
@@ -995,7 +1155,7 @@ const CatalogItem *scene_home_item(const View *view, unsigned index) {
         return !featured && slot < playlists->count ? &playlists->items[slot] : NULL;
     }
 
-    if (shelf == 5) {
+    if (shelf == 7) {
         return slot < view->library[1].count ? &view->library[1].items[slot] : NULL;
     }
 
@@ -1003,7 +1163,7 @@ const CatalogItem *scene_home_item(const View *view, unsigned index) {
 }
 
 bool scene_home_made_for_you(const View *view) {
-    const CatalogItem *item = scene_home_item(view, 0);
+    const CatalogItem *item = scene_home_item(view, 6 * HOME_SHELF_COLUMNS);
     return item && !strcmp(item->owner_id, "spotify") &&
            (!strcmp(item->title, "Discover Weekly") || !strcmp(item->title, "Release Radar"));
 }
