@@ -349,6 +349,7 @@ static void run_session(Worker *worker, Job *job) {
         platform_lock();
 
         if (job->session == app_state.view.session_revision) {
+            app_state.view.authenticated = false;
             app_state.view.connecting = false;
             app_state.view.loading_intro = false;
 

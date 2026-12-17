@@ -132,8 +132,8 @@ class MainActivity : ComponentActivity() {
         val core by Core.state.collectAsState()
         val engineStatus by Engine.state.collectAsState()
 
-        if (!core.started || core.loadingIntro) {
-            IntroScreen(core.authenticated)
+        if (!core.started) {
+            Box(Modifier.fillMaxSize().background(Palette.body))
             return
         }
 

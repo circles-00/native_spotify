@@ -892,6 +892,18 @@ void app_initialize(void) {
     devices_reset(&app_state.view.devices);
     platform_lock();
     load_saved_playback_locked();
+
+    if (!getenv("NATIVE_CONTROLLER_OFFLINE") && client_id_valid(app_state.view.settings.client_id)) {
+        char probe[sizeof(app_state.tokens.refresh)];
+
+        if (platform_secret_load(app_state.view.settings.client_id, probe, sizeof(probe))) {
+            app_state.view.authenticated = true;
+            app_state.view.status[0] = 0;
+        }
+
+        platform_wipe(probe, sizeof(probe));
+    }
+
     platform_unlock();
 }
 
@@ -1161,10 +1173,20 @@ void app_action(Action action) {
             }
         }
 
+        bool has_saved_session = false;
+
+        if (action == ACTION_RESTORE && app_state.view.settings.client_id[0]) {
+            char probe[sizeof(app_state.tokens.refresh)];
+            has_saved_session =
+                platform_secret_load(app_state.view.settings.client_id, probe, sizeof(probe));
+            platform_wipe(probe, sizeof(probe));
+        }
+
         app_reset_session();
         platform_lock();
         app_state.view.connecting = action != ACTION_DISCONNECT;
-        app_state.view.loading_intro = action == ACTION_RESTORE;
+        app_state.view.loading_intro = false;
+        app_state.view.authenticated = has_saved_session;
 
         if (action == ACTION_RESTORE) {
             load_saved_playback_locked();
