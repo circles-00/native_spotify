@@ -25,7 +25,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399" alt="MIT license"></a>
 </p>
 
-Native Spotify was built to replace the heavy official desktop client with something fast and light—around **20 MB of RAM on Windows** with no Electron, WebView, GTK, or Qt on desktop. **Windows, Linux, and Android are all working and at feature parity.**
+Native Spotify replaces the heavy official desktop client with a fast, lightweight alternative: around **20 MB of RAM on Windows**, with no Electron, WebView, GTK, or Qt on desktop. **Windows, Linux, and Android are all working and at feature parity.**
 
 **Playback requires Spotify Premium.** Free accounts can browse and search, but cannot control or stream playback.
 
@@ -79,9 +79,9 @@ Installs the latest release binary into `~/.local/share/native-spotify`, links `
 
 Download the latest binaries directly from [GitHub Releases](https://github.com/circles-00/native_spotify/releases/latest):
 
-- **Windows:** `native-spotify-*-windows-x64.zip` — extract and run `native_spotify.exe` (fonts and icons are embedded).
-- **Android (8+):** `native-spotify-*-android-arm64.apk` — install the APK directly on your phone.
-- **Linux (manual):** `native-spotify-*-linux-x64.zip` — see [docs/BUILDING.md](docs/BUILDING.md#prebuilt-linux-packages) for system libraries.
+- **Windows:** `native-spotify-*-windows-x64.zip`. Extract and run `native_spotify.exe` (fonts and icons are embedded).
+- **Android (8+):** `native-spotify-*-android-arm64.apk`. Install the APK directly on your phone.
+- **Linux (manual):** `native-spotify-*-linux-x64.zip`. See [docs/BUILDING.md](docs/BUILDING.md#prebuilt-linux-packages) for required system libraries.
 
 ## Start listening
 
@@ -97,7 +97,7 @@ Download the latest binaries directly from [GitHub Releases](https://github.com/
 | Windows 10/11 | Usable; primary platform | Win32 / GDI + Spotify Soloist |
 | Linux (x64) | Usable; X11 or XWayland | Xlib / Cairo / Pango + Spotify Soloist |
 | Android 8+ (ARM64) | Usable; on par with desktop | Jetpack Compose + C17 core + hidden WebView audio |
-| macOS | Not implemented | — |
+| macOS | Not implemented | N/A |
 
 ## Privacy & scope
 
