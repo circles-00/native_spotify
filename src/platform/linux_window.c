@@ -3,6 +3,7 @@
 #include "app_name.h"
 #include "canvas.h"
 #include "controller.h"
+#include "dark_palette.h"
 #include "linux_canvas.h"
 #include "linux_media.h"
 #include "mini_player.h"
@@ -343,7 +344,7 @@ static void open_mini(NativeWindow *window) {
     window->mini.width = MINI_WIDTH;
     window->mini.height = MINI_HEIGHT;
     window->mini_handle = XCreateSimpleWindow(display, root, x > 0 ? x : 0, y > 0 ? y : 0, MINI_WIDTH,
-                                              MINI_HEIGHT, 0, 0, 0x15181c);
+                                              MINI_HEIGHT, 0, 0, DARK_CHROME);
 
     Window handle = window->mini_handle;
     XStoreName(display, handle, NATIVE_APP_NAME);

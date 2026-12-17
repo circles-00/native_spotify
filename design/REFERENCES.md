@@ -18,7 +18,7 @@ References fetched and visually inspected during implementation:
   (fetched and inspected: All/Songs/Artists/Albums chips, top-result card beside
   four songs, circular artist covers and album shelves).
 
-Match the sampled charcoal palette, Home/Search/Library rail, compact search pill,
+Keep the Home/Search/Library rail, compact search pill,
 two-column shortcuts with the queue open, artwork shelves, flush queue and bottom
 transport. Use the shared dark palette in `src/ui/dark_palette.h`. The reference
 viewport is 1280 × 800 logical units at 150% scale.
@@ -52,6 +52,23 @@ Rounded fills and artwork use the same radius contract (`src/ui/canvas.h`). Art
 is center-cropped and mapped directly into the rounded shape, without a second
 coincident clip. Cairo uses an antialiased fill path; the Windows DIB rasterizer
 integrates subpixel spans and intersects clip geometry before blending. Neither
-uses a hard-edged region for rounded artwork. Active sidebar/queue/player
-controls use lavender `#b89aff` with a lighter hover state `#d2bdff`.
-The deeper violet `#7c3aed` remains the brand color. Hover timers stop at rest.
+uses a hard-edged region for rounded artwork.
+
+## Purple theme
+
+Desktop and Android share the sRGB colors in [dark_palette.h](../src/ui/dark_palette.h).
+Following [Material’s dark theme guidance](https://m2.material.io/design/color/dark-theme.html),
+raised surfaces get lighter. We chose low-chroma violet neutrals to leave room for
+cover art and stronger lavender controls. The surface steps use approximate
+[OKLCH lightness](https://www.w3.org/TR/css-color-4/#ok-lab) values of 25.5% for
+the page, 29.5% for navigation and playback, 34.5% for cards, 36.5% for sheets
+and 40.5% for hover. These values are design choices.
+
+Use lavender `#c9aeff` on dark surfaces and `#ddd3ff` for emphasis. Use dark
+icons on lavender fills. Deep violet `#7c3aed` carries near-white text on primary
+buttons. Its hover color stays dark enough to preserve label contrast.
+
+The interaction suite checks selected opaque pairs using WCAG 2.2 relative
+luminance, with [4.5∶1 for normal text](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+and [3∶1 for essential control details](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html).
+Review rendered states separately for clipping, transparency and dynamic backgrounds.

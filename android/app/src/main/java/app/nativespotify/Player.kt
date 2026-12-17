@@ -230,9 +230,9 @@ private fun ThinSlider(fraction: Float, enabled: Boolean, label: String, scrub: 
             if (enabled) setProgress { currentSeek(it.coerceIn(0f, 1f)); true }
         },
         contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Palette.track))
         Box(Modifier.fillMaxWidth(shown).height(4.dp).clip(CircleShape)
-            .background(if (drag != null) Palette.accent else Palette.text))
+            .background(if (drag != null) Palette.accentHover else Palette.text))
 
         if (enabled) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -301,7 +301,7 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
             Column(Modifier.weight(1f)) {
                 Text(playback.title.ifBlank { "Nothing playing" }, Modifier.basicMarquee(), fontSize = 22.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(playback.artist.ifBlank { miniSubtitle(core) }, fontSize = 16.sp, color = Palette.text.copy(alpha = 0.7f),
+                Text(playback.artist.ifBlank { miniSubtitle(core) }, fontSize = 16.sp, color = Palette.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = playback.artistId.isNotEmpty()) {
                         openArtist(itemStub(BuildConfig.ITEM_ARTIST, playback.artistId, playback.artist, ""))
@@ -326,12 +326,12 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(clockText(scrub?.let { (it * duration).toInt() } ?: shown), fontSize = 12.sp, color = Palette.text.copy(alpha = 0.7f))
+            Text(clockText(scrub?.let { (it * duration).toInt() } ?: shown), fontSize = 12.sp, color = Palette.muted)
             if (playback.seeking) {
                 Text("Seeking…", Modifier.padding(start = 8.dp), fontSize = 12.sp, color = Palette.muted)
             }
             Spacer(Modifier.weight(1f))
-            Text(clockText(playback.durationMs), fontSize = 12.sp, color = Palette.text.copy(alpha = 0.7f))
+            Text(clockText(playback.durationMs), fontSize = 12.sp, color = Palette.muted)
         }
 
         Spacer(Modifier.height(8.dp))

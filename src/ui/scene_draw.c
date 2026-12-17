@@ -60,13 +60,12 @@ static void button(Scene *scene, Canvas *canvas, HitId id, const char *label, Ic
     Color foreground = active ? DARK_ACCENT : (hit.enabled ? rest : DARK_DISABLED);
 
     if (filled) {
-        canvas->box(canvas->context, hit.rect, hit.rect.h / 2, color_mix(WHITE, 0xe2e2e2, hover));
+        canvas->box(canvas->context, hit.rect, hit.rect.h / 2, color_mix(WHITE, DARK_ACCENT_HOVER, hover));
         foreground = BLACK;
     }
 
     if (!filled && hover > .01f) {
-        canvas->box(canvas->context, hit.rect, hit.rect.h / 2,
-                    color_mix(base_bg, base_bg == BLACK ? 0x222222 : 0x333333, hover));
+        canvas->box(canvas->context, hit.rect, hit.rect.h / 2, color_mix(base_bg, DARK_HOVER, hover));
     }
 
     if (label) {
@@ -274,9 +273,9 @@ static void header(Scene *scene, const View *view, Canvas *canvas) {
     for (unsigned i = 0; i < 2; ++i) {
         HitId id = i ? HIT_FORWARD : HIT_BACK;
         Rect rect = scene->hits[id].rect;
-        canvas->box(canvas->context, rect, rect.h / 2, color_mix(0x0b0d10, DARK_HOVER, scene->hover[id]));
+        canvas->box(canvas->context, rect, rect.h / 2, color_mix(DARK_CHROME, DARK_HOVER, scene->hover[id]));
         canvas_icon(canvas, i ? ICON_CHEVRON_RIGHT : ICON_CHEVRON_LEFT,
-                    (Rect){rect.x + 6, rect.y + 6, 16, 16}, scene->hits[id].enabled ? WHITE : 0x737d89);
+                    (Rect){rect.x + 6, rect.y + 6, 16, 16}, scene->hits[id].enabled ? WHITE : DARK_DISABLED);
     }
 
     Rect top_home = scene->hits[HIT_TOP_HOME].rect;
@@ -295,7 +294,7 @@ static void header(Scene *scene, const View *view, Canvas *canvas) {
 
     if (search_focused) {
         Rect outline = scene->search;
-        canvas->box(canvas->context, outline, radius, 0x596575);
+        canvas->box(canvas->context, outline, radius, DARK_ACCENT);
         canvas->box(canvas->context, (Rect){outline.x + 1, outline.y + 1, outline.w - 2, outline.h - 2},
                     radius - 1, search_fill);
     } else {
@@ -437,7 +436,7 @@ static void resize_edge(Scene *scene, Canvas *canvas, HitId id, float x) {
 
     Rect handle = scene->hits[id].rect;
     canvas->box(canvas->context, (Rect){x - 1, handle.y, 2, handle.h}, 1,
-                color_mix(DARK_BORDER, 0x9a9a9a, hover));
+                color_mix(DARK_BORDER, DARK_OUTLINE, hover));
 }
 
 static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
@@ -483,7 +482,8 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
     Rect lib_search = scene->hits[HIT_LIBRARY_FILTER].rect;
     bool lib_focused = scene->focus == HIT_LIBRARY_FILTER;
     canvas->box(canvas->context, lib_search, lib_search.h * 0.5f,
-                lib_focused ? DARK_PROGRESS : color_mix(DARK_BORDER, 0x3a424du, scene->hover[HIT_LIBRARY_FILTER]));
+                lib_focused ? DARK_ACCENT
+                            : color_mix(DARK_BORDER, DARK_OUTLINE, scene->hover[HIT_LIBRARY_FILTER]));
     canvas->box(canvas->context,
                 (Rect){lib_search.x + 1, lib_search.y + 1, lib_search.w - 2, lib_search.h - 2},
                 lib_search.h * 0.5f - 1, DARK_BODY);
@@ -633,7 +633,7 @@ static void list_filter(Scene *scene, Canvas *canvas) {
     Color fill = color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_LIST_FILTER]);
 
     if (focused) {
-        canvas->box(canvas->context, box, 4, 0x596575);
+        canvas->box(canvas->context, box, 4, DARK_ACCENT);
         canvas->box(canvas->context, (Rect){box.x + 1, box.y + 1, box.w - 2, box.h - 2}, 3, fill);
     } else {
         canvas->box(canvas->context, box, 4, fill);
@@ -681,7 +681,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
 
     if (!grid) {
         bool liked = scene->section == BROWSE_SAVED_TRACKS;
-        Color tint = liked ? 0x402b93 : DARK_ART_TINT;
+        Color tint = liked ? DARK_LIKED_HEADER : DARK_ART_TINT;
 
         if (scene->collection_artwork[0] &&
             (scene->section == BROWSE_ALBUM_TRACKS || scene->section == BROWSE_PLAYLIST_TRACKS ||
@@ -712,7 +712,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
         if (scene->section == BROWSE_PLAYLIST_TRACKS && scene->playlist_editing &&
             scene->hits[HIT_PLAYLIST_RENAME].enabled) {
             Rect rename = scene->hits[HIT_PLAYLIST_RENAME].rect;
-            canvas->box(canvas->context, rename, 8, DARK_PROGRESS);
+            canvas->box(canvas->context, rename, 8, DARK_ACCENT);
             canvas->box(canvas->context, (Rect){rename.x + 1, rename.y + 1, rename.w - 2, rename.h - 2}, 7,
                         DARK_BODY);
             scene_draw_input_text(scene, canvas, (Rect){rename.x + 12, rename.y, rename.w - 24, rename.h},
@@ -745,7 +745,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
         }
 
         if (loaded) {
-            text(canvas, summary, (Rect){meta_x, y + 142, meta_w, 22}, 13, false, 0xe0e0e0);
+            text(canvas, summary, (Rect){meta_x, y + 142, meta_w, 22}, 13, false, DARK_TEXT);
         } else if (view->list.loading) {
             skeleton_block(canvas, (Rect){meta_x, y + 149, meta_w * .38f, 10}, 4);
         }
@@ -780,7 +780,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
         if (scene->hits[HIT_PLAYLIST_EDIT].enabled) {
             Rect r = scene->hits[HIT_PLAYLIST_EDIT].rect;
             canvas->box(canvas->context, r, r.h * 0.5f,
-                        color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_PLAYLIST_EDIT]));
+                        color_mix(DARK_BRAND, DARK_BRAND_HOVER, scene->hover[HIT_PLAYLIST_EDIT]));
             canvas->text(canvas->context, "Save", r, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
         }
 
@@ -1034,8 +1034,9 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
 
     bool hot_seek = scene->hot == HIT_SEEK || scene->dragging == HIT_SEEK;
     float seek_fill = seek.w * fraction / 1000;
-    canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek.w, 4}, 2, 0x484e58);
-    canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek_fill, 4}, 2, hot_seek ? DARK_ACCENT : WHITE);
+    canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek.w, 4}, 2, DARK_TRACK);
+    canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek_fill, 4}, 2,
+                hot_seek ? DARK_ACCENT_HOVER : WHITE);
 
     if (hot_seek && scene->hits[HIT_SEEK].enabled) {
         float knob = 8;
@@ -1059,9 +1060,9 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
     Rect volume = scene->hits[HIT_VOLUME].rect;
     bool hot_volume = scene->hot == HIT_VOLUME || scene->dragging == HIT_VOLUME;
     float vol_fill = volume.w * scene->draft.volume / 100;
-    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, volume.w, 4}, 2, 0x484e58);
+    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, volume.w, 4}, 2, DARK_TRACK);
     canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, vol_fill, 4}, 2,
-                hot_volume ? DARK_ACCENT : WHITE);
+                hot_volume ? DARK_ACCENT_HOVER : WHITE);
 
     if (hot_volume && scene->hits[HIT_VOLUME].enabled) {
         float knob = 8;
@@ -1093,7 +1094,7 @@ static void setup(Scene *scene, const View *view, Canvas *canvas) {
     const char *message =
         !instructions && view->engine_message[0] ? view->engine_message : steps[view->engine];
 
-    canvas->box(canvas->context, (Rect){panel.x - 4, panel.y - 4, panel.w + 8, panel.h + 8}, 16, 0x080808);
+    canvas->box(canvas->context, (Rect){panel.x - 4, panel.y - 4, panel.w + 8, panel.h + 8}, 16, DARK_BODY);
     canvas->box(canvas->context, panel, 14, DARK_SHEET);
     canvas_icon(canvas, ICON_DEVICE, (Rect){panel.x + 32, panel.y + 30, 28, 28}, DARK_ACCENT);
     text(canvas, "Play on this computer", (Rect){panel.x + 72, panel.y + 28, panel.w - 130, 32}, 20, true,
@@ -1108,7 +1109,8 @@ static void setup(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     Rect key = scene->hits[HIT_SETUP_KEY].rect;
-    canvas->box(canvas->context, key, key.h / 2, color_mix(DARK_CONTROL, 0x4d4d4d, scene->hover[HIT_SETUP_KEY]));
+    canvas->box(canvas->context, key, key.h / 2,
+                color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, scene->hover[HIT_SETUP_KEY]));
     canvas->text(canvas->context, "Get your key", key, 14, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
     button(scene, canvas, HIT_SETUP_PASTE, "Paste key", ICON_LINK, true, DARK_SHEET, 18, false);
 
@@ -1142,7 +1144,7 @@ static void intro(Scene *scene, const View *view, Canvas *canvas) {
     float right = pill_x + pill_w > track.x + track.w ? track.x + track.w : pill_x + pill_w;
 
     if (right > left) {
-        canvas->box(canvas->context, (Rect){left, track.y, right - left, track.h}, 2, DARK_PROGRESS);
+        canvas->box(canvas->context, (Rect){left, track.y, right - left, track.h}, 2, DARK_ACCENT);
     }
 }
 
@@ -1393,26 +1395,26 @@ static void playlist_picker_dialog(const Scene *scene, const View *view, Canvas 
         canvas->text(canvas->context, pl->title, (Rect){r.x + 48, r.y, r.w - 80, r.h}, 13, TEXT_VCENTER,
                      WHITE);
         canvas_icon(canvas, ICON_PLUS, (Rect){r.x + r.w - 26, r.y + 13, 14, 14},
-                    color_mix(MUTED, DARK_PROGRESS, scene->hover[id]));
+                    color_mix(MUTED, DARK_ACCENT, scene->hover[id]));
     }
 }
 
 static void picker_action(Canvas *canvas, Rect button, Color background, bool active, bool pressed,
                           SongAddState state, bool enabled) {
     bool picked = state == SONG_ADD_DONE;
-    Color border = 0x77818e;
+    Color border = DARK_OUTLINE;
     Color fill = background;
     Color ink = DARK_TEXT;
 
     if (picked) {
         border = active ? DARK_ACCENT_HOVER : DARK_ACCENT;
-        fill = color_mix(background, DARK_ACCENT, pressed ? .23f : active ? .13f : .06f);
+        fill = color_mix(background, DARK_ACCENT, pressed ? .18f : active ? .13f : .06f);
         ink = DARK_ACCENT_HOVER;
     } else if (!enabled) {
         border = DARK_CONTROL;
         ink = state == SONG_ADD_PENDING ? DARK_MUTED : DARK_DISABLED;
     } else if (active) {
-        fill = pressed ? 0xc4cbd4 : DARK_TEXT;
+        fill = pressed ? DARK_MUTED : DARK_TEXT;
         border = fill;
         ink = DARK_BODY;
     }
@@ -1505,7 +1507,7 @@ static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
 
     Rect search = scene->hits[HIT_ADD_SONG_SEARCH].rect;
     bool focused = scene->focus == HIT_ADD_SONG_SEARCH;
-    canvas->box(canvas->context, search, search.h * 0.5f, focused ? DARK_PROGRESS : DARK_BORDER);
+    canvas->box(canvas->context, search, search.h * 0.5f, focused ? DARK_ACCENT : DARK_BORDER);
     canvas->box(canvas->context, (Rect){search.x + 1, search.y + 1, search.w - 2, search.h - 2},
                 search.h * 0.5f - 1, DARK_CHROME);
     canvas_icon(canvas, ICON_SEARCH, (Rect){search.x + 12, search.y + 10, 16, 16}, focused ? WHITE : MUTED);
@@ -1737,7 +1739,7 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     if (scene->menu.open) {
         Rect r = scene->menu.rect;
-        canvas->box(canvas->context, (Rect){r.x - 2, r.y - 2, r.w + 4, r.h + 4}, 10, 0x080808);
+        canvas->box(canvas->context, (Rect){r.x - 2, r.y - 2, r.w + 4, r.h + 4}, 10, DARK_BODY);
         canvas->box(canvas->context, r, 8, DARK_TILE);
 
         for (unsigned i = 0; i < scene->menu.count && i < 6; ++i) {

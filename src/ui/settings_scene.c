@@ -69,8 +69,9 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     Rect toggle = scene->hits[HIT_SETTING_SEARCH_RADIO].rect;
     bool enabled = view->settings.search_radio;
-    Color track = enabled ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO])
-                          : color_mix(0x535353, 0x6a6a6a, scene->hover[HIT_SETTING_SEARCH_RADIO]);
+    Color track = enabled
+                      ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO])
+                      : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO]);
     canvas->box(canvas->context, toggle, toggle.h * 0.5f, track);
 
     float knob_x = enabled ? toggle.x + toggle.w - 21 : toggle.x + 3;
@@ -105,7 +106,7 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         Rect btn = scene->hits[home_ids[i]].rect;
         Color pill_fill = i == 3 ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
-                                 : color_mix(DARK_CONTROL, 0x454545, hover);
+                                 : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
         Color pill_text = i == 3 ? DARK_BODY : DARK_TEXT;
         canvas->box(canvas->context, btn, btn.h * 0.5f, pill_fill);
         canvas->text(canvas->context, home_btns[i], btn, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,

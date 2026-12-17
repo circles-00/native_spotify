@@ -264,7 +264,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     const char *image = other_profile ? view->viewed_profile.artwork
                         : profile     ? own_profile->artwork
                                       : view->details.item.artwork;
-    Color tint = profile ? DARK_ART_TINT : 0x413a59;
+    Color tint = profile ? DARK_ART_TINT : DARK_COVER_ALBUM;
 
     artwork_color(image, &tint);
 
@@ -312,7 +312,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                      view->details.item.release_date[0] ? " · " : "", count, duration[0] ? ", " : "",
                      duration);
             if (view->details.total_tracks || view->list.loaded) {
-                label(canvas, summary, (Rect){left, y + hero - 28, available, 22}, 12, false, 0xe0e0e0);
+                label(canvas, summary, (Rect){left, y + hero - 28, available, 22}, 12, false, DARK_TEXT);
             } else if (view->list.loading) {
                 skeleton_block(canvas, (Rect){left, y + hero - 22, available * .38f, 10}, 4);
             }
@@ -339,7 +339,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             char followers[96];
             format_commas(view->details.followers, count_text, sizeof(count_text));
             snprintf(followers, sizeof(followers), "%s followers", count_text);
-            label(canvas, followers, (Rect){left, y + hero - 44, available, 22}, 13, false, 0xe0e0e0);
+            label(canvas, followers, (Rect){left, y + hero - 44, available, 22}, 13, false, DARK_TEXT);
         }
     }
 
@@ -368,7 +368,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         if (!album || view->details.permission_required) {
             canvas->box(canvas->context, save, 17,
-                        color_mix(DARK_CONTROL, DARK_HOVER, scene->hover[HIT_DETAIL_SAVE]));
+                        color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, scene->hover[HIT_DETAIL_SAVE]));
             canvas->text(canvas->context,
                          view->details.permission_required ? "Authorize"
                          : view->details.saved             ? "Following"

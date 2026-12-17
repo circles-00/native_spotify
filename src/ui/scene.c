@@ -1271,6 +1271,6 @@ void scene_scrollbars(Scene *scene, Canvas *canvas) {
         Rect thumb = scene->hits[id].rect;
         bool active = scene->dragging == id || scene->hot == id;
         canvas->box(canvas->context, thumb, thumb.w / 2,
-                    active ? DARK_MUTED : color_mix(0x363b43, 0x727c8a, scene->hover[id]));
+                    active ? DARK_MUTED : color_mix(DARK_TRACK, DARK_OUTLINE, scene->hover[id]));
     }
 }

@@ -36,7 +36,7 @@ static void draw_button(MiniPlayer *mini, Canvas *canvas, HitId id, Icon icon, c
     Color foreground = hit.enabled ? DARK_TEXT : DARK_MUTED;
 
     if (id == HIT_PLAY && hit.enabled) {
-        background = active ? 0xffffff : 0xe8e8e8;
+        background = active ? DARK_ACCENT_HOVER : DARK_TEXT;
         foreground = DARK_CHROME;
     }
 

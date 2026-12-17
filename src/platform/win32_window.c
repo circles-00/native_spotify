@@ -4,6 +4,7 @@
 #include "app_name.h"
 #include "canvas.h"
 #include "controller.h"
+#include "dark_palette.h"
 #include "mini_player.h"
 #include "platform.h"
 #include "ui.h"
@@ -262,12 +263,12 @@ static void draw_caption(HWND hwnd, Canvas *canvas) {
 
         if (caption_hover == button && (!caption_pressed || caption_pressed == button)) {
             Color fill = button == CAPTION_CLOSE ? (caption_pressed ? 0xb61723 : 0xc42b36)
-                                                  : (caption_pressed ? 0x414951 : 0x31373e);
+                                                 : (caption_pressed ? DARK_CONTROL : DARK_HOVER);
             canvas->box(context, rect, 6, fill);
         }
 
         float x = rect.x + rect.w * 0.5f, y = rect.y + rect.h * 0.5f;
-        Color ink = 0xe7ebef;
+        Color ink = DARK_TEXT;
 
         if (button == CAPTION_MINIMIZE) {
             canvas->box(context, (Rect){x - 5, y, 10, 1}, 0, ink);

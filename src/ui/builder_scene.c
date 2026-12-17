@@ -352,7 +352,7 @@ static void draw_slider(Scene *scene, Canvas *canvas, HitId id, const char *titl
     float fill_w = rail.w * frac;
 
     if (fill_w > 0.0f) {
-        Color fill = color_mix(DARK_BRAND, DARK_PROGRESS, hover * 0.8f + 0.2f);
+        Color fill = color_mix(DARK_PROGRESS, DARK_ACCENT, hover);
         canvas->box(canvas->context, (Rect){rail.x, rail.y, fill_w, rail.h}, 3.0f, fill);
     }
 
@@ -404,7 +404,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     Rect badge = {m.left_x, y0 + 20.0f, 44.0f, 44.0f};
     canvas->box(canvas->context, badge, 12.0f, DARK_ACCENT_TINT);
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){badge.x + 11.0f, badge.y + 11.0f, 22.0f, 22.0f},
-                DARK_PROGRESS);
+                DARK_ACCENT);
     label(canvas, "Mixtape", (Rect){m.left_x + 58.0f, y0 + 18.0f, 300.0f, 30.0f}, 26, true, DARK_TEXT);
     label(canvas, "Choose songs to build your mix.",
           (Rect){m.left_x + 58.0f, y0 + 50.0f, m.left_w + m.right_w - 58.0f, 20.0f}, 13, false, DARK_MUTED);
@@ -448,7 +448,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     Rect search_r = scene->hits[HIT_BUILDER_SEARCH].rect;
     bool focused = scene->focus == HIT_BUILDER_SEARCH;
-    canvas->box(canvas->context, search_r, search_r.h * 0.5f, focused ? DARK_PROGRESS : DARK_BORDER);
+    canvas->box(canvas->context, search_r, search_r.h * 0.5f, focused ? DARK_ACCENT : DARK_BORDER);
     canvas->box(canvas->context,
                 (Rect){search_r.x + 1.0f, search_r.y + 1.0f, search_r.w - 2.0f, search_r.h - 2.0f},
                 search_r.h * 0.5f - 1.0f, DARK_CHROME);
@@ -590,7 +590,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                     scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT])
                         : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT]));
         canvas->ellipse(canvas->context, (Rect){skip_r.x + 9.0f, skip_r.y + 8.0f, 10.0f, 10.0f}, true, 0,
-                        skip_on ? DARK_PROGRESS : DARK_DISABLED);
+                        skip_on ? DARK_ACCENT : DARK_DISABLED);
         canvas->text(canvas->context, "Skip recently played",
                      (Rect){skip_r.x + 25.0f, skip_r.y, skip_r.w - 30.0f, skip_r.h}, 11.5f,
                      TEXT_BOLD | TEXT_VCENTER, skip_on ? DARK_TEXT : DARK_MUTED);
@@ -602,7 +602,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                          scene->hover[HIT_BUILDER_TOGGLE_EXPLICIT])
                              : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_EXPLICIT]));
         canvas->ellipse(canvas->context, (Rect){clean_r.x + 9.0f, clean_r.y + 8.0f, 10.0f, 10.0f}, true, 0,
-                        clean_on ? DARK_PROGRESS : DARK_DISABLED);
+                        clean_on ? DARK_ACCENT : DARK_DISABLED);
         canvas->text(canvas->context, "Clean only",
                      (Rect){clean_r.x + 25.0f, clean_r.y, clean_r.w - 30.0f, clean_r.h}, 11.5f,
                      TEXT_BOLD | TEXT_VCENTER, clean_on ? DARK_TEXT : DARK_MUTED);
@@ -611,7 +611,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     Rect gen_btn = scene->hits[HIT_BUILDER_GENERATE].rect;
     Color gen_bg = view->rec_preview.loading
                        ? DARK_CHROME
-                       : color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_BUILDER_GENERATE]);
+                       : color_mix(DARK_BRAND, DARK_BRAND_HOVER, scene->hover[HIT_BUILDER_GENERATE]);
     canvas->box(canvas->context, gen_btn, gen_btn.h * 0.5f, gen_bg);
     canvas->text(canvas->context, view->rec_preview.loading ? "Creating mix…" : "Create mix", gen_btn, 13,
                  TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, view->rec_preview.loading ? DARK_MUTED : DARK_TEXT);
@@ -643,7 +643,8 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     Rect play_btn = scene->hits[HIT_BUILDER_PLAY].rect;
     bool can_play = scene->hits[HIT_BUILDER_PLAY].enabled;
     canvas->box(canvas->context, play_btn, play_btn.h * 0.5f,
-                can_play ? color_mix(DARK_TEXT, 0xffffffu, scene->hover[HIT_BUILDER_PLAY]) : DARK_CHROME);
+                can_play ? color_mix(DARK_TEXT, DARK_ACCENT_HOVER, scene->hover[HIT_BUILDER_PLAY])
+                         : DARK_CHROME);
     canvas_icon(canvas, ICON_PLAY, (Rect){play_btn.x + 16.0f, play_btn.y + 10.0f, 15.0f, 15.0f},
                 can_play ? DARK_BODY : DARK_DISABLED);
     canvas->text(canvas->context, "Play mix",
@@ -654,7 +655,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         if (view->rec_preview.playlist_permission_required) {
             Rect recon = scene->hits[HIT_BUILDER_RECONNECT].rect;
             canvas->box(canvas->context, recon, recon.h * 0.5f,
-                        color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_BUILDER_RECONNECT]));
+                        color_mix(DARK_BRAND, DARK_BRAND_HOVER, scene->hover[HIT_BUILDER_RECONNECT]));
             canvas_icon(canvas, ICON_LOGIN, (Rect){recon.x + 12.0f, recon.y + 8.0f, 14.0f, 14.0f}, DARK_TEXT);
             canvas->text(canvas->context, "Reconnect Spotify",
                          (Rect){recon.x + 30.0f, recon.y, recon.w - 36.0f, recon.h}, 11.5f,
@@ -662,7 +663,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         } else if (spotify_id_valid(view->rec_preview.saved_playlist_id)) {
             Rect open_pl = scene->hits[HIT_BUILDER_OPEN_PLAYLIST].rect;
             canvas->box(canvas->context, open_pl, open_pl.h * 0.5f,
-                        color_mix(DARK_BRAND, DARK_PROGRESS, scene->hover[HIT_BUILDER_OPEN_PLAYLIST]));
+                        color_mix(DARK_BRAND, DARK_BRAND_HOVER, scene->hover[HIT_BUILDER_OPEN_PLAYLIST]));
             canvas_icon(canvas, ICON_PLAYLIST, (Rect){open_pl.x + 12.0f, open_pl.y + 8.0f, 14.0f, 14.0f},
                         DARK_TEXT);
             canvas->text(canvas->context, "Open playlist",
@@ -789,13 +790,13 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
 
         label(canvas, track->title, (Rect){text_x, row.y + 7.0f, text_w, 18.0f}, 13, false,
-              playing ? DARK_PROGRESS : DARK_TEXT);
+              playing ? DARK_ACCENT : DARK_TEXT);
         label(canvas, track->detail, (Rect){text_x, row.y + 27.0f, text_w, 16.0f}, 12, false, DARK_MUTED);
 
         Rect heart = scene->hits[lid].rect;
         canvas_icon(canvas, track->liked ? ICON_HEART : ICON_HEART_OUTLINE,
                     (Rect){heart.x + 5.0f, heart.y + 5.0f, 16.0f, 16.0f},
-                    track->liked ? DARK_PROGRESS : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[lid]));
+                    track->liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[lid]));
 
         Rect rem_r = scene->hits[xid].rect;
 

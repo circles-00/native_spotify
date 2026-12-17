@@ -67,9 +67,12 @@ internal object Palette {
     val hover = Color(BuildConfig.DARK_HOVER)
     val selected = Color(BuildConfig.DARK_SELECTED)
     val border = Color(BuildConfig.DARK_BORDER)
+    val outline = Color(BuildConfig.DARK_OUTLINE)
     val text = Color(BuildConfig.DARK_TEXT)
     val muted = Color(BuildConfig.DARK_MUTED)
     val accent = Color(BuildConfig.DARK_ACCENT)
+    val accentHover = Color(BuildConfig.DARK_ACCENT_HOVER)
+    val track = Color(BuildConfig.DARK_TRACK)
     val artTint = Color(BuildConfig.DARK_ART_TINT)
     val brand = Color(BuildConfig.DARK_BRAND)
     val progress = Color(BuildConfig.DARK_PROGRESS)
@@ -84,13 +87,15 @@ internal val AppFont = FontFamily.Default
 @Composable
 internal fun NativeTheme(content: @Composable () -> Unit) {
     val colors = darkColorScheme(
-        primary = Palette.accent, onPrimary = Color.Black,
+        primary = Palette.accent, onPrimary = Palette.body,
+        primaryContainer = Palette.selected, onPrimaryContainer = Palette.accent,
+        surfaceTint = Palette.accent,
         secondary = Palette.text, onSecondary = Color.Black,
         background = Palette.body, onBackground = Palette.text,
         surface = Palette.chrome, onSurface = Palette.text,
         surfaceVariant = Palette.tile, onSurfaceVariant = Palette.muted,
         secondaryContainer = Palette.selected, onSecondaryContainer = Palette.text,
-        outline = Palette.border, outlineVariant = Palette.border,
+        outline = Palette.outline, outlineVariant = Palette.border,
         // Material 3 surface tiers, from the darkest page to raised sheets and menus.
         surfaceContainerLowest = Palette.body, surfaceContainerLow = Palette.chrome,
         surfaceContainer = Palette.chrome, surfaceContainerHigh = Palette.tile,

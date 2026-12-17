@@ -3,6 +3,7 @@
 #include "app_internal.h"
 #include "platform.h"
 #include "player_fixture.h"
+#include "ui/artwork_cache.h"
 #include "ui/canvas_raster.h"
 #include "ui/controller.h"
 #include "ui/dark_palette.h"
@@ -1416,6 +1417,57 @@ static void check_text_center(const uint32_t *pixels, unsigned stride, Rect rect
     CHECK(abs((int)(top + bottom + 1) - (int)(rect.y * 2 + rect.h)) <= 2);
 }
 
+// WCAG 2.2 relative luminance for opaque sRGB colors.
+static double linear_channel(unsigned value) {
+    double channel = (value & 255) / 255.0;
+
+    if (channel <= 0.04045) {
+        return channel / 12.92;
+    }
+
+    return pow((channel + 0.055) / 1.055, 2.4);
+}
+
+static double luminance(Color color) {
+    return 0.2126 * linear_channel(color >> 16) + 0.7152 * linear_channel(color >> 8) +
+           0.0722 * linear_channel(color);
+}
+
+static double contrast_ratio(Color lighter, Color darker) {
+    return (luminance(lighter) + 0.05) / (luminance(darker) + 0.05);
+}
+
+static void test_theme_contrast(void) {
+    const Color surfaces[] = {DARK_BODY,    DARK_CHROME,      DARK_TILE,
+                              DARK_SHEET,   DARK_HOVER,       DARK_SELECTED,
+                              DARK_CONTROL, DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER};
+
+    CHECK(luminance(DARK_BODY) < luminance(DARK_CHROME));
+    CHECK(luminance(DARK_CHROME) < luminance(DARK_TILE));
+    CHECK(luminance(DARK_TILE) < luminance(DARK_SHEET));
+    CHECK(luminance(DARK_SHEET) < luminance(DARK_HOVER));
+
+    for (unsigned i = 0; i < sizeof(surfaces) / sizeof(surfaces[0]); ++i) {
+        CHECK(contrast_ratio(DARK_TEXT, surfaces[i]) >= 4.5);
+        CHECK(contrast_ratio(DARK_MUTED, surfaces[i]) >= 4.5);
+        CHECK(contrast_ratio(DARK_ACCENT, surfaces[i]) >= 4.5);
+        CHECK(contrast_ratio(DARK_OUTLINE, surfaces[i]) >= 3);
+    }
+
+    CHECK(contrast_ratio(DARK_TEXT, DARK_BRAND) >= 4.5);
+    CHECK(contrast_ratio(DARK_TEXT, DARK_BRAND_HOVER) >= 4.5);
+    CHECK(contrast_ratio(DARK_TEXT, DARK_TEXT_SELECTION) >= 4.5);
+    CHECK(contrast_ratio(DARK_ERROR, DARK_HOVER) >= 4.5);
+    CHECK(contrast_ratio(DARK_TRACK, DARK_CHROME) >= 3);
+    CHECK(contrast_ratio(DARK_TEXT, DARK_TRACK) >= 3);
+    CHECK(contrast_ratio(DARK_ACCENT_HOVER, DARK_TRACK) >= 3);
+
+    CHECK(contrast_ratio(DARK_TEXT, artwork_backdrop(0xffffff)) >= 4.5);
+    CHECK(artwork_backdrop(0) != 0);
+    CHECK(artwork_backdrop(0x30c060) == DARK_ART_TINT);
+    CHECK(contrast_ratio(DARK_TEXT, DARK_ART_TINT) >= 4.5);
+}
+
 static TEST_NOINLINE void test_picker_pixels(Canvas *canvas, float scale, const uint32_t *pixels,
                                              unsigned stride) {
     Scene scene;
@@ -1458,6 +1510,7 @@ static TEST_NOINLINE void test_picker_pixels(Canvas *canvas, float scale, const 
     CHECK((sample[2 * step] & 0xffffff) != DARK_TEXT);
     CHECK((sample[2 * step] & 0xff) > 160);
     CHECK((sample[3 * step] & 0xffffff) == color_mix(DARK_HOVER, DARK_ACCENT, .13f));
+    CHECK(contrast_ratio(DARK_ACCENT_HOVER, sample[3 * step]) >= 4.5);
 }
 
 static TEST_NOINLINE void test_label_alignment(void) {
@@ -3779,6 +3832,7 @@ int main(void) {
     test_search_and_library_geometry();
     test_collection_clicks_do_not_play();
     test_home_scrolling_and_panels();
+    test_theme_contrast();
     test_label_alignment();
     test_lyrics_parser();
     test_player_like_and_header_layout();

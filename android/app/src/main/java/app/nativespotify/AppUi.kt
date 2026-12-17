@@ -285,7 +285,7 @@ internal fun MiniPlayer(title: String, subtitle: String, image: String, playing:
 
         // Played portion as a thin line, like the desktop scrubber at rest.
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(2.dp).clip(CircleShape)
-            .background(Palette.control).clearAndSetSemantics { }) {
+            .background(Palette.track).clearAndSetSemantics { }) {
             Box(Modifier.fillMaxWidth(played).fillMaxHeight().background(Palette.text))
         }
     }

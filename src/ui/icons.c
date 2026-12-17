@@ -47,10 +47,9 @@ void canvas_cover(Canvas *canvas, const char *url, Rect rect, float radius, Icon
         return;
     }
 
-    Color top = fallback == ICON_PLAYLIST ? 0x384967
-                : fallback == ICON_ALBUM  ? 0x50406c
-                : fallback == ICON_USER   ? 0x424858
-                                          : 0x37404d;
+    Color top = fallback == ICON_PLAYLIST ? DARK_COVER_PLAYLIST
+                : fallback == ICON_ALBUM  ? DARK_COVER_ALBUM
+                                          : DARK_COVER_NEUTRAL;
     Color bottom = color_mix(top, DARK_BODY, .65f);
     Color ink = color_mix(top, DARK_TEXT, .78f);
 

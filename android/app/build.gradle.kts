@@ -32,8 +32,8 @@ android {
         manifestPlaceholders["appName"] = appName.removeSurrounding("\"")
         ndk { abiFilters.add("arm64-v8a") }
         coreEnums.forEach { names -> names.forEachIndexed { index, name -> buildConfigField("int", name, "$index") } }
-        listOf("BODY", "CHROME", "TILE", "HOVER", "SELECTED", "BORDER", "TEXT", "MUTED", "ACCENT", "ART_TINT",
-            "BRAND", "PROGRESS", "ERROR", "CONTROL", "SHEET", "LIKED_FROM", "LIKED_TO").forEach { role ->
+        listOf("BODY", "CHROME", "TILE", "HOVER", "SELECTED", "BORDER", "OUTLINE", "TRACK", "TEXT", "MUTED", "ACCENT", "ART_TINT",
+            "ACCENT_HOVER", "BRAND", "PROGRESS", "ERROR", "CONTROL", "SHEET", "LIKED_FROM", "LIKED_TO").forEach { role ->
             val rgb = Regex("(?m)^#define DARK_$role 0x([0-9a-fA-F]{6})u$")
                 .find(palette)?.groupValues?.get(1) ?: error("Missing desktop palette role $role")
             buildConfigField("long", "DARK_$role", "0xFF${rgb}L")

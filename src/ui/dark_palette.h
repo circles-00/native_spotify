@@ -1,27 +1,39 @@
 #ifndef NATIVE_DARK_PALETTE_H
 #define NATIVE_DARK_PALETTE_H
 
-#define DARK_BODY 0x0f1114u
-#define DARK_CHROME 0x15181cu
-#define DARK_TILE 0x1d2127u
-#define DARK_HOVER 0x292f39u
-#define DARK_SELECTED 0x252b34u
-#define DARK_TEXT_SELECTION 0x554087u
-#define DARK_BORDER 0x2a3038u
-#define DARK_TEXT 0xf2f4f6u
-#define DARK_MUTED 0xa9b1bcu
-#define DARK_DISABLED 0x838d99u
-#define DARK_ACCENT_HOVER 0xd2bdffu
-#define DARK_ACCENT 0xb89affu
+#define DARK_BODY 0x23212bu
+#define DARK_CHROME 0x2d2b36u
+#define DARK_TILE 0x3a3745u
+#define DARK_SHEET 0x3f3c4cu
+#define DARK_HOVER 0x4a465au
+#define DARK_SELECTED 0x473f61u
+#define DARK_TEXT_SELECTION 0x624d96u
+
+#define DARK_BORDER 0x535061u
+#define DARK_CONTROL 0x4d485fu
+#define DARK_CONTROL_HOVER 0x625b79u
+#define DARK_OUTLINE 0x9b96acu
+#define DARK_TRACK 0x79758au
+
+#define DARK_TEXT 0xf8f7fbu
+#define DARK_MUTED 0xc5c2d2u
+#define DARK_DISABLED 0x9a97a6u
+#define DARK_ERROR 0xffa2a9u
+
+#define DARK_ACCENT 0xc9aeffu
+#define DARK_ACCENT_HOVER 0xddd3ffu
+#define DARK_ACCENT_TINT 0x423761u
+#define DARK_ACCENT_TINT_HOVER 0x4d4071u
 #define DARK_BRAND 0x7c3aedu
-#define DARK_ACCENT_TINT 0x241a3au
-#define DARK_ACCENT_TINT_HOVER 0x31234eu
-#define DARK_ART_TINT 0x46346bu
-#define DARK_PROGRESS 0x8b5cf6u
-#define DARK_ERROR 0xf3727fu
-#define DARK_CONTROL 0x3a3a3au
-#define DARK_SHEET 0x282828u
-#define DARK_LIKED_FROM 0x4e21dcu
-#define DARK_LIKED_TO 0xc4acffu
+#define DARK_BRAND_HOVER 0x8251dfu
+#define DARK_PROGRESS 0xae91fau
+
+#define DARK_ART_TINT 0x574780u
+#define DARK_LIKED_HEADER 0x5c3f98u
+#define DARK_LIKED_FROM 0x722cd5u
+#define DARK_LIKED_TO 0xc6b3ffu
+#define DARK_COVER_PLAYLIST 0x575f85u
+#define DARK_COVER_ALBUM 0x66537du
+#define DARK_COVER_NEUTRAL 0x565267u
 
 #endif

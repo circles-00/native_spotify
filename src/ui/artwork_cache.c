@@ -1,5 +1,6 @@
 #include "artwork_cache.h"
 #include "artwork_store.h"
+#include "canvas.h"
 #include "dark_palette.h"
 #include "platform.h"
 #include "ui.h"
@@ -154,6 +155,19 @@ bool artwork_visit(const char *url, void (*paint)(void *, const Image *), void *
     return ready;
 }
 
+uint32_t artwork_backdrop(uint32_t average) {
+    unsigned red = (average >> 16) & 255;
+    unsigned green = (average >> 8) & 255;
+    unsigned blue = average & 255;
+
+    if (green >= red && green >= blue && green - (red < blue ? red : blue) > green * 15 / 100) {
+        return DARK_ART_TINT;
+    }
+
+    // Bound the gradient behind header text even for all-white or all-black covers.
+    return color_mix(DARK_BODY, average, .30f);
+}
+
 static void average_color(void *context, const Image *image) {
     uint64_t red = 0;
     uint64_t green = 0;
@@ -173,14 +187,9 @@ static void average_color(void *context, const Image *image) {
     }
 
     uint32_t *color = context;
-    // Keep the original cover intact and use the theme for green backdrops.
-    if (green >= red && green >= blue && green - (red < blue ? red : blue) > green * 15 / 100) {
-        *color = DARK_ART_TINT;
-        return;
-    }
-
-    *color = (uint32_t)(red / count * 3 / 5) << 16 | (uint32_t)(green / count * 3 / 5) << 8 |
-             (uint32_t)(blue / count * 3 / 5);
+    uint32_t average =
+        (uint32_t)(red / count) << 16 | (uint32_t)(green / count) << 8 | (uint32_t)(blue / count);
+    *color = artwork_backdrop(average);
 }
 
 bool artwork_color(const char *url, uint32_t *color) {
