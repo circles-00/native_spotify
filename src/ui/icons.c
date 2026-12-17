@@ -78,6 +78,32 @@ void canvas_song_play(Canvas *canvas, Rect art, float radius, float hover, bool 
     canvas_icon(canvas, ICON_PLAY, icon, 0xffffff);
 }
 
+void canvas_refresh_icon(Canvas *canvas, Rect rect, float angle, Color color) {
+    Point arc[22];
+    const float start = -0.58f + angle;
+    const float sweep = -5.12f;
+
+    for (unsigned i = 0; i < 22; ++i) {
+        float a = start + sweep * ((float)i / 21.0f);
+        arc[i] = (Point){12.0f + cosf(a) * 8.2f, 12.0f + sinf(a) * 8.2f};
+    }
+
+    path(canvas, rect, arc, 22, false, false, color);
+
+    const float ca = cosf(angle);
+    const float sa = sinf(angle);
+    const Point head_src[3] = {{15.2f, 7.8f}, {19.4f, 7.8f}, {19.4f, 3.6f}};
+    Point head[3];
+
+    for (unsigned i = 0; i < 3; ++i) {
+        float dx = head_src[i].x - 12.0f;
+        float dy = head_src[i].y - 12.0f;
+        head[i] = (Point){12.0f + dx * ca - dy * sa, 12.0f + dx * sa + dy * ca};
+    }
+
+    path(canvas, rect, head, 3, false, false, color);
+}
+
 void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
     float weight = stroke_weight(rect);
 
@@ -260,17 +286,7 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
         return;
 
     case ICON_REFRESH:
-        path(canvas, rect,
-             (Point[]){{20.5f, 8},
-                       {16.5f, 3.5f},
-                       {8, 3.5f},
-                       {3.5f, 8},
-                       {3.5f, 16},
-                       {8, 20.5f},
-                       {16.5f, 20.5f},
-                       {20.5f, 16}},
-             8, false, false, color);
-        path(canvas, rect, (Point[]){{15.5f, 8}, {20.5f, 8}, {20.5f, 3}}, 3, false, false, color);
+        canvas_refresh_icon(canvas, rect, 0.0f, color);
         return;
 
     case ICON_LINK:

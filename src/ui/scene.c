@@ -874,6 +874,16 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     bool was_login = scene->login_screen;
     scene->intro_screen = view->loading_intro;
+
+    if (view->playlists.loading) {
+        scene->refreshing = true;
+    } else if (scene->refreshing && !view->list.loading) {
+        scene->refreshing = false;
+    }
+
+    if (scene->refreshing && scene->refresh_spin == 0.0f) {
+        scene->refresh_spin = 0.01f;
+    }
     scene->login_screen = !scene->intro_screen && !view->authenticated;
 
     // Nothing starts focused, so Space controls playback until the listener picks a field.
@@ -1140,9 +1150,30 @@ bool scene_tick(Scene *scene, uint64_t now) {
     bool library_moving = scroll_tick(&scene->library_scroll, now);
     bool panel_moving = scroll_tick(&scene->panel_scroll, now);
     bool history_moving = scene->search_history_open && scroll_tick(&scene->search_history_scroll, now);
+    bool refresh_moving = false;
+
+    if (scene->refreshing || scene->refresh_spin > 0.0f) {
+        const float two_pi = 6.2831853f;
+        float next = scene->refresh_spin + ((float)elapsed / 1000.0f) * 5.2f;
+
+        if (scene->refreshing) {
+            while (next >= two_pi) {
+                next -= two_pi;
+            }
+
+            scene->refresh_spin = next > 0.0f ? next : 0.01f;
+            refresh_moving = true;
+        } else if (next >= two_pi) {
+            scene->refresh_spin = 0.0f;
+        } else {
+            scene->refresh_spin = next;
+            refresh_moving = true;
+        }
+    }
+
     bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
-                  scene->add_song_due != 0 || scene->builder_loading || main_moving || library_moving ||
-                  panel_moving || history_moving;
+                  scene->add_song_due != 0 || scene->builder_loading || refresh_moving || main_moving ||
+                  library_moving || panel_moving || history_moving;
 
     if (library_moving) {
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);

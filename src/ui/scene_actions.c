@@ -889,6 +889,11 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         app_open_setup_guide();
         return;
     case HIT_REFRESH:
+        scene->refreshing = true;
+        if (scene->refresh_spin == 0.0f) {
+            scene->refresh_spin = 0.01f;
+        }
+        scene->animating = true;
         app_action(ACTION_REFRESH);
         return;
     case HIT_PREVIOUS:

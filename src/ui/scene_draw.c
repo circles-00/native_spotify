@@ -473,7 +473,20 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
 
     canvas_icon(canvas, ICON_LIBRARY, (Rect){17, toggle.y + 6, 17, 17}, color_mix(MUTED, WHITE, toggle_hover));
     text(canvas, "Library", (Rect){44, toggle.y + 3, bounds.w - 89, 22}, 13, true, WHITE);
-    button(scene, canvas, HIT_REFRESH, NULL, ICON_REFRESH, false, DARK_CHROME, 16, true);
+    Rect refresh_btn = scene->hits[HIT_REFRESH].rect;
+    float refresh_hover = scene->hover[HIT_REFRESH];
+
+    if (refresh_hover > .01f) {
+        canvas->box(canvas->context, refresh_btn, 6, color_mix(DARK_CHROME, DARK_HOVER, refresh_hover));
+    }
+
+    Color refresh_color = scene->refresh_spin > 0.0f
+                              ? DARK_ACCENT
+                              : color_mix(MUTED, WHITE, refresh_hover);
+    canvas_refresh_icon(canvas,
+                        (Rect){refresh_btn.x + (refresh_btn.w - 16) * 0.5f,
+                               refresh_btn.y + (refresh_btn.h - 16) * 0.5f, 16, 16},
+                        scene->refresh_spin, refresh_color);
 
     pill(scene, canvas, HIT_PLAYLISTS, "Playlists", scene->home || scene->section == BROWSE_PLAYLISTS);
     pill(scene, canvas, HIT_ALBUMS, "Albums", !scene->home && scene->section == BROWSE_SAVED_ALBUMS);
