@@ -18,18 +18,29 @@ workload, and Soloist runs separately).
 
 [Get started](#get-started) · [Features](#features) · [Build](docs/BUILDING.md) · [Android](android/README.md) · [Screenshots](docs/screenshots/README.md)
 
-![Native Spotify on Windows showing playlists, recently played albums and synced lyrics](docs/screenshots/desktop-windows.png)
+![Native Spotify desktop client showing Home, library, recently played and active playback](docs/screenshots/desktop-windows.png)
 
-*Windows desktop client with a collapsed library, recently played albums and synced lyrics.*
+*Desktop client showing Home, library sidebar, recently played tracks and live playback bar.*
 
 <details>
-<summary>More screenshots</summary>
+<summary>More desktop screenshots</summary>
 
-| Album view | Artist view |
+| Playlist & queue | Artist view |
 | --- | --- |
-| ![Deadwing album details, track list and queue](docs/screenshots/desktop-album.png) | ![Porcupine Tree artist page with popular tracks](docs/screenshots/desktop-artist.png) |
+| ![Playlist view with queue sidebar](docs/screenshots/desktop-album.png) | ![Guns N' Roses artist page with popular tracks and queue](docs/screenshots/desktop-artist.png) |
 
-![Fullscreen synced lyrics](docs/screenshots/desktop-lyrics.png)
+| Mixtape Builder | Fullscreen synced lyrics |
+| --- | --- |
+| ![Desktop Mixtape Builder](docs/screenshots/desktop-mixtape.png) | ![Fullscreen synced lyrics](docs/screenshots/desktop-lyrics.png) |
+
+</details>
+
+<details>
+<summary>Android screenshots</summary>
+
+| Home | Now Playing | Identify Song (Shazam) | Mixtape Builder | Sidebar |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/android-home.png" alt="Android Home" width="180" /> | <img src="docs/screenshots/android-player.png" alt="Android Now Playing" width="180" /> | <img src="docs/screenshots/android-identify.png" alt="Android Identify Song" width="180" /> | <img src="docs/screenshots/android-mixtape.png" alt="Android Mixtape Builder" width="180" /> | <img src="docs/screenshots/android-sidebar.png" alt="Android Sidebar" width="180" /> |
 
 </details>
 
