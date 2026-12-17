@@ -1,4 +1,4 @@
-name: Desktop builds and releases
+name: Builds and releases
 
 on:
   push:
@@ -75,9 +75,40 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  android:
+    name: Android ARM64
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.1.12297006" \
+            "cmake;3.22.1"
+      - name: Test and build release APK
+        run: gradle -p android :app:testDebugUnitTest :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
   release:
     name: Publish release
-    needs: [windows, linux]
+    needs: [windows, linux, android]
     if: >-
       github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request' &&
@@ -92,7 +123,6 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          pattern: '*-x64'
           path: artifacts
           merge-multiple: true
       - name: Determine release version
@@ -137,6 +167,7 @@ jobs:
           mkdir -p release
           cp artifacts/native-spotify-Windows-*.zip "release/native-spotify-${TAG}-windows-x64.zip"
           cp artifacts/native-spotify-Linux-*.zip "release/native-spotify-${TAG}-linux-x64.zip"
+          cp artifacts/app-release.apk "release/native-spotify-${TAG}-android-arm64.apk"
 
           RANGE="$GITHUB_SHA"
           if [ -n "$PREVIOUS_TAG" ]; then
@@ -146,8 +177,8 @@ jobs:
           {
             echo "## Downloads"
             echo ""
-            echo "Download the ZIP for your platform, extract it, and run the executable (fonts and icons are embedded in the binary)."
-            echo "Linux builds target Ubuntu 22.04 x64 and require system libraries; see docs/BUILDING.md in the archive."
+            echo "- **Windows / Linux (x64):** Download the ZIP for your platform, extract it, and run the executable (fonts and icons are embedded in the binary). Linux builds target Ubuntu 22.04 x64 and require system libraries; see \`docs/BUILDING.md\` in the archive."
+            echo "- **Android (ARM64):** Download and install \`native-spotify-${TAG}-android-arm64.apk\` (Android 8+)."
             echo ""
             echo "## Changelog"
             echo ""
@@ -155,7 +186,7 @@ jobs:
             echo ""
           } > release-notes.md
 
-          gh release create "$TAG" release/*.zip \
+          gh release create "$TAG" release/*.zip release/*.apk \
             --target "$GITHUB_SHA" \
             --title "Native Spotify $TAG" \
             --notes-file release-notes.md \

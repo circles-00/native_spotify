@@ -1,5 +1,11 @@
 # Native Spotify
 
+[![Builds and releases](https://github.com/circles-00/native_spotify/actions/workflows/build.yml/badge.svg)](https://github.com/circles-00/native_spotify/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/circles-00/native_spotify?label=release&color=7c5cff)](https://github.com/circles-00/native_spotify/releases/latest)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-2b2b36)
+![Core](https://img.shields.io/badge/core-C17-4c6ef5)
+[![License: MIT](https://img.shields.io/badge/license-MIT-34d399)](LICENSE)
+
 A fast, lightweight Spotify client built around a shared C17 core with thin native
 frontends for **Windows**, **Linux**, and **Android**.
 
@@ -120,7 +126,9 @@ Linux packages require [system libraries](docs/BUILDING.md#prebuilt-linux-packag
 
 ### Android
 
-Build the release APK from `android/` (`gradle :app:assembleRelease`) and install
+Download the Android ARM64 APK from
+[Releases](https://github.com/circles-00/native_spotify/releases/latest), or
+build it from `android/` (`gradle :app:assembleRelease`) and install
 `android/app/build/outputs/apk/release/app-release.apk` (see the
 [Android guide](android/README.md)).
 
