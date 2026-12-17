@@ -90,7 +90,6 @@ typedef struct {
     bool loaded;
 } Browser;
 
-/* Playlist and Liked Songs pages are fetched 50 at a time into heap memory, separately from BrowsePage. */
 typedef struct {
     CatalogItem items[TRACKS_PAGE_SIZE];
     unsigned count;

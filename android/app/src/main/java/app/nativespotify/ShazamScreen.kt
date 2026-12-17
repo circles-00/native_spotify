@@ -310,7 +310,6 @@ internal fun ShazamScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // Segmented switcher: Identify | Library
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -373,7 +372,6 @@ internal fun ShazamScreen(
             }
         }
 
-        // Swipeable bottom toast for Undo on delete or quick confirmation feedback.
         val toastText = deletedToast?.let { "Removed “${it.title}”" } ?: infoToast
         val toastUndo: (() -> Unit)? = deletedToast?.let { removed ->
             {
@@ -417,7 +415,6 @@ private fun IdentifyView(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(Modifier.size(250.dp), contentAlignment = Alignment.Center) {
-            // Animated concentric rings only run while actively listening/matching (no idle timer).
             if (active) {
                 ListeningRipples(smoothAmp)
             } else {

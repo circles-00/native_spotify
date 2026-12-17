@@ -30,11 +30,10 @@ bool platform_start_thread(void (*function)(void *), void *argument);
 void platform_lock(void);
 void platform_unlock(void);
 
-/* Separate from the view lock: token refreshes do network I/O and must never stall drawing. */
+// NOTE: Keep separate from view lock; token refreshes do network I/O.
 void platform_token_lock(void);
 void platform_token_unlock(void);
 
-/* Paths are UTF-8. The data directory is per user and private to the current account. */
 #define PLATFORM_PATH_CAPACITY 1024
 bool platform_data_dir(char *out, size_t capacity);
 bool platform_make_dir(const char *path);

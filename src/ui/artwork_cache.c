@@ -164,7 +164,6 @@ uint32_t artwork_backdrop(uint32_t average) {
         return DARK_ART_TINT;
     }
 
-    // Bound the gradient behind header text even for all-white or all-black covers.
     return color_mix(DARK_BODY, average, .30f);
 }
 

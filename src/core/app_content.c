@@ -9,7 +9,6 @@
 
 #include "track_order.h"
 
-/* Collection: every loaded row of the open list. Called with the view lock held. */
 static bool store_collection(const BrowseRequest *request, const BrowsePage *page, const CatalogItem *items,
                              bool append) {
     unsigned start = append ? app_state.collection_count : 0;
@@ -120,7 +119,6 @@ static bool list_arranged(void) {
            (app_state.view.list.sort != LIST_SORT_NONE || app_state.view.list.filter[0]);
 }
 
-/* Call with the view lock held. Maps a displayed row to its loaded row. */
 CatalogItem *app_list_item(unsigned index) {
     if (index >= app_state.view.list.count) {
         return NULL;
@@ -152,11 +150,9 @@ static int compare_rows(const void *left, const void *right) {
         result = -result;
     }
 
-    // Keep Spotify's order between equal rows so sorting is stable.
     return result ? result : (a > b) - (a < b);
 }
 
-/* Call with the view lock held. Rebuilds the displayed rows after a load, sort or filter change. */
 void app_arrange_list_locked(void) {
     unsigned total = app_state.collection_count;
 
@@ -227,7 +223,6 @@ static bool rearrange(void) {
     bool load = list_arranged() && app_state.view.list.more;
     platform_unlock();
 
-    // Sorting or searching only makes sense over the whole playlist, so fetch the remaining pages.
     if (load) {
         app_load_more();
     }
@@ -333,7 +328,6 @@ static LikeStatus *like_status(const char *id) {
     return NULL;
 }
 
-/* Call with the view lock held. */
 bool app_song_liked(const char *id) {
     if (like_index(id) < app_state.likes_count) {
         return true;
@@ -375,11 +369,9 @@ static void request_like(Job *job, const CatalogItem *item) {
 
     memcpy(job->track_ids[job->track_count++], item->id, sizeof(item->id));
 
-    // An unknown entry marks the song as requested so the next frame does not ask again.
     remember_status(item->id);
 }
 
-/* Asks Spotify about songs on screen whose like state the library scan has not reached yet. */
 void app_request_like_status(const View *view) {
     platform_lock();
 
@@ -449,7 +441,6 @@ void app_finish_like_status(const Job *job, const bool *liked) {
             continue;
         }
 
-        // Forget the request so it is retried, but back off to avoid hammering a failing endpoint.
         *status = (LikeStatus){0};
         app_state.like_status_retry_ms = platform_milliseconds() + 15000;
     }
@@ -685,7 +676,6 @@ static void handle_toggle_like(Spotify *spotify, const Job *job) {
     bool known = liked || app_state.likes_ready;
     platform_unlock();
 
-    // A partial index cannot distinguish an unsaved song from a page we haven't loaded yet.
     if (!known) {
         spotify_song_liked(spotify, id, &liked);
     }
@@ -819,7 +809,6 @@ static unsigned track_cache_total_items(const TrackCacheEntry *exclude) {
     return total;
 }
 
-/* Call with the view lock held once a playlist has finished loading. */
 static void track_cache_store(const char *id, const char *snapshot) {
     TrackCacheEntry *existing = track_cache_find(id);
 
@@ -855,7 +844,6 @@ static void track_cache_store(const char *id, const char *snapshot) {
 
     TrackCacheEntry *entry = existing;
 
-    // Otherwise reuse an empty slot, or the least recently opened playlist.
     if (!entry) {
         entry = &app_state.track_cache[0];
 
@@ -881,7 +869,6 @@ static void track_cache_store(const char *id, const char *snapshot) {
     copy_utf8(entry->snapshot, sizeof(entry->snapshot), snapshot);
 }
 
-/* Call with the view lock held. Shows a remembered full list straight away; the worker then confirms it. */
 static bool show_cached_tracks(const BrowseRequest *request) {
     const CatalogItem *items = NULL;
     unsigned count = 0;
@@ -986,7 +973,6 @@ bool app_begin_browse(Job job) {
 
     bool full_list = job.browse.kind == BROWSE_PLAYLIST_TRACKS || job.browse.kind == BROWSE_SAVED_TRACKS;
 
-    // A remembered full list shows instantly; the job only checks whether it changed.
     if (full_list && app_state.view.authenticated && show_cached_tracks(&job.browse)) {
         job.value = 1;
     }
@@ -1130,7 +1116,6 @@ void app_devices_visible(bool visible) {
     bool opened = visible && !app_state.devices_visible;
     app_state.devices_visible = visible;
 
-    // Refresh straight away when the panel opens, then keep it current while it stays open.
     if (opened) {
         app_state.next_devices_ms = 0;
     }
@@ -2122,7 +2107,6 @@ static void handle_queue(Spotify *spotify, const Job *job) {
             app_save_playback_locked(false);
         }
 
-        // The full-page queue matches the side panel: the listener's songs, then the rest of what plays.
         unsigned total = app_queue_total_locked(source);
         BrowsePage page = {.total = total};
         app_collection_store(&request, &page, false);
@@ -2153,7 +2137,6 @@ static void handle_queue(Spotify *spotify, const Job *job) {
     platform_unlock();
 }
 
-/* Whether a freshly fetched first page matches the list already on screen. */
 static bool tracks_unchanged(const TrackPage *page) {
     if (page->total != app_state.collection_count || page->count > app_state.collection_count) {
         return false;
@@ -2168,7 +2151,6 @@ static bool tracks_unchanged(const TrackPage *page) {
     return true;
 }
 
-/* Playlists and Liked Songs always load in full, 50 songs per request, so search and sort see everything. */
 static void handle_tracks(Spotify *spotify, const Job *job) {
     platform_lock();
 
@@ -2201,7 +2183,6 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
         spotify_playlist_snapshot(spotify, request.id, snapshot, sizeof(snapshot));
     }
 
-    // The remembered playlist is still current, so nothing needs reloading.
     if (validate && playlist && snapshot[0] && !strcmp(snapshot, cached_snapshot)) {
         platform_lock();
 
@@ -2246,7 +2227,6 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
             meta->has_next = page->has_next;
             stored = store_collection(&request, meta, page->items, append);
 
-            // The sidebar's Liked Songs count comes from the first page.
             if (stored && !append && !playlist) {
                 meta->count = page->count < BROWSE_PAGE_SIZE ? page->count : BROWSE_PAGE_SIZE;
                 app_store_library(&request, meta);
@@ -2406,7 +2386,6 @@ static void handle_browse(Spotify *spotify, const Job *job) {
 
     platform_lock();
 
-    // Drop results for a list the listener has already left.
     bool current = job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq;
 
     if (ok && current) {
@@ -2687,7 +2666,6 @@ bool app_rec_pin_home(const char *title) {
         }
     }
 
-    /* Update existing pinned mix with same title, or insert at slot 0 (most recent first). */
     int existing = -1;
 
     for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
@@ -3011,7 +2989,6 @@ static void handle_rec_save_playlist(Spotify *spotify, const Job *job) {
             if (spotify_id_valid(created_id)) {
                 app_record_playlist_used_locked(created_id);
 
-                /* Optimistically add the newly created playlist to the sidebar immediately. */
                 CatalogItem created_item = {.kind = ITEM_PLAYLIST};
                 copy_utf8(created_item.id, sizeof(created_item.id), created_id);
                 copy_utf8(created_item.title, sizeof(created_item.title), job->browse.title);
@@ -3639,7 +3616,6 @@ bool app_playlist_remove(const char *playlist_id) {
         return false;
     }
 
-    /* Optimistically drop the removed playlist from sidebar and library cache immediately. */
     if (app_state.playlists) {
         for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
             if (!strcmp(app_state.playlists[i].id, playlist_id)) {

@@ -282,7 +282,6 @@ static void test_recommendation_engine(void) {
     CHECK(engine.sources == (REC_SOURCE_RECENT | REC_SOURCE_LIKED));
     CHECK(engine.track_limit == 25);
 
-    /* Deduplication of identical tracks and remasters. */
     RecCandidate pool[16];
     unsigned pool_count = 0;
 
@@ -301,11 +300,9 @@ static void test_recommendation_engine(void) {
     rec_candidate_pool_add(pool, &pool_count, 16, &t4, REC_CAND_API);
     rec_candidate_pool_add(pool, &pool_count, 16, &t5, REC_CAND_API);
 
-    /* Remaster collapsed into t1 with co-occurrence boost. */
     CHECK(pool_count == 5);
     CHECK(pool[0].occurrences == 2);
 
-    /* Strict diversity (max 1/artist) + explicit filter + skip_recent. */
     engine.diversity = 90;
     engine.allow_explicit = false;
     engine.skip_recent = true;
@@ -319,7 +316,6 @@ static void test_recommendation_engine(void) {
     RecResult res;
     rec_rank_candidates(pool, pool_count, &ctx, &res);
 
-    /* t2 skipped (recent), t4 skipped (explicit); t1, t3, t5 remain (3 unique artists). */
     CHECK(res.count == 3);
     CHECK(res.unique_artists == 3);
 
@@ -328,7 +324,6 @@ static void test_recommendation_engine(void) {
         CHECK(strcmp(res.tracks[i].id, t2.id) != 0);
     }
 
-    /* Prefer unheard filters out liked tracks. */
     engine.prefer_unheard = true;
     rec_rank_candidates(pool, pool_count, &ctx, &res);
     CHECK(res.count == 2);
@@ -337,7 +332,6 @@ static void test_recommendation_engine(void) {
         CHECK(strcmp(res.tracks[i].id, t1.id) != 0);
     }
 
-    /* Seed toggling & JSON persistence round-trip. */
     RecEngine saved[2];
     rec_engine_preset(&saved[0], 1);
     snprintf(saved[0].id, sizeof(saved[0].id), "mix-test-1");
@@ -364,7 +358,6 @@ static void test_recommendation_engine(void) {
     CHECK(parsed[1].popularity == 20);
     free(json);
 
-    /* Cross-seed intersection + neighbor proximity + era scoring. */
     CHECK(rec_parse_year("1995-03-13") == 1995);
     CHECK(rec_parse_year("invalid") == 0);
 

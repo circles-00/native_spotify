@@ -63,7 +63,6 @@ void builder_scene_tick(Scene *scene, uint64_t now) {
     }
 }
 
-/* Collects visible seed browser items: either live search/drilled results or local library defaults. */
 static unsigned collect_browser_items(const Scene *scene, const View *view, RecSeedItem *out, unsigned limit) {
     if (view->rec_seed_browser.drilled || scene->builder_search[0]) {
         return app_rec_seed_items(out, limit);
@@ -180,11 +179,9 @@ static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned
         m.right_x = start_x;
     }
 
-    // Reserve one chip row so the first selection does not move the results under the pointer.
     m.y_seeds = 90.0f;
     m.h_seeds = selected_songs_height(scene->builder_draft.seed_count);
 
-    /* Card 2: Seed Search & Browser. */
     m.y_browser = m.y_seeds + m.h_seeds + 18.0f;
     m.browser_rows = browser_count < BUILDER_RESULT_SLOTS ? browser_count : BUILDER_RESULT_SLOTS;
 
@@ -198,13 +195,11 @@ static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned
     float list_h = m.browser_rows > 0 ? (float)m.browser_rows * 54.0f + 6.0f : 64.0f;
     m.h_browser = header_h + list_h + 14.0f;
 
-    /* Card 3: Tune & Generate (+ optional collapsible Advanced section). */
     m.y_tune = m.y_browser + m.h_browser + 18.0f;
     m.h_tune = scene->builder_advanced_open ? 526.0f : 284.0f;
 
     float left_end = m.y_tune + m.h_tune;
 
-    /* Right Column (or stacked below): Preview. */
     m.y_preview = m.two_col ? m.y_seeds : left_end + 20.0f;
     bool has_preview = !view->rec_preview.loading && view->rec_preview.ready && view->rec_preview.count > 0;
     float preview_list_h = view->rec_preview.loading ? 420.0f
@@ -228,7 +223,6 @@ void builder_scene_layout(Scene *scene, const View *view) {
     scroll_layout(&scene->main_scroll, m.total_height, scene->content.h);
     float y0 = scene->content.y - scene->main_scroll.offset;
 
-    /* Selected seed removable chips (2 columns). */
     if (scene->builder_draft.seed_count > 0) {
         float chip_w = (m.left_w - 36.0f - 10.0f) * 0.5f;
 
@@ -241,7 +235,6 @@ void builder_scene_layout(Scene *scene, const View *view) {
         }
     }
 
-    /* Seed Search Bar + Filter Tabs + Back button. */
     float by = y0 + m.y_browser;
     Rect search_r = {m.left_x + 18.0f, by + 18.0f, m.left_w - 36.0f, 38.0f};
     set_hit(scene, HIT_BUILDER_SEARCH, search_r, true);
@@ -272,7 +265,6 @@ void builder_scene_layout(Scene *scene, const View *view) {
         set_hit(scene, (HitId)(HIT_BUILDER_RESULT_FIRST + i), row, available);
     }
 
-    /* Tuning Sliders, collapsible Advanced controls, & Generate button. */
     float ty = y0 + m.y_tune;
     float slider_w = m.left_w - 40.0f;
     set_hit(scene, HIT_BUILDER_SLIDER_DISCOVERY, (Rect){m.left_x + 20.0f, ty + 46.0f, slider_w, 22.0f}, true);
@@ -302,7 +294,6 @@ void builder_scene_layout(Scene *scene, const View *view) {
     set_hit(scene, HIT_BUILDER_GENERATE, (Rect){m.left_x + 20.0f, gen_y, 168.0f, 40.0f},
             view->authenticated && !view->rec_preview.loading);
 
-    /* Right Column: Play mix + Save/Open/Reconnect Playlist + Pin to Home + Preview rows. */
     float py = y0 + m.y_preview;
     bool has_preview = !view->rec_preview.loading && view->rec_preview.ready && view->rec_preview.count > 0;
     bool need_reconnect = view->rec_preview.playlist_permission_required;
@@ -400,7 +391,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     float y0 = scene->content.y - scene->main_scroll.offset;
 
-    /* Page Header. */
     Rect badge = {m.left_x, y0 + 20.0f, 44.0f, 44.0f};
     canvas->box(canvas->context, badge, 12.0f, DARK_ACCENT_TINT);
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){badge.x + 11.0f, badge.y + 11.0f, 22.0f, 22.0f},
@@ -409,7 +399,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     label(canvas, "Choose songs to build your mix.",
           (Rect){m.left_x + 58.0f, y0 + 50.0f, m.left_w + m.right_w - 58.0f, 20.0f}, 13, false, DARK_MUTED);
 
-    /* Card 1: Selected songs Tray. */
     Rect seeds_card = {m.left_x, y0 + m.y_seeds, m.left_w, m.h_seeds};
     canvas->box(canvas->context, seeds_card, 12.0f, DARK_TILE);
     const char *selection = draft->seed_count >= REC_SEED_LIMIT ? "Song limit reached" : "Selected songs";
@@ -442,7 +431,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
     }
 
-    /* Card 2: Seed Search & Playlist/Album Browser. */
     Rect browser_card = {m.left_x, y0 + m.y_browser, m.left_w, m.h_browser};
     canvas->box(canvas->context, browser_card, 12.0f, DARK_TILE);
 
@@ -473,7 +461,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
              scene->builder_search_filter == SEARCH_PLAYLISTS);
     draw_tab(scene, canvas, HIT_BUILDER_TAB_ALBUMS, "Albums", scene->builder_search_filter == SEARCH_ALBUMS);
 
-    /* Drilled-in breadcrumb when inside a Playlist or Album. */
     if (view->rec_seed_browser.drilled) {
         Rect back_r = scene->hits[HIT_BUILDER_SEED_BACK].rect;
         canvas->box(canvas->context, back_r, back_r.h * 0.5f,
@@ -519,7 +506,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
     }
 
-    /* Card 3: Tune & Generate. */
     Rect tune_card = {m.left_x, y0 + m.y_tune, m.left_w, m.h_tune};
     canvas->box(canvas->context, tune_card, 12.0f, DARK_TILE);
 
@@ -541,7 +527,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     draw_slider(scene, canvas, HIT_BUILDER_SLIDER_DIVERSITY, "Songs per artist", div_badge, "More repeats",
                 "One per artist", draft->diversity);
 
-    /* Collapsible Advanced toggle pill. */
     Rect adv_r = scene->hits[HIT_BUILDER_ADVANCED_TOGGLE].rect;
     canvas->box(
         canvas->context, adv_r, adv_r.h * 0.5f,
@@ -623,7 +608,6 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
               12, false, DARK_ERROR);
     }
 
-    /* Right Column: Preview Card. */
     Rect preview_card = {m.right_x, y0 + m.y_preview, m.right_w, m.h_preview};
     canvas->box(canvas->context, preview_card, 12.0f, DARK_TILE);
 
@@ -917,7 +901,6 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
                 float before = selected_songs_height(scene->builder_draft.seed_count);
 
                 if (rec_engine_toggle_seed(&scene->builder_draft, &seed)) {
-                    // Keep the clicked song in place as chip rows appear or disappear.
                     float delta = selected_songs_height(scene->builder_draft.seed_count) - before;
 
                     if (delta != 0) {

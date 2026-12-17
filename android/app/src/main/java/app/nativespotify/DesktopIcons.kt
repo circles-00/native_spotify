@@ -15,11 +15,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 
-/** The desktop's icons (src/ui/icons.c), drawn by the shared C rasterizer. */
 internal object NativeIcons {
     init { System.loadLibrary("native_spotify_android") }
 
-    /** A desktop icon as a white alpha mask; `size` is in desktop units, `scale` is pixels per unit. */
     external fun render(icon: Int, size: Float, scale: Float): IntArray?
 
     private val cache = LruCache<String, ImageBitmap>(96)
@@ -36,7 +34,6 @@ internal object NativeIcons {
     }
 }
 
-/** One desktop icon, tinted. Labels belong on the button that holds it. */
 @Composable
 internal fun DesktopIcon(icon: Int, size: Dp, tint: Color, modifier: Modifier = Modifier) {
     val scale = LocalDensity.current.density

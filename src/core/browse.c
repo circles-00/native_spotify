@@ -211,7 +211,6 @@ bool item_play_body(const CatalogItem *item, char *out, size_t capacity) {
     return size > 0 && (size_t)size < capacity;
 }
 
-/* Spotify user ids are plain account names; anything else is refused before it reaches a JSON body. */
 bool browse_user_id_valid(const char *id) {
     size_t length = strlen(id);
 
@@ -321,7 +320,6 @@ bool browse_parse_tracks(const char *json, const BrowseRequest *request, TrackPa
     page->has_next = valid && yyjson_is_str(next) && yyjson_get_len(next) > 0;
     valid = valid && (!page->has_next || page->scanned > 0);
 
-    // Local files and removed songs fail to parse; they still count towards the next offset.
     for (unsigned i = 0; valid && i < page->scanned; ++i) {
         if (parse_item(yyjson_arr_get(items, i), request->kind, &page->items[page->count])) {
             ++page->count;

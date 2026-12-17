@@ -179,7 +179,6 @@ bool queue_parse(const char *json, Queue *queue) {
     return valid;
 }
 
-/* Rows of a composed queue are a window starting at `first`; absolute indexes outside it return NULL. */
 const CatalogItem *queue_row(const Queue *queue, unsigned index) {
     if (index < queue->first || index - queue->first >= queue->count) {
         return NULL;
@@ -353,7 +352,6 @@ SeekResult player_seek_reconcile_local(PlayerSeek *seek, const Playback *expecte
     unsigned position = incoming->anchor_position_ms;
     unsigned offset = position > seek->target_ms ? position - seek->target_ms : seek->target_ms - position;
 
-    // Neither a dispatch receipt nor a buffering anchor confirms playback at the new position.
     if (seek->dispatched && incoming->position_known && incoming->anchor_timestamp_ms > seek->previous_anchor_ms &&
         !incoming->buffering && incoming->playing == expected->playing && offset <= 750 &&
         (!incoming->playing || incoming->position_ms >= seek->target_ms)) {
@@ -398,7 +396,6 @@ void player_sync_reconcile_volume(PlayerSync *sync, Playback *incoming, uint64_t
         return;
     }
 
-    // Hold the expected volume for the full settling window so stale or intermediate API reads never bounce it.
     incoming->volume_percent = sync->volume_percent;
 }
 

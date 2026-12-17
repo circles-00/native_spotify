@@ -20,10 +20,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Headless Android WebView running the Spotify Web Playback SDK as an in-app audio engine.
- * Exposes the same command/playback boundary to the C core that SoloistTransport used.
- */
 internal class WebPlaybackTransport(
     private val context: Context,
     private val onReady: (String) -> Unit,
@@ -147,14 +143,12 @@ internal class WebPlaybackTransport(
         val command = action.substringBefore(':')
         val uri = action.substringAfter(':', "")
 
-        // URI-specific play, enqueue, shuffle, and repeat go through Spotify Web API cleanly.
         if (command !in localCommands) {
             return UNAVAILABLE
         }
 
         if (command == "play" && uri.isNotEmpty()) {
-            // Mute and pause the outgoing track cleanly before Web API swaps in the new track
-            // to eliminate AAudio buffer discontinuity pops/thumps.
+            // NOTE: Mute and pause before Web API track swap to prevent AAudio discontinuity pops.
             main.post {
                 val view = webView
                 if (!closed && view != null) {
@@ -290,7 +284,6 @@ internal class WebPlaybackTransport(
     }
 }
 
-/** Holds the latest Web Playback SDK state and converts it into the core's playback JSON. */
 internal class WebPlaybackState {
     private var state: JSONObject? = null
     private var receivedAtMs = 0L
@@ -312,7 +305,6 @@ internal class WebPlaybackState {
         state?.let { webPlaybackJson(it, device, receivedAtMs, now) }
 }
 
-/** Normalizes Spotify Web Playback SDK state into the JSON shape `playback_parse()` expects. */
 internal fun webPlaybackJson(
     state: JSONObject,
     device: String,

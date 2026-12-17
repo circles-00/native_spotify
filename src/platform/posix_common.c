@@ -1,4 +1,3 @@
-/* Platform services that are identical on every POSIX system (Linux, Android). */
 #define _POSIX_C_SOURCE 200809L
 #include "platform.h"
 
@@ -102,7 +101,6 @@ bool platform_make_dir(const char *path) {
 
     snprintf(partial, sizeof(partial), "%s", path);
 
-    // Create missing parents (e.g. ~/.local/share on a fresh account); ours stay private.
     for (char *p = partial + 1; *p; ++p) {
         if (*p != '/') {
             continue;

@@ -17,7 +17,6 @@
 #endif
 
 bool engine_key_normalize(const char *text, size_t size, char *out, size_t capacity) {
-    // Clipboard text often carries surrounding whitespace or a trailing newline.
     while (size && (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n')) {
         ++text;
         --size;
@@ -35,7 +34,6 @@ bool engine_key_normalize(const char *text, size_t size, char *out, size_t capac
     for (size_t i = 0; i < size; ++i) {
         unsigned char byte = (unsigned char)text[i];
 
-        // The key is passed as one process argument; reject anything that is not a plain token.
         if (byte < 33 || byte > 126 || byte == '"' || byte == '\\') {
             return false;
         }
@@ -78,7 +76,6 @@ bool engine_needs_download(bool installed, const char *stamp, int64_t now_second
     char *end = NULL;
     long long installed_at = strtoll(stamp, &end, 10);
 
-    // A missing, malformed or future stamp means we cannot trust the build's age.
     if (end == stamp || installed_at <= 0 || installed_at > now_seconds) {
         return true;
     }
@@ -130,7 +127,7 @@ int engine_find_device(const Devices *devices) {
     return -1;
 }
 
-/* Runtime. Shared fields are guarded by platform_lock(); notify() is never called while holding it. */
+// NOTE: Guard shared fields with platform_lock(); never call notify() while holding it.
 
 static EngineNotify notify;
 static EngineState state = ENGINE_OFF;
@@ -166,7 +163,6 @@ static bool publish(unsigned expected, EngineState next, const char *message) {
 static void process_exited(int code, void *context);
 static void launch(void);
 
-/* Ends a run; a launch requested meanwhile (e.g. a new key) starts now with the current generation. */
 static void finish(void) {
     platform_lock();
     running = false;
@@ -183,7 +179,6 @@ static void stop_finished(void *finished) {
     platform_process_stop(finished);
 }
 
-/* Starts Soloist for the current generation and reports whether it is on its way. */
 static void start(unsigned expected, const char *path, const char *const *arguments) {
     platform_lock();
     bool current = expected == generation;
@@ -214,7 +209,6 @@ static void run(void *argument) {
     char key[ENGINE_KEY_CAPACITY] = {0};
     EnginePaths paths;
 
-    // A keyless hosted engine (Android WebView playback) authenticates with the OAuth token directly.
     if (options.hosted && options.no_key) {
         const char *arguments[] = {EXECUTABLE, "--device-name", options.device_name, NULL};
         start(expected, EXECUTABLE, arguments);
@@ -228,7 +222,6 @@ static void run(void *argument) {
         return;
     }
 
-    // A hosting platform installs Soloist itself; it only needs the key and the device name.
     if (options.hosted) {
         const char *arguments[] = {EXECUTABLE, "--device-name", options.device_name, "--api-key", key, NULL};
         start(expected, EXECUTABLE, arguments);
@@ -252,7 +245,6 @@ static void run(void *argument) {
                                                    stamped ? stamp : NULL, (int64_t)time(NULL)))) {
         publish(expected, ENGINE_DOWNLOADING, "Downloading Spotify Soloist from Spotify…");
 
-        // Spotify forbids redistributing Soloist, so each install fetches the official build itself.
         ready = platform_download(engine_archive_url(), paths.archive, ENGINE_DOWNLOAD_LIMIT) &&
                 platform_extract(paths.archive, paths.directory) && platform_file_exists(paths.executable);
 
@@ -329,12 +321,11 @@ static void process_exited(int code, void *context) {
         return;
     }
 
-    // The watcher thread is finishing; release its handles from another thread.
     if (finished) {
         platform_start_thread(stop_finished, finished);
     }
 
-    // Exit code 10 is Soloist's "build expired": fetch the current build and restart.
+    // NOTE: Soloist exit code 10 means build expired; re-fetch and restart.
     if (code == 10 || attempts < 3) {
         launch();
         return;
@@ -391,7 +382,6 @@ void engine_device_seen(bool seen) {
                 options.no_key ? "Reconnecting playback engine…" : "Reconnecting Spotify Soloist…");
     }
 
-    // Soloist only logs in after it is picked once from an official Spotify app.
     if (!seen && current == ENGINE_STARTING && waited && !options.no_key) {
         char message[256];
         snprintf(message, sizeof(message),

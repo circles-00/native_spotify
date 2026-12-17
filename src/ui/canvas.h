@@ -4,7 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* RGB; box colors may specify opacity in the high byte (zero means opaque). */
 typedef uint32_t Color;
 typedef struct {
     float x, y, w, h;

@@ -4,7 +4,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
 }
 
-/** Constants of a C enum, by name, so Kotlin never hard-codes the core's numbering. */
 fun cEnum(header: String, type: String): List<String> =
     providers.fileContents(layout.projectDirectory.file("../../src/$header")).asText.get()
         .let { Regex("typedef enum \\{([^}]*)\\} $type;").find(it)?.groupValues?.get(1) ?: error("Missing enum $type") }
@@ -47,8 +46,6 @@ android {
         }
     }
     buildTypes {
-        // Compose is much slower in debug builds; install this one to judge smoothness.
-        // It is signed with the local debug key so it upgrades the debug install in place.
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -67,7 +64,6 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    // Android's org.json is a stub in JVM unit tests; the snapshot parser needs the real one.
     testImplementation("org.json:json:20240303")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

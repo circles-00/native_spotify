@@ -48,7 +48,6 @@ internal data class ShazamUiState(
     val message: String = "",
 )
 
-/** Formats date group labels ("Today", "Yesterday", or "MMM d, yyyy") and groups matches newest-first. */
 internal fun groupShazamByDate(
     items: List<ShazamMatch>,
     nowMs: Long = System.currentTimeMillis(),
@@ -77,7 +76,6 @@ internal fun groupShazamByDate(
     return grouped.entries.map { it.key to it.value }
 }
 
-/** Parses a Shazam discovery/v5 JSON response into a [ShazamMatch], or null if no match. */
 internal fun parseShazamResponse(json: String, nowMs: Long = System.currentTimeMillis()): ShazamMatch? {
     val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
     val track = root.optJSONObject("track") ?: return null
@@ -139,7 +137,6 @@ internal fun parseShazamResponse(json: String, nowMs: Long = System.currentTimeM
     )
 }
 
-/** Local persistent library of identified songs, stored in app-private storage. */
 internal object ShazamStore {
     private const val FILE_NAME = "shazam-history.json"
     private const val MAX_ITEMS = 200
@@ -208,7 +205,6 @@ internal object ShazamStore {
     }
 }
 
-/** Captures 16 kHz mono audio, generates C17 Shazam signatures, and queries Shazam discovery. */
 internal object ShazamRecognizer {
     private const val SAMPLE_RATE = 16_000
     private const val MAX_SECONDS = 11
@@ -251,7 +247,7 @@ internal object ShazamRecognizer {
         }
 
         val totalBuffer = ShortArray(SAMPLE_RATE * MAX_SECONDS)
-        val chunk = ShortArray(800) // 50ms chunks for responsive live amplitude
+        val chunk = ShortArray(800)
         var collected = 0
         var nextCheckIdx = 0
 

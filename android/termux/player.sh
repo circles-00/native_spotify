@@ -1,4 +1,3 @@
-# Installed in Termux private storage by the app. The key, when needed, arrives on stdin.
 set -eu
 umask 077
 
@@ -50,7 +49,6 @@ setup_stage() {
     printf 'NATIVE_SPOTIFY_STAGE=%s\n' "$1" >&2
 }
 
-# Reports fixed NATIVE_SPOTIFY_* lines only; never prints keys or Soloist output.
 status() {
     install=ready
     session=none
@@ -62,13 +60,11 @@ status() {
         result=0
         bash ./audio.sh probe >/dev/null 2>&1 || result=$?
 
-        # 5 means no bridge is running, which is expected while idle; 6 is a running bridge without a sink.
         if [ "$result" -ne 0 ] && [ "$result" -ne 5 ] && [ "$result" -ne 6 ]; then
             install=audio
         fi
     fi
 
-    # Ask the guest itself: proot-distro's rootfs location differs between versions.
     guest_state=
     if [ "$install" = ready ]; then
         guest_state=$(proot-distro login "$guest" -- bash -c '
@@ -89,7 +85,6 @@ status() {
         esac
     fi
 
-    # The marker is written after a successful pairing; older pairings only left Soloist's own data.
     case $guest_state in
         *session*) session=stored ;;
     esac
@@ -107,7 +102,6 @@ status() {
     printf 'NATIVE_SPOTIFY_ACTIVE=%s\n' "$active"
 }
 
-# Lists Soloist processes this app started; its device name keeps unrelated Soloist runs out.
 engine_pids() {
     local dir command
 
@@ -122,7 +116,6 @@ engine_pids() {
     done
 }
 
-# Stops engines left behind when a session was killed before it could clean up.
 stop_engines() {
     local pids attempt
 
@@ -142,7 +135,6 @@ stop_engines() {
     kill -KILL $pids 2>/dev/null || :
 }
 
-# Pairing waits for a choice in Spotify; give up after 10 minutes instead of lingering.
 pair() {
     timeout 600 proot-distro login "$guest" -- bash -c '
         set -eu
@@ -174,7 +166,6 @@ esac
 command -v flock >/dev/null || { printf '%s\n' 'Run setup first.' >&2; exit 3; }
 exec 9>session.lock
 if ! flock -n 9; then
-    # A new playback session replaces an earlier one (e.g. after the app restarted); pairing is never cut short.
     if [ "$1" != start ] || [ "$(cat session.mode 2>/dev/null)" != start ]; then
         printf '%s\n' 'A playback or pairing session is already running.' >&2
         exit 7
@@ -188,7 +179,6 @@ if ! flock -n 9; then
 fi
 printf '%s\n' "$1" > session.mode
 
-# Holding the lock means no live session owns an engine, so any engine still running is orphaned.
 stop_engines
 IFS= read -r key
 [[ $key =~ ^spak_[a-zA-Z0-9_-]+$ ]] || exit 2
@@ -206,7 +196,6 @@ player_pid=
 cleanup() {
     [ -z "$player_pid" ] || kill -TERM "$player_pid" 2>/dev/null || :
 
-    # Killing PRoot's launcher does not always stop Soloist inside it.
     stop_engines
     [ -z "$audio_pid" ] || kill -TERM "$audio_pid" 2>/dev/null || :
     rm -f stop
@@ -244,7 +233,6 @@ done
 [ -n "$audio_pid" ] || { printf '%s\n' 'Neither Android audio driver started.' >&2; exit 5; }
 
 setup_stage launch
-# Use exec so the managed PID is PRoot rather than an extra shell running it.
 proot-distro login "$guest" -- bash -c '
     set -eu
     IFS= read -r key

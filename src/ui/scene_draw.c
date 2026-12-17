@@ -359,7 +359,6 @@ static bool playlist_open(const Scene *scene, const View *view, const CatalogIte
            item->id[0] && !strcmp(item->id, view->list.request.id);
 }
 
-/* The collapsed library: centred icons and artwork only, like Spotify's narrow library. */
 static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
     Rect builder = scene->hits[HIT_MIX_BUILDER].rect;
     bool builder_active = !scene->home && scene->section == BROWSE_MIX_BUILDER;
@@ -426,7 +425,6 @@ static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
     canvas->unclip(canvas->context);
 }
 
-/* A thin line marks a draggable edge while it is hovered or dragged. */
 static void resize_edge(Scene *scene, Canvas *canvas, HitId id, float x) {
     float hover = scene->dragging == id ? 1 : scene->hover[id];
 
@@ -1123,7 +1121,6 @@ static void setup(Scene *scene, const View *view, Canvas *canvas) {
     button(scene, canvas, HIT_CLOSE_SETUP, NULL, ICON_CLOSE, false, DARK_SHEET, 18, true);
     text(canvas, message, (Rect){panel.x + 32, panel.y + 84, panel.w - 64, 96}, 14, false, MUTED);
 
-    // A rejected paste keeps the instructions visible and explains the problem underneath.
     if (instructions && view->engine_message[0]) {
         text(canvas, view->engine_message, (Rect){panel.x + 32, panel.y + 188, panel.w - 64, 48}, 13, false,
              DARK_ERROR);
@@ -1573,7 +1570,6 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
     }
 
-    // Protect Now Playing and the open overlay before background artwork can evict them.
     artwork_begin_frame(priority_art, priority_count);
     artwork_pin(view->profile.artwork);
 

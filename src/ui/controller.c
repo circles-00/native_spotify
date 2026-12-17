@@ -73,7 +73,6 @@ bool ui_controller_is_editing(const UiController *controller) {
 }
 
 UiCursor ui_controller_cursor(const UiController *controller) {
-    // A resize keeps its cursor while the pointer runs ahead of the edge.
     if (scene_resize_hit(controller->scene.dragging) || scene_resize_hit(controller->scene.hot)) {
         return UI_CURSOR_RESIZE;
     }
@@ -99,7 +98,6 @@ static void remember_pointer(UiController *controller, float x, float y) {
     controller->scene.keyboard_focus = false;
 }
 
-// Scrolling and asynchronous results can move targets under a stationary pointer.
 static void refresh_hover(UiController *controller) {
     Scene *scene = &controller->scene;
 

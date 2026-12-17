@@ -280,7 +280,6 @@ static void mini_start_drag(NativeWindow *window, MiniFrameHit hit, const XButto
         return;
     }
 
-    // Root and window coordinates come from the same button event.
     window->mini_origin_x = event->x_root - event->x;
     window->mini_origin_y = event->y_root - event->y;
     window->mini_start_x = event->x_root;
@@ -349,7 +348,6 @@ static void open_mini(NativeWindow *window) {
     Window handle = window->mini_handle;
     XStoreName(display, handle, NATIVE_APP_NAME);
 
-    // Ask the window manager to leave the custom frame undecorated.
     Atom motif = XInternAtom(display, "_MOTIF_WM_HINTS", False);
     unsigned long decorations[] = {2, 0, 0, 0, 0};
     XChangeProperty(display, handle, motif, motif, 32, PropModeReplace, (unsigned char *)decorations, 5);
@@ -609,7 +607,6 @@ static void key(NativeWindow *window, XKeyEvent *event) {
         return;
     }
 
-    // Holding Space must not toggle playback over and over.
     if (symbol == XK_space && !ui_controller_is_editing(&window->controller)) {
         if (window->space_down) {
             return;
@@ -640,7 +637,6 @@ void ui_paste_engine_key(void) {
         return;
     }
 
-    // Requested into its own property so a key is never mistaken for search text.
     XConvertSelection(active_window->display, active_window->clipboard, active_window->utf8,
                       active_window->key_paste, active_window->handle, CurrentTime);
     XFlush(active_window->display);
@@ -804,7 +800,6 @@ int ui_run(bool smoke_test) {
                      PointerMotionMask | KeyPressMask | KeyReleaseMask | FocusChangeMask | LeaveWindowMask |
                      filter);
 
-    // Held keys then repeat as presses only, so a real release marks the end of a hold.
     XkbSetDetectableAutoRepeat(window->display, True, NULL);
 
     window->clipboard = XInternAtom(window->display, "CLIPBOARD", False);
@@ -1021,7 +1016,7 @@ int ui_run(bool smoke_test) {
             break;
         }
 
-        // Cairo can read X events into Xlib's queue while painting.
+        // NOTE: Cairo can pump X events into Xlib's queue while painting.
         if (XPending(window->display)) {
             continue;
         }

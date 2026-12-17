@@ -12,7 +12,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** JNI entry points into the shared C core (android/app/src/main/cpp/bridge.c). */
 internal object NativeCore {
     init { System.loadLibrary("native_spotify_android") }
 
@@ -83,7 +82,6 @@ internal object NativeCore {
     external fun snapshot(): ByteArray?
 }
 
-/** A catalog item from the core. `json` is passed back verbatim when acting on it. */
 internal data class Item(
     val kind: Int, val id: String, val title: String, val detail: String, val guests: String, val artwork: String,
     val playable: Boolean, val durationMs: Int, val explicit: Boolean, val liked: Boolean, val trackNumber: Int,
@@ -109,7 +107,6 @@ internal data class ListState(
     val more: Boolean = false, val loading: Boolean = false, val revision: Int = 0, val arrangeable: Boolean = false,
     val rows: List<Item> = emptyList(),
 ) {
-    /** The row at an absolute index, if it is inside the snapshot's window. */
     fun row(index: Int): Item? = rows.getOrNull(index - first)
 }
 
@@ -123,7 +120,6 @@ internal data class Details(
     val permissionRequired: Boolean = false,
 )
 
-/** What is playing, as the core last confirmed it; `receivedAt` dates the position. */
 internal data class PlaybackInfo(
     val playing: Boolean = false, val shuffle: Boolean = false, val repeat: Int = 0, val uri: String = "",
     val contextUri: String = "", val title: String = "", val artist: String = "", val artistId: String = "",
@@ -134,13 +130,11 @@ internal data class PlaybackInfo(
     val changingTrack: Boolean = false,
     val seeking: Boolean = false,
 ) {
-    /** The position now, moving on from the snapshot while playing. */
     fun position(now: Long = clock()): Int {
         val moved = if (playing && !changingTrack && !seeking) (now - receivedAt).coerceAtLeast(0) else 0
         return (positionMs + moved).coerceIn(0, durationMs.toLong().coerceAtLeast(0)).toInt()
     }
 
-    /** The playing song as an item, for liking it or opening its actions. */
     fun item(): Item? {
         val id = uri.removePrefix("spotify:track:").takeIf { uri.startsWith("spotify:track:") } ?: return null
         return itemFromJson(JSONObject().put("kind", BuildConfig.ITEM_TRACK).put("id", id).put("title", title)
@@ -151,7 +145,6 @@ internal data class PlaybackInfo(
 
 internal fun clock(): Long = System.nanoTime() / 1_000_000
 
-/** A Spotify Connect device; `here` marks this phone's own Soloist. */
 internal data class DeviceInfo(val id: String, val name: String, val type: String, val active: Boolean,
                                val restricted: Boolean, val canTransfer: Boolean, val here: Boolean)
 
@@ -217,10 +210,8 @@ internal data class CoreState(
 
 private fun JSONArray?.objects(): List<JSONObject> = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
 
-/** Rebuilds an item from the JSON a snapshot gave, e.g. one saved in the navigation stack. */
 internal fun itemFromJson(json: String): Item? = runCatching { JSONObject(json).item() }.getOrNull()
 
-/** An album or artist reference built from a song's fields, e.g. for "Go to artist". */
 internal fun itemStub(kind: Int, id: String, title: String, artwork: String): Item =
     itemFromJson(JSONObject().put("kind", kind).put("id", id).put("title", title).put("artwork", artwork).put("playable", true).toString())!!
 
@@ -360,10 +351,6 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
     )
 }
 
-/**
- * The one process-wide owner of the shared core. Activity recreation reuses it; the UI
- * reads [state] and sends commands, and never calls Spotify itself.
- */
 internal object Core {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val sleepTimer = SleepTimer(scope) { action(BuildConfig.ACTION_PAUSE) }
@@ -387,7 +374,6 @@ internal object Core {
         CoreHost.initialize(context)
         CoreHost.upgradeSignIn(context)
         scope.launch {
-            // Wakes arrive in bursts while pages load; one snapshot covers each burst.
             for (wake in wakes) {
                 NativeCore.snapshot()?.let { bytes ->
                     runCatching { parseSnapshot(bytes.decodeToString()) }.onSuccess(::publish)
@@ -395,7 +381,6 @@ internal object Core {
             }
         }
         scope.launch {
-            // The desktop event loop's job: run the core's timers (playback sync, lyric lines, device checks).
             while (true) {
                 val wait = NativeCore.tick(visible || state.value.playback.playing || EngineHost.running)
 
@@ -424,13 +409,11 @@ internal object Core {
         ticks.trySend(Unit)
     }
 
-    /** Whether the app is on screen; the core polls playback only while it is, or while playing. */
     fun setVisible(value: Boolean) {
         visible = value
         ticks.trySend(Unit)
     }
 
-    /** Runs a core command off the main thread; the core wakes the UI when state changes. */
     private fun send(command: () -> Unit) {
         scope.launch(commands) {
             command()

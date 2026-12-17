@@ -38,15 +38,10 @@ import kotlinx.coroutines.launch
 
 internal const val EXTRA_OPEN_IDENTIFY = "app.nativespotify.OPEN_IDENTIFY"
 
-/**
- * Shared state holder for song identification so recognition survives navigating away from
- * ShazamScreen, leaving the app, or being triggered from the Quick Settings tile.
- */
 internal object ShazamController {
     private val mutableState = MutableStateFlow(ShazamUiState())
     val state = mutableState.asStateFlow()
 
-    /** Emits a newly matched song when the user is inside the app on another screen. */
     private val mutableBanner = MutableStateFlow<ShazamMatch?>(null)
     val bannerMatch = mutableBanner.asStateFlow()
 
@@ -97,10 +92,6 @@ internal object ShazamController {
     }
 }
 
-/**
- * Microphone foreground service that runs Shazam recognition in the background and posts a
- * push notification (when outside the app) or an in-app clickable toast (when on another tab).
- */
 class ShazamService : Service() {
     companion object {
         const val ACTION_START = "app.nativespotify.shazam.START"
@@ -145,7 +136,6 @@ class ShazamService : Service() {
                     return START_NOT_STICKY
                 }
 
-                // Clear any previous result notification when starting a fresh identification.
                 getSystemService(NotificationManager::class.java)?.cancel(NOTIF_MATCH_ID)
                 ShazamController.updateState(ShazamUiState(ShazamPhase.Listening, amplitude = 0.05f, message = "Listening for music…"))
                 startAsForeground(buildListeningNotification("Listening for music…"))
@@ -375,10 +365,6 @@ class ShazamService : Service() {
     }
 }
 
-/**
- * Translucent zero-UI trampoline launched from the Quick Settings tile so Android collapses the
- * notification shade and grants a foreground activity window for Android 14+ microphone FGS start.
- */
 class ShazamTileActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -403,11 +389,6 @@ class ShazamTileActivity : Activity() {
     }
 }
 
-/**
- * Android Quick Settings tile ("Identify song") in the notification bar.
- * Collapses the shade via ShazamTileActivity, starts listening in the background with a listening
- * notification, and posts a match (or no-match) push notification with a deep link into the app.
- */
 class ShazamTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()

@@ -1,4 +1,3 @@
-# Run with Termux bash, not from the Debian guest.
 set -eu
 
 server=tcp:127.0.0.1:14713
@@ -27,7 +26,6 @@ if [ "$action" = install ]; then
 
     installed=$(dpkg-query -W -f='${Version}' pulseaudio)
     if ! dpkg --compare-versions "$installed" ge "$minimum"; then
-        # Use a signed official source for this upgrade only; keep the user's mirrors unchanged.
         sources=$(mktemp -d)
         trap 'rm -f "$sources/soloist.list"; rmdir "$sources"' EXIT
         printf '%s\n' 'deb https://packages.termux.dev/apt/termux-main stable main' > "$sources/soloist.list"
@@ -59,7 +57,6 @@ case "$action" in
             *) fail 2 'Unknown Android audio backend.' ;;
         esac
 
-        # Use a dedicated server; never replace the existing Termux PulseAudio config or kill its daemon.
         exec pulseaudio -n --fail=yes --daemonize=no --exit-idle-time=-1 --log-target=stderr \
             -L "$backend sink_name=$sink" \
             -L 'module-native-protocol-tcp listen=127.0.0.1 port=14713 auth-ip-acl=127.0.0.1'

@@ -48,7 +48,6 @@ static void peak_list_push(PeakList *list, uint32_t pass, uint16_t mag, uint16_t
     list->items[list->count++] = (Peak){pass, mag, bin};
 }
 
-/* In-place radix-2 Cooley-Tukey FFT for N = 2048. */
 static void fft_2048(float *re, float *im) {
     unsigned j = 0;
 
@@ -430,7 +429,6 @@ char *shazam_signature_uri(const int16_t *samples, size_t sample_count, unsigned
             prev_pass = p.pass_number;
         }
 
-        // FrequencyBand enum: _250_520 = 0 (0x60030040), _520_1450 = 1, _1450_3500 = 2, _3500_5500 = 3.
         buf_u32(&content, 0x60030040u + b);
         buf_u32(&content, (uint32_t)chunk.size);
         buf_reserve(&content, chunk.size + 4);
@@ -459,21 +457,20 @@ char *shazam_signature_uri(const int16_t *samples, size_t sample_count, unsigned
     }
 
     ByteBuf out = {0};
-    // 48-byte RawSignatureHeader
     buf_u32(&out, 0xcafe2580u);
-    buf_u32(&out, 0); // crc32 placeholder at offset 4
-    buf_u32(&out, (uint32_t)(content.size + 8)); // size_minus_header
+    buf_u32(&out, 0);
+    buf_u32(&out, (uint32_t)(content.size + 8));
     buf_u32(&out, 0x94119c00u);
     buf_u32(&out, 0);
     buf_u32(&out, 0);
     buf_u32(&out, 0);
-    buf_u32(&out, 3u << 27); // 16000 Hz sample rate ID
+    buf_u32(&out, 3u << 27);
     buf_u32(&out, 0);
     buf_u32(&out, 0);
     buf_u32(&out, (uint32_t)(sample_count + (size_t)(SHAZAM_SAMPLE_RATE * 0.24)));
     buf_u32(&out, (15u << 19) + 0x40000u);
 
-    // Inner container header: both header and body lengths include the 8-byte body header.
+    // NOTE: Both container header and body lengths include the 8-byte body header.
     buf_u32(&out, 0x40000000u);
     buf_u32(&out, (uint32_t)(content.size + 8));
     buf_reserve(&out, content.size);

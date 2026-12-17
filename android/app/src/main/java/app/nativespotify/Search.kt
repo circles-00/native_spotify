@@ -69,7 +69,6 @@ private val filters = listOf("All" to BuildConfig.SEARCH_ALL, "Songs" to BuildCo
 
 private fun duration(ms: Int) = "${ms / 60_000}:${(ms / 1_000 % 60).toString().padStart(2, '0')}"
 
-/** The desktop's card and top-result subtitle rules (search_scene.c). */
 internal fun searchSubtitle(item: Item, top: Boolean): String {
     fun with(label: String) = if (item.detail.isNotEmpty()) "$label · ${item.detail}" else label
 
@@ -83,7 +82,6 @@ internal fun searchSubtitle(item: Item, top: Boolean): String {
     }
 }
 
-/** Desktop filter pills: white with black text when active, otherwise a tile. */
 @Composable
 private fun FilterPills(selected: Int, select: (Int) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -104,7 +102,6 @@ private fun Placeholder(modifier: Modifier, round: Boolean = false) {
     Box(modifier.clip(if (round) CircleShape else RoundedCornerShape(6.dp)).background(Palette.hover))
 }
 
-/** A search song row: artwork, title, explicit mark, first artist and duration, as on desktop. */
 @Composable
 internal fun SongRow(item: Item?, actions: SongActions, select: (Item) -> Unit) {
     if (item == null) {
@@ -147,7 +144,6 @@ internal fun SongRow(item: Item?, actions: SongActions, select: (Item) -> Unit) 
     }
 }
 
-/** A desktop result card: inset artwork (round for artists), bold title, muted subtitle. */
 @Composable
 private fun ResultCard(item: Item?, modifier: Modifier, artist: Boolean, select: (Item) -> Unit) {
     Column(modifier.clip(RoundedCornerShape(8.dp)).background(Palette.tile)
@@ -201,7 +197,6 @@ private fun Heading(text: String) {
         fontWeight = FontWeight.Bold)
 }
 
-/** One row of result cards, scrolled sideways on a phone where the desktop shows a full row. */
 @Composable
 private fun CardRow(items: List<Item>, loading: Boolean, artist: Boolean, open: (Item) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -213,7 +208,6 @@ private fun CardRow(items: List<Item>, loading: Boolean, artist: Boolean, open: 
     }
 }
 
-/** Keeps the core's row window on the grid's scroll position and loads the next page near the end. */
 @Composable
 private fun FollowGrid(state: LazyGridState, list: ListState) {
     val current by rememberUpdatedState(list)
@@ -231,11 +225,6 @@ private fun FollowGrid(state: LazyGridState, list: ListState) {
     }
 }
 
-/**
- * Desktop search on a phone: the pill field, filter pills, then the results. All shows the top
- * result, four songs and rows of artists, albums and playlists; the other filters list or grid
- * every result, paging through the core.
- */
 @Composable
 internal fun SearchScreen(core: CoreState, query: String, setQuery: (String) -> Unit, filter: Int, setFilter: (Int) -> Unit,
                           actions: SongActions, open: (Item) -> Unit, playLink: (String) -> Unit) {
@@ -246,7 +235,6 @@ internal fun SearchScreen(core: CoreState, query: String, setQuery: (String) -> 
     val current = list.kind == BuildConfig.BROWSE_SEARCH && list.query == trimmed && list.searchFilter == filter
     val loading = trimmed.isNotEmpty() && link == null && (!current || (list.loading && !list.loaded))
 
-    // Desktop waits for a pause in typing before searching; changing the filter searches at once.
     LaunchedEffect(trimmed, filter) {
         if (trimmed.isEmpty() || link != null || current) {
             return@LaunchedEffect
@@ -256,7 +244,6 @@ internal fun SearchScreen(core: CoreState, query: String, setQuery: (String) -> 
         Core.search(trimmed, filter)
     }
 
-    // A song picked from search goes to recent searches and plays, exactly as on desktop.
     val playSong: (Item) -> Unit = { item ->
         Core.historyAdd(item)
         actions.play(item)
@@ -309,7 +296,6 @@ private fun LinkResult(link: String, play: (String) -> Unit) {
     }
 }
 
-/** The desktop's recent searches panel: songs you picked from search, to play, like or remove. */
 @Composable
 private fun History(history: List<Item>, actions: SongActions) {
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -336,7 +322,6 @@ private fun AllResults(core: CoreState, current: Boolean, loading: Boolean, play
     val list = core.list
     val state: LazyListState = rememberLazyListState()
     val songs = if (current && list.first == 0) list.rows.take(4) else emptyList()
-    // The core picks the top result; desktop falls back to the first song.
     val top = if (current) core.searchTop ?: list.row(0) else null
     val empty = current && !loading && list.count == 0 && core.searchArtists.isEmpty() && core.searchAlbums.isEmpty() &&
         core.searchPlaylists.isEmpty()

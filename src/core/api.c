@@ -711,7 +711,6 @@ static bool radio_track_is_new(const CatalogItem *track, const CatalogItem *seed
     return true;
 }
 
-/* Tops up the list with the seed artist's songs when co-occurrence comes back short. */
 static unsigned radio_fill_from_search(Spotify *spotify, const CatalogItem *seed, CatalogItem *tracks,
                                        unsigned count, unsigned limit) {
     BrowseRequest search = {.kind = BROWSE_SEARCH, .filter = SEARCH_SONGS};
@@ -773,7 +772,6 @@ static bool ascii_contains_ci(const char *haystack, const char *needle) {
     return false;
 }
 
-/* Discovers genre-coherent related tracks from curated playlists featuring the seed artist/track. */
 static void rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_name,
                                             const char *track_title, unsigned max_playlists,
                                             RecCandidate *pool, unsigned *pool_count, unsigned source_flags,
@@ -840,7 +838,6 @@ static void rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist
             TrackPage *tpage = calloc(1, sizeof(*tpage));
 
             if (tpage && spotify_tracks_page(spotify, &req, tpage) && tpage->count >= 4) {
-                /* Verify seed presence and reject >70% single-artist discography dumps. */
                 unsigned seed_hits[TRACKS_PAGE_SIZE];
                 unsigned seed_hit_count = 0;
 
@@ -894,7 +891,6 @@ static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *s
     unsigned pool_count = 0;
     unsigned api_limit = limit < SONG_RADIO_LIMIT ? limit : SONG_RADIO_LIMIT;
 
-    /* Expand through genre-coherent playlists featuring the seed artist so mixes reach 50 varied songs. */
     const char *artist_query = seed->detail[0] ? seed->detail : seed->title;
     const char *song_title = (!discover_mode && seed->kind == ITEM_TRACK) ? seed->title : NULL;
 
@@ -903,7 +899,6 @@ static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *s
                                         &pool_count, REC_CAND_PLAYLIST, 1u);
     }
 
-    /* In discovery mode, remove the seed artist's own songs when we have enough peer-artist candidates. */
     if (discover_mode && artist_query[0] && pool_count >= 25) {
         unsigned kept = 0;
 
@@ -922,7 +917,6 @@ static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *s
         }
     }
 
-    /* Include a handful of the seed artist's own songs so standard mixes stay anchored to the seed. */
     if ((!discover_mode && pool_count < api_limit * 2) || (discover_mode && pool_count < 15)) {
         CatalogItem search_tracks[SONG_RADIO_LIMIT];
         unsigned search_target = pool_count < api_limit ? api_limit : 12;
@@ -934,7 +928,6 @@ static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *s
         }
     }
 
-    /* If the seed track has guest artists, search them too for organic variety. */
     if (seed->guest_artists[0] && pool_count < REC_CANDIDATE_LIMIT) {
         BrowseRequest guest_search = {.kind = BROWSE_SEARCH, .filter = SEARCH_SONGS};
 
@@ -1033,7 +1026,6 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
         return;
     }
 
-    // Collect distinct artists across all parsed recently played tracks, then sample up to 3.
     const char *artists[BROWSE_PAGE_SIZE] = {0};
     unsigned artist_count = 0;
 
@@ -1067,7 +1059,6 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
         artist_count = 3;
     }
 
-    // 1. Official Spotify "Made for you" playlists (Discover Weekly & Release Radar), then artist playlists.
     if (mask & 2u) {
         static const char *const featured_names[2] = {"Discover Weekly", "Release Radar"};
 
@@ -1133,7 +1124,6 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
         return;
     }
 
-    // 2. Recommended songs: gather via our local co-occurrence & artist search engine, then rank locally.
     RecCandidate *pool = calloc(REC_CANDIDATE_LIMIT, sizeof(*pool));
     unsigned pool_count = 0;
 
@@ -1249,7 +1239,6 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
 
     unsigned pool_count = 0;
 
-    /* 1. Custom seeds (tracks, artists, playlists, albums) via our local co-occurrence engine. */
     if ((cfg.sources & REC_SOURCE_SEEDS) && cfg.seed_count > 0) {
         for (unsigned i = 0; i < cfg.seed_count && i < REC_SEED_LIMIT; ++i) {
             const RecSeed *seed = &cfg.seeds[i];
@@ -1299,7 +1288,6 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
         }
     }
 
-    /* 2. Recently played tracks + co-occurrence expansion. */
     if ((cfg.sources & REC_SOURCE_RECENT) && recent && recent_count > 0) {
         const char *artists[BROWSE_PAGE_SIZE] = {0};
         unsigned artist_count = 0;
@@ -1341,7 +1329,6 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
         }
     }
 
-    /* 3. Liked songs + artist discovery expansion. */
     if (cfg.sources & REC_SOURCE_LIKED) {
         TrackPage *fetched_likes = NULL;
         const CatalogItem *like_items = liked;
@@ -1379,7 +1366,6 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
         free(fetched_likes);
     }
 
-    /* 4. User playlists. */
     if ((cfg.sources & REC_SOURCE_PLAYLISTS) && playlists && playlist_count > 0) {
         unsigned sample = playlist_count > 2 ? 2 : playlist_count;
         unsigned picked[2] = {0, 0};
@@ -1412,7 +1398,6 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
         }
     }
 
-    /* 5. Saved albums. */
     if ((cfg.sources & REC_SOURCE_ALBUMS) && albums && album_count > 0) {
         unsigned sample = album_count > 2 ? 2 : album_count;
         unsigned picked[2] = {0, 0};

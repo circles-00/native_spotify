@@ -115,7 +115,6 @@ static float round_rect_coverage(float px, float py, float cx, float cy, float h
         return 0.0f;
     }
 
-    // Sample only at the arc; integrate horizontal spans so thin edge pixels aren't quantized to steps.
     float top = py - 0.5f > cy - hy - r ? py - 0.5f : cy - hy - r;
     float bottom = py + 0.5f < cy + hy + r ? py + 0.5f : cy + hy + r;
     float stripe = (bottom - top) / 16.0f;
@@ -217,7 +216,6 @@ static float masked_coverage(const RasterSurface *surface, const RoundShape *sha
         return coverage;
     }
 
-    // Intersect the subpixel spans, not the averaged alphas of separate edges.
     float top = py - 0.5f;
     float bottom = py + 0.5f;
 

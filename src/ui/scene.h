@@ -17,7 +17,6 @@
 #define HISTORY_ROW_HEIGHT 50.0f
 #define DESKTOP_SEARCH_HISTORY_LIMIT 5
 
-/* Library sidebar and right panel sizes. Dragging the library below the midpoint collapses it. */
 #define LIBRARY_COLLAPSED_WIDTH 72.0f
 #define LIBRARY_MIN_WIDTH 190.0f
 #define LIBRARY_MAX_WIDTH 420.0f

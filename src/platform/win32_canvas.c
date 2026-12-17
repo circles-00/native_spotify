@@ -765,7 +765,7 @@ bool windows_buffer_resize(WindowsBuffer *buffer, HDC compatible, int width, int
         buffer->previous = previous;
     }
 
-    // Capture orientation and storage at creation; GetObject can report a positive DIB height.
+    // NOTE: Capture DIB orientation at creation; GetObject can report positive height.
     buffer->bitmap = bitmap;
     buffer->pixels = pixels;
     buffer->width = width;
@@ -948,7 +948,6 @@ bool windows_canvas_present(WindowsCanvas *backend, HDC destination, int width, 
         target->paint = previous;
     }
 
-    // Never expose a background-only frame between downsampling and drawing native text.
     return BitBlt(destination, 0, 0, width, height, backend->frame, 0, 0, SRCCOPY) != 0;
 }
 

@@ -20,7 +20,7 @@
 
 bool platform_init(void) {
 #ifdef __GLIBC__
-    // Keep per-thread arenas and mmap thresholds bounded so multi-MB HTTP/JSON buffers return to the OS.
+    // NOTE: Bound glibc arenas/mmap thresholds so large HTTP/JSON buffers return to the OS.
     mallopt(M_ARENA_MAX, 2);
     mallopt(M_MMAP_THRESHOLD, 128 * 1024);
 #endif
@@ -170,8 +170,7 @@ bool platform_open_url(const char *url) {
     return ok;
 }
 
-// Secrets are stored as plain text files under the user's cache directory (mode 0600 in a 0700
-// directory). This is a deliberate choice so Linux works without a Secret Service provider.
+// NOTE: Plaintext 0600 credentials under cache dir by design (no Secret Service dependency).
 static bool secret_path(const char *account, char *out, size_t capacity) {
     if (!account[0]) {
         return false;

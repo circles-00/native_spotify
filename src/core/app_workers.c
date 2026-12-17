@@ -57,7 +57,6 @@ static bool queued_action(const Worker *worker, Action action) {
     return false;
 }
 
-/* A newer request of the same kind makes a queued one pointless (drags, polls, list loads). */
 static bool supersedes(Action queued, Action incoming) {
     if (incoming == ACTION_BROWSE) {
         return queued == ACTION_BROWSE || queued == ACTION_MORE || queued == ACTION_QUEUE;
@@ -178,7 +177,6 @@ bool app_command_pending(void) {
     return false;
 }
 
-/* Lanes copy the shared tokens; refresh is single-flight because it happens under the token lock. */
 static void lane_begin(Spotify *spotify) {
     platform_token_lock();
     spotify->tokens = app_state.tokens;
@@ -195,7 +193,6 @@ static void lane_begin(Spotify *spotify) {
 static void lane_end(Spotify *spotify) {
     platform_token_lock();
 
-    // A 401 can refresh mid-request; a rejected refresh token wipes the lane copy (session over).
     bool refreshed = spotify->tokens.refresh[0] && spotify->tokens.expires_at > app_state.tokens.expires_at;
     bool revoked = !spotify->tokens.refresh[0] && app_state.tokens.refresh[0] && spotify->last_status == 400;
 
@@ -232,7 +229,6 @@ bool app_signed_in(void) {
     return ok;
 }
 
-/* Returns a valid OAuth access token for hosted local playback, refreshing if expiring soon. */
 bool app_access_token(char *out, size_t capacity) {
     if (!out || capacity < 2) {
         return false;
@@ -328,7 +324,6 @@ static void session_started(Spotify *spotify, unsigned session) {
     app_submit((Job){.action = ACTION_DEVICES});
     app_submit((Job){.action = ACTION_HOME});
 
-    // Desktop keeps Soloist ready from login; on-demand platforms start it with the first play.
     if (!engine_starts_on_play()) {
         engine_start();
     }
@@ -368,7 +363,6 @@ static void run_session(Worker *worker, Job *job) {
             app_state.view.connecting = false;
             app_state.view.loading_intro = false;
 
-            // A missing stored session on startup is not an error worth showing.
             if (job->action == ACTION_CONNECT) {
                 snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", spotify->message);
             }
@@ -392,7 +386,6 @@ static bool engine_ready(void) {
     return app_state.view.engine == ENGINE_READY && app_state.view.engine_device_id[0];
 }
 
-/* Continues a searched song with radio picks through the app's queue, so they never linger in Spotify's. */
 static bool queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session) {
     CatalogItem *tracks = malloc(BROWSE_PAGE_SIZE * sizeof(*tracks));
     unsigned count = tracks ? spotify_radio_tracks(spotify, seed, tracks, BROWSE_PAGE_SIZE) : 0;
@@ -468,7 +461,6 @@ static void run_sync(Spotify *spotify, const Job *job) {
     }
 
     if (job->action == ACTION_SYNC && engine_has_local_playback() && !from_engine) {
-        // Remote discovery must not block the next event from the local socket.
         app_submit((Job){.action = ACTION_SYNC_WEB, .session = job->session});
         return;
     }
@@ -489,7 +481,6 @@ static void run_sync(Spotify *spotify, const Job *job) {
     char previous_uri[sizeof(app_state.view.playback.uri)];
     copy_utf8(previous_uri, sizeof(previous_uri), app_state.view.playback.uri);
 
-    // A command issued after this read started makes the read stale; keep the optimistic state.
     bool engine_changed = engine_revision != app_state.sync.engine_revision;
     bool fresh = job->session == app_state.view.session_revision && job->seq == app_state.command_seq &&
                  !app_command_pending() && (!device[0] || !engine_changed);
@@ -537,7 +528,6 @@ static void run_sync(Spotify *spotify, const Job *job) {
 
         Playback prev = app_state.view.playback;
 
-        // Don't correct the displayed clock for subsecond jitter in a paused sample.
         if (!from_engine && !prev.playing && !playback.playing && prev.position_known && playback.position_known &&
             !strcmp(prev.uri, playback.uri) && !strcmp(prev.device_id, playback.device_id) &&
             llabs((long long)prev.position_ms - playback.position_ms) < 1000) {
@@ -711,7 +701,6 @@ static EngineCommand local_command(Spotify *spotify, const Playback *target, con
 
 bool app_skip_command(Spotify *spotify, const Playback *target, const char *command, unsigned session) {
     EngineCommand result = local_command(spotify, target, command, 0, session);
-    // A timed-out skip may already have run; don't send it twice.
     return result == ENGINE_COMMAND_UNAVAILABLE ? spotify_command(spotify, target, command)
                                                 : result == ENGINE_COMMAND_ACCEPTED;
 }
@@ -780,7 +769,6 @@ void app_run_player(Spotify *spotify, const Job *job) {
     Playback restored_copy = app_state.view.playback;
     Queue restored_queue = app_state.view.queue;
 
-    // New playback goes to this computer unless the listener chose a remote device.
     if (local_pause || (soloist && !target.has_device && job->action == ACTION_PLAY) ||
         ((job->action == ACTION_PLAY_ITEM || job->action == ACTION_RADIO ||
                          (job->action == ACTION_PLAY && restored_now)) &&
@@ -885,7 +873,6 @@ void app_run_player(Spotify *spotify, const Job *job) {
         }
         break;
     case ACTION_PLAY_ITEM: {
-        // Start the chosen song immediately. Playback sync can add search radio after it starts.
         if (job->track_count) {
             accepted = spotify_play_tracks(spotify, &target, job->track_ids, job->track_count);
         } else {
@@ -910,7 +897,6 @@ void app_run_player(Spotify *spotify, const Job *job) {
                            : result == ENGINE_COMMAND_ACCEPTED;
         }
 
-        // If Spotify refuses the Liked Songs context, still play the chosen song.
         if (!accepted && job->browse.kind == BROWSE_SAVED_TRACKS && job->browse.owner_id[0] &&
             (spotify->last_status == 400 || spotify->last_status == 404)) {
             accepted = spotify_play_item(spotify, &target, &job->item, &(BrowseRequest){.kind = BROWSE_SEARCH});
@@ -1041,7 +1027,6 @@ void app_run_player(Spotify *spotify, const Job *job) {
         break;
     }
 
-    // Spotify can reject an already-satisfied play/pause request. Verify before hiding the error.
     if (!accepted && transport(job->action) && target.has_device && spotify->last_status == 403) {
         char message[sizeof(spotify->message)];
         copy_utf8(message, sizeof(message), spotify->message);
@@ -1092,7 +1077,6 @@ void app_run_player(Spotify *spotify, const Job *job) {
             }
         }
 
-        // A successful write can still be followed by a read of the old state.
         if (accepted && target.has_device) {
             if (job->seq == app_state.command_seq && transport(job->action)) {
                 player_sync_expect_playing(&app_state.sync, target.device_id, job->action == ACTION_PLAY,
@@ -1250,13 +1234,11 @@ static void engine_changed(EngineState state, const char *message) {
             job.target = app_state.view.playback;
         }
 
-        // A move to this device waited for Soloist; its device id is known only now.
         if (job.action == ACTION_TRANSFER) {
             copy_utf8(job.device.id, sizeof(job.device.id), app_state.view.engine_device_id);
         }
     }
 
-    // Playback was waiting on Soloist but it needs the listener: show the setup panel.
     if ((state == ENGINE_FAILED || state == ENGINE_NEEDS_KEY) && app_state.has_deferred) {
         app_state.has_deferred = false;
         app_state.view.playback_preparing = false;
@@ -1329,7 +1311,6 @@ bool app_workers_save_key(const char *key, size_t size) {
     platform_unlock();
     app_wake();
 
-    // The credential store can block (e.g. an unlock prompt), so save off the UI thread.
     if (!platform_start_thread(save_key, pending)) {
         platform_wipe(pending, sizeof(*pending));
         free(pending);

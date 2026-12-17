@@ -8,7 +8,7 @@
 #include <string.h>
 #include <wchar.h>
 
-/* Windows.Media ABI. MinGW ships no WinRT projection headers, so the few members used are declared here. */
+// NOTE: Minimal Windows.Media WinRT ABI declarations (missing from MinGW headers).
 
 enum { MEDIA_CLOSED = 0, MEDIA_PLAYING = 3, MEDIA_PAUSED = 4 };
 enum { BUTTON_PLAY = 0, BUTTON_PAUSE = 1, BUTTON_STOP = 2, BUTTON_NEXT = 6, BUTTON_PREVIOUS = 7 };
@@ -143,7 +143,6 @@ static const IID IID_Interop = {0xddb0472d, 0xc911, 0x4a1f, {0x86, 0xd9, 0xdc, 0
 static const IID IID_Agile = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
 static const IID IID_Unknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 
-/* TypedEventHandler<SystemMediaTransportControls, SystemMediaTransportControlsButtonPressedEventArgs>. */
 static const IID IID_ButtonHandler = {
     0x0557e996, 0x7b23, 0x5bae, {0xaa, 0x81, 0xea, 0x0d, 0x67, 0x11, 0x43, 0xa4}};
 
@@ -189,7 +188,6 @@ static HRESULT STDMETHODCALLTYPE handler_query(void *self, REFIID riid, void **o
     return E_NOINTERFACE;
 }
 
-/* The handler is a static object, so reference counting has nothing to free. */
 static ULONG STDMETHODCALLTYPE handler_add_ref(void *self) {
     (void)self;
     return 2;
@@ -200,7 +198,7 @@ static ULONG STDMETHODCALLTYPE handler_release(void *self) {
     return 1;
 }
 
-/* Runs on a system thread; the window thread performs the action. */
+// NOTE: Runs on a WinRT system thread; dispatch actions to the window thread.
 static HRESULT STDMETHODCALLTYPE handler_invoke(void *self, void *sender, ButtonArgs *args) {
     (void)self;
     (void)sender;

@@ -389,31 +389,24 @@ static void test_search_top_context(void) {
          .owner_id = "user123"},
     };
 
-    /* Artist query picks the artist over tracks and user playlists with the same name. */
     const CatalogItem *top = browse_search_top("bjork", tracks, 3, artists, 2, albums, 2, playlists, 2);
     CHECK(top == &artists[0]);
 
-    /* Song query picks the song (even with Remastered suffix) over an obscure homonym artist. */
     top = browse_search_top("Bohemian Rhapsody", tracks, 3, artists, 2, albums, 2, playlists, 2);
     CHECK(top == &tracks[2]);
 
-    /* Song + artist query picks the track over the artist, even when the track is not index 0. */
     top = browse_search_top("joga bjork", tracks, 3, artists, 2, albums, 2, playlists, 2);
     CHECK(top == &tracks[1]);
 
-    /* Single wrapper album with same name as a song loses to the song itself. */
     top = browse_search_top("Jóga", tracks + 1, 1, artists, 1, albums + 1, 1, playlists, 0);
     CHECK(top == &tracks[1]);
 
-    /* Album query with album tracks in context picks the album. */
     top = browse_search_top("Homogenic Björk", tracks, 3, artists, 1, albums, 2, playlists, 2);
     CHECK(top == &albums[0]);
 
-    /* Playlist query picks the playlist over unrelated artists/tracks. */
     top = browse_search_top("lofi beats", tracks, 3, artists, 2, albums, 2, playlists, 2);
     CHECK(top == &playlists[0]);
 
-    /* Explicit operators route context cleanly. */
     top = browse_search_top("album:Post", tracks, 3, artists, 2, albums, 2, playlists, 2);
     CHECK(top == &albums[0] || top == &tracks[0]);
     top = browse_search_top("artist:Bohemian Rhapsody", tracks, 3, artists, 2, albums, 2, playlists, 2);
@@ -421,7 +414,6 @@ static void test_search_top_context(void) {
     top = browse_search_top("label:stereofox", tracks, 3, artists, 2, albums, 2, playlists, 2);
     CHECK(top == &tracks[0]);
 
-    /* Guest artist match works for featured collaborators. */
     CatalogItem collab = {.kind = ITEM_TRACK,
                           .id = "0123456789abcdefghijk9",
                           .title = "Get Lucky",
@@ -462,7 +454,6 @@ static void test_collection_browsing_and_history(void) {
     CHECK(!recent_albums_parse("{\"items\":null}", &page));
     CHECK(!recent_albums_parse("not json", &page));
 
-    // Artist discography filter query URLs
     request = (BrowseRequest){.kind = BROWSE_ARTIST_ALBUMS, .id = ID, .query = "album"};
     CHECK(browse_url(&request, url, sizeof(url)) && strstr(url, "include_groups=album&"));
     snprintf(request.query, sizeof(request.query), "single");
@@ -470,7 +461,6 @@ static void test_collection_browsing_and_history(void) {
     snprintf(request.query, sizeof(request.query), "invalid");
     CHECK(!browse_url(&request, url, sizeof(url)));
 
-    // Followed artists cursor pagination and profile public playlists filtering
     request = (BrowseRequest){.kind = BROWSE_FOLLOWED_ARTISTS};
     CHECK(browse_url(&request, url, sizeof(url)) &&
           !strcmp(url, "https://api.spotify.com/v1/me/following?type=artist&limit=10"));
@@ -509,7 +499,6 @@ static void test_collection_browsing_and_history(void) {
         &request, &page));
     CHECK(page.count == 1 && !strcmp(page.items[0].title, "Public mine"));
 
-    // Album and artist collection metadata parsing
     CollectionInfo info = {0};
     CHECK(collection_parse(
         "{\"type\":\"album\",\"id\":\"" ID "\",\"name\":\"Abbey Road\",\"album_type\":\"album\","
@@ -554,7 +543,6 @@ static void test_full_track_lists(void) {
     CHECK(browse_tracks_url(&liked, url, sizeof(url)) && strstr(url, "me/tracks?limit=50&offset=0"));
     CHECK(!browse_tracks_url(&(BrowseRequest){.kind = BROWSE_SEARCH}, url, sizeof(url)));
 
-    // A local file has no Spotify id: it is skipped but still advances the offset.
     const char *json =
         "{\"items\":[{\"item\":{\"type\":\"track\",\"id\":\"0123456789abcdefghijk1\",\"name\":\"One\","
         "\"artists\":[{\"name\":\"A\"}],\"duration_ms\":1000}},{\"item\":null},"
@@ -571,7 +559,6 @@ static void test_full_track_lists(void) {
     CHECK(!browse_parse_tracks("{\"items\":{}}", &playlist, page));
     free(page);
 
-    // Liked Songs play as the account's Liked Songs context starting at the chosen song.
     CatalogItem song = {.kind = ITEM_TRACK, .id = "0123456789abcdefghijk1", .playable = true};
     BrowseRequest context = {.kind = BROWSE_SAVED_TRACKS, .owner_id = "listener.name"};
     char body[256];

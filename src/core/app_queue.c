@@ -4,14 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/*
- * "Add to queue" keeps songs in the app instead of Spotify's queue, because Spotify offers no way to
- * remove queued songs and they would otherwise outlive any playlist the listener starts next.
- *
- * Songs reach Spotify one at a time, just before they are due: near the end of the current track, or
- * when the listener presses Next. A song that was already handed over but is no longer wanted (the queue
- * was cleared or replaced) is remembered as stale and skipped as soon as Spotify starts it.
- */
+// NOTE: App-managed queue because Spotify's Web API cannot remove queued tracks.
 
 #define HANDOFF_LEAD_MS 20000
 #define STALE_TTL_MS (30 * 60 * 1000)
@@ -58,7 +51,6 @@ static void forget_stale(const char *id) {
     }
 }
 
-/* The song Spotify already holds is no longer wanted; skip it when it comes up. */
 static void abandon_handoff(void) {
     if (!app_state.handoff_id[0]) {
         return;
@@ -135,7 +127,6 @@ bool app_clear_queue(void) {
     return ok;
 }
 
-/* Skips straight to a queued song: the songs ahead of it are dropped, like Spotify does. */
 bool app_play_queued(const char *id) {
     platform_lock();
     unsigned index = find(id);
@@ -162,7 +153,6 @@ bool app_play_queued(const char *id) {
     return ok;
 }
 
-/* Call with the view lock held whenever the listener starts something new: the queue is replaced. */
 void app_replace_up_next_locked(void) {
     abandon_handoff();
     ++app_state.up_next_generation;
@@ -173,7 +163,6 @@ void app_replace_up_next_locked(void) {
     }
 }
 
-/* Call with the view lock held before explicitly playing a song so it is never skipped as stale. */
 void app_explicit_play_locked(const char *id) {
     forget_stale(id);
 }
@@ -220,12 +209,9 @@ static void append_order(const CatalogItem *item) {
     }
 }
 
-/* Call with the view lock held when playback starts from the open list. Spotify only reports about 20
- * upcoming songs, so the queue view continues from the list the listener started instead. */
 void app_capture_play_order_locked(const Job *job) {
     const BrowseRequest *source = &app_state.play_order_source;
 
-    // Jumping to a later song of the playing playlist keeps the order already remembered.
     if (app_state.play_order_follow && app_state.play_order_count && job->item.kind == ITEM_TRACK &&
         job->browse.kind == source->kind && !strcmp(job->browse.id, source->id) && !job->track_count) {
         return;
@@ -250,7 +236,6 @@ void app_capture_play_order_locked(const Job *job) {
         return;
     }
 
-    // Songs sent directly are all Spotify will play; a playlist or album context continues to its end.
     if (job->track_count) {
         if (app_state.play_order_capacity > job->track_count + 32) {
             free(app_state.play_order);
@@ -298,7 +283,6 @@ void app_capture_play_order_locked(const Job *job) {
     }
 }
 
-/* Call with the view lock held after the open list grows, so a playing playlist keeps up as it loads. */
 void app_follow_play_order_locked(bool append) {
     const BrowseRequest *source = &app_state.play_order_source;
     const BrowseRequest *list = &app_state.view.list.request;
@@ -307,7 +291,6 @@ void app_follow_play_order_locked(bool append) {
         return;
     }
 
-    // A reload starts over; the order is rebuilt from the beginning, keeping the current position.
     if (!append) {
         app_state.play_order_count = 0;
         app_state.play_order_followed = 0;
@@ -320,7 +303,6 @@ void app_follow_play_order_locked(bool append) {
     app_state.play_order_followed = app_state.collection_count;
 }
 
-/* Index after the playing song in the remembered order, or false when Spotify is playing something else. */
 static bool order_next(unsigned *next) {
     const Playback *playback = &app_state.view.playback;
     unsigned prefix = !strncmp(playback->uri, "spotify:track:", 14) ? 14
@@ -336,7 +318,6 @@ static bool order_next(unsigned *next) {
     unsigned count = app_state.play_order_count;
     unsigned start = app_state.play_order_pos < count ? app_state.play_order_pos : 0;
 
-    // Search onwards from the last known position so repeated songs resolve to the right occurrence.
     for (unsigned step = 0; step < count; ++step) {
         unsigned index = (start + step) % count;
 
@@ -355,7 +336,6 @@ static bool spotify_row_shown(const CatalogItem *item) {
     return !handed_off && !is_stale(item->id);
 }
 
-/* Call with the view lock held. The listener's songs come first, then the rest of what is playing. */
 unsigned app_queue_total_locked(const Queue *spotify) {
     unsigned next = 0;
 
@@ -372,11 +352,6 @@ unsigned app_queue_total_locked(const Queue *spotify) {
     return app_state.up_next_count + shown;
 }
 
-/*
- * Call with the view lock held. The song Next will play, when it is certain: the listener's own
- * queue, then the order captured when playback started, then Spotify's queue if it was read for
- * the song playing now. With shuffle on only the listener's queue is certain.
- */
 const CatalogItem *app_queue_next_locked(void) {
     const Playback *playback = &app_state.view.playback;
 
@@ -410,7 +385,6 @@ const CatalogItem *app_queue_next_locked(void) {
     return NULL;
 }
 
-/* Call with the view lock held. */
 const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index) {
     if (index < app_state.up_next_count) {
         return &app_state.up_next[index];
@@ -438,7 +412,6 @@ const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index) {
     return NULL;
 }
 
-/* Call with the view lock held. Fills a window of the queue starting near `first` for the snapshot. */
 void app_compose_queue_locked(const Queue *spotify, Queue *out, unsigned first) {
     unsigned total = app_queue_total_locked(spotify);
     Queue composed = {.current = spotify->current, .has_current = spotify->has_current,
@@ -467,7 +440,6 @@ void app_queue_viewport(unsigned first) {
     platform_unlock();
 }
 
-/* Hands the first queued song to Spotify unless one is already on its way. */
 static bool hand_off(Spotify *spotify, const Playback *target, unsigned session) {
     platform_lock();
     bool claim = session == app_state.view.session_revision && app_state.up_next_count &&
@@ -486,7 +458,6 @@ static bool hand_off(Spotify *spotify, const Playback *target, unsigned session)
     platform_lock();
     app_state.handoff_inflight = false;
 
-    // The queue was replaced while Spotify was taking the song, so it is already unwanted.
     if (ok && (generation != app_state.up_next_generation || find(item.id) == app_state.up_next_count)) {
         copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id), item.id);
         abandon_handoff();
@@ -520,7 +491,6 @@ void app_up_next_sync(Spotify *spotify, const Playback *playback, const char *pr
         forget_stale(id);
     }
 
-    // The handed-off song is playing, so it leaves the app's queue.
     if (current && app_state.handoff_id[0] && !strcmp(app_state.handoff_id, id)) {
         remove_at(find(id));
         app_state.handoff_id[0] = 0;
@@ -543,7 +513,6 @@ void app_up_next_sync(Spotify *spotify, const Playback *playback, const char *pr
     }
 }
 
-/* Call with the view lock held. */
 void app_up_next_save_locked(yyjson_mut_doc *doc, yyjson_mut_val *root) {
     yyjson_mut_val *list = yyjson_mut_arr(doc);
 
@@ -579,7 +548,6 @@ static const char *text_field(yyjson_val *entry, const char *key) {
     return value ? value : "";
 }
 
-/* Call with the view lock held. */
 void app_up_next_restore_locked(yyjson_val *root) {
     yyjson_val *list = yyjson_obj_get(root, "up_next");
     app_state.up_next_count = 0;

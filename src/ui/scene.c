@@ -119,7 +119,6 @@ static unsigned utf8_codepoints(const char *text) {
     return count;
 }
 
-/* Whether a song sits in the listener's own queue (the leading rows of the composed queue). */
 bool scene_queued(const View *view, const char *id) {
     for (unsigned i = 0; i < view->queue.count && view->queue.first + i < view->queue.queued; ++i) {
         if (!strcmp(view->queue.items[i].id, id)) {
@@ -167,7 +166,6 @@ Rect scene_song_art(const Scene *scene, HitId id) {
     return (Rect){0};
 }
 
-/* Remote device badge before the profile picture, shown only for another device. */
 static Rect playing_on_rect(const View *view, float right, float left, float center_y) {
     bool other = view->authenticated && view->playback.has_device && view->playback.device[0] &&
                  strcmp(view->playback.device_id, view->engine_device_id) != 0;
@@ -179,7 +177,6 @@ static Rect playing_on_rect(const View *view, float right, float left, float cen
     float text_w = (float)utf8_codepoints(view->playback.device) * 7.0f + 64.0f;
     float width = text_w < 96.0f ? 96.0f : text_w > 230.0f ? 230.0f : text_w;
 
-    // Keep room for the home button and a usable search box.
     if (right - left - width - 12.0f < 46.0f + 220.0f) {
         return (Rect){0};
     }
@@ -545,7 +542,6 @@ static void layout_main_list(Scene *scene, const View *view) {
             hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
         }
 
-        // Search box and sortable column headers for track lists. The app owns the filter unless it is being typed.
         if (scene->focus != HIT_LIST_FILTER) {
             copy_utf8(scene->list_filter, sizeof(scene->list_filter), view->list.filter);
         }
@@ -593,7 +589,6 @@ static void layout_main_list(Scene *scene, const View *view) {
             header_visible);
     }
 
-    // Infinite scroll: fetch the next page well before the listener reaches the end.
     if (view->list.more && !view->list.loading && scene->first_row + shown + 2 * ROW_SLOTS >= count) {
         app_load_more();
     }
@@ -716,13 +711,11 @@ static float clamp_width(float value, float minimum, float maximum) {
     return value < minimum ? minimum : value;
 }
 
-/* The library stays narrow enough that the main view remains usable. */
 float scene_library_max(float width) {
     float maximum = width * .35f;
     return maximum < LIBRARY_MAX_WIDTH ? maximum : LIBRARY_MAX_WIDTH;
 }
 
-/* A docked panel shares the row with the main view; an overlaid one only has to fit the window. */
 float scene_panel_max(float width, float rail) {
     float room = width >= 1080 ? width - rail - CONTENT_MIN_WIDTH : width - rail;
     return room < PANEL_MAX_WIDTH ? room : PANEL_MAX_WIDTH;
@@ -891,12 +884,10 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     }
     scene->login_screen = !scene->intro_screen && !view->authenticated;
 
-    // Nothing starts focused, so Space controls playback until the listener picks a field.
     if (was_login && !scene->login_screen && !scene->intro_screen) {
         scene->focus = HIT_NONE;
     }
 
-    // The app asks for the setup panel when playback needs Soloist and Soloist needs the listener.
     if (scene->setup_revision != view->setup_revision) {
         scene->setup_revision = view->setup_revision;
         scene->setup_popup = true;
@@ -961,7 +952,6 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     hit(scene, HIT_PROFILE, avatar, true);
     hit(scene, HIT_PLAYING_ON, playing_on, playing_on.w > 0);
 
-    // Mix Builder sits in its own section above Library, both expanded and collapsed.
     bool expanded = !scene->library_collapsed;
     hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);
     hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 56, expanded ? rail - 50 : rail - 22, 30}, true);

@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-/* Keep the library roots separate from the rotating set of recently opened collections. */
 static int first_slot(const BrowseRequest *request) {
     if (request->offset || request->after[0]) {
         return -1;

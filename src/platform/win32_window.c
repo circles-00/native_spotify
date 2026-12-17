@@ -86,7 +86,6 @@ static HICON make_thumb_icon(Icon icon) {
         windows_canvas_begin(&renderer, &buffer, 1.0f, &canvas);
         canvas_icon(&canvas, icon, (Rect){0, 0, (float)width, (float)height}, 0xffffffffu);
 
-        // The canvas blends onto RGB; convert white-on-black coverage into premultiplied icon pixels.
         for (size_t i = 0; i < count; ++i) {
             uint32_t alpha = pixels[i] & 0xff;
             pixels[i] = (alpha << 24) | (alpha * 0x010101u);
@@ -161,7 +160,6 @@ static void update_thumb_buttons(void) {
 }
 
 static void sync_timer(void) {
-    // The taskbar preview is still interactive while the window is minimized.
     int delay = app_tick(!IsIconic(window) || thumb_added || mini_window);
 
     if (delay < 0) {
@@ -760,7 +758,6 @@ static void sync_mini_window(void) {
 }
 
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
-    // Explorer sends this again when it recreates the taskbar.
     if (taskbar_created && message == taskbar_created) {
         thumb_added = false;
 
@@ -790,7 +787,6 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         DefWindowProcW(hwnd, message, wparam, lparam);
 
         if (!lyrics_fullscreen && !IsIconic(hwnd)) {
-            // Keep the native side/bottom resize frame, but let the app own the caption.
             client->top = top + (IsZoomed(hwnd) ? top_frame(GetDpiForWindow(hwnd)) : 0);
         }
 
@@ -844,8 +840,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         return 0;
 
     case WM_APPCOMMAND: {
-        // With system media controls on, media keys reach them through the shell; handling them here too
-        // would run each press twice.
+        // NOTE: Skip media keys when SMTC is active to avoid handling each press twice.
         if (win32_media_active()) {
             break;
         }
@@ -1061,7 +1056,6 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
             }
         }
 
-        // Holding Space must not toggle playback over and over.
         bool repeated = (lparam & (1 << 30)) != 0;
 
         if (wparam == VK_SPACE && repeated && !ui_controller_is_editing(&controller)) {

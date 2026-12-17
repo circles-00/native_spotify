@@ -1,7 +1,3 @@
-/*
- * JNI boundary between the Compose UI and the shared C core. Kotlin sends typed commands
- * and reads bounded JSON snapshots; it never sees core structs or pointers.
- */
 #include "android_host.h"
 #include "app.h"
 #include "canvas.h"
@@ -33,7 +29,6 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-/* Copies a Java string into a fixed buffer as UTF-8; false if it does not fit. */
 static bool text(JNIEnv *env, jstring source, char *out, size_t capacity) {
     out[0] = 0;
 
@@ -71,13 +66,10 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_start(JNIEnv *env, 
         return JNI_FALSE;
     }
 
-    // One core per process: activity recreation must not create a second session.
     pthread_mutex_lock(&start_lock);
     bool first = !started;
 
     if (first && android_set_data_dir(path) && platform_init()) {
-        // In-app Android playback uses a headless WebView running the Spotify Web Playback SDK,
-        // authenticated directly via the core's OAuth token (no Soloist key or Termux required).
         engine_set_options((EngineOptions){.device_name = "Native Spotify Phone",
                                            .hosted = true,
                                            .no_key = true,
@@ -155,7 +147,6 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_search(JNIEnv *env,
     return app_search(value, (SearchFilter)filter) ? JNI_TRUE : JNI_FALSE;
 }
 
-/* Library destinations only; search and item pages have their own entry points. */
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_browse(JNIEnv *env, jobject self, jint kind) {
     (void)env;
     (void)self;
@@ -170,7 +161,6 @@ static void copy_field(yyjson_val *object, const char *key, char *out, size_t ca
     copy_utf8(out, capacity, value ? value : "");
 }
 
-/* Rebuilds an item Kotlin received in a snapshot. Ids are validated where they are used. */
 static bool item_from_json(JNIEnv *env, jstring source, CatalogItem *item) {
     *item = (CatalogItem){0};
 
@@ -212,7 +202,6 @@ static bool item_from_json(JNIEnv *env, jstring source, CatalogItem *item) {
     return ok;
 }
 
-/* Opens a collection, artist or profile page. */
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_open(JNIEnv *env, jobject self, jstring json) {
     (void)self;
     CatalogItem item;
@@ -225,7 +214,6 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_open(JNIEnv *env, j
     return app_open_item(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
-/* Plays a song inside the list it was picked from, exactly as a desktop click does. */
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_play(JNIEnv *env, jobject self, jstring json) {
     (void)self;
     CatalogItem item;
@@ -319,7 +307,6 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playPopular(JNIEnv 
     return index >= 0 && app_play_popular((unsigned)index) ? JNI_TRUE : JNI_FALSE;
 }
 
-/* Transport buttons; only the playback actions are accepted here. */
 JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_action(JNIEnv *env, jobject self, jint action) {
     (void)env;
     (void)self;
@@ -332,7 +319,6 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_action(JNIEnv *env, job
     }
 }
 
-/* Seeks to a fraction of the song in thousandths, as the desktop scrubber does. */
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_seek(JNIEnv *env, jobject self, jint fraction) {
     (void)env;
     (void)self;
@@ -348,7 +334,6 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_seekLyric(JNIEnv *e
                : JNI_FALSE;
 }
 
-/* Runs the core's timers; returns milliseconds until it needs to run again, or -1 for none. */
 JNIEXPORT jint JNICALL Java_app_nativespotify_NativeCore_tick(JNIEnv *env, jobject self, jboolean visible) {
     (void)env;
     (void)self;
@@ -368,7 +353,6 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_devicesVisible(JNIEnv *
     app_devices_visible(visible);
 }
 
-/* Moves playback to a Spotify Connect device, named by its id rather than a row position. */
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_transferTo(JNIEnv *env, jobject self,
                                                                         jstring id) {
     (void)self;
@@ -405,7 +389,6 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_volume(JNIEnv *env,
     return percent >= 0 && percent <= 100 && app_volume((unsigned)percent) ? JNI_TRUE : JNI_FALSE;
 }
 
-/* Quit on the phone stops Soloist; the next play starts it again. */
 JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_engineStop(JNIEnv *env, jobject self) {
     (void)env;
     (void)self;
@@ -992,7 +975,6 @@ static void add_lyrics(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *vi
     yyjson_mut_obj_add_int(doc, object, "state", current ? lyrics->state : LYRICS_LOADING);
     yyjson_mut_obj_add_str(doc, object, "uri", lyrics->uri);
 
-    // The highlighted line is the core's choice for the snapshot's playback position.
     int active = current && lyrics->state == LYRICS_SYNCED
                      ? lyrics_active_line(lyrics, view->playback.position_ms)
                      : -1;
@@ -1011,7 +993,6 @@ static void add_lyrics(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *vi
     }
 }
 
-/* Builds the UI's read-only view of the core. Sizes are bounded by the core's fixed windows. */
 JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *env, jobject self) {
     (void)self;
     View *view = malloc(sizeof(*view));
@@ -1132,7 +1113,6 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_str(doc, root, "engineMessage", view->engine_message);
     yyjson_mut_obj_add_uint(doc, root, "setupRevision", view->setup_revision);
 
-    // The core chooses the search top result the same way on desktop.
     if (view->list.request.kind == BROWSE_SEARCH && view->list.loaded) {
         const CatalogItem *top =
             browse_search_top(view->list.request.query, view->list.rows, view->list.rows_count,
@@ -1161,7 +1141,6 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
 JNIEXPORT jintArray JNICALL Java_app_nativespotify_NativeBrand_pixels(JNIEnv *jni, jobject self, jint size) {
     (void)self;
 
-    // Bound the request so a bad caller cannot ask for an enormous allocation.
     if (size <= 0 || size > 1024) {
         return NULL;
     }
@@ -1197,11 +1176,6 @@ static void icon_ellipse(void *context, Rect rect, bool fill, float width, Color
     canvas_raster_ellipse(context, rect, fill, width, value);
 }
 
-/*
- * Draws one desktop icon with the shared rasterizer and returns an alpha mask (white with
- * coverage as alpha) so Compose can tint it. `size` is in desktop units and `scale` maps
- * them to pixels, which keeps stroke weights the same as on the desktop.
- */
 JNIEXPORT jintArray JNICALL Java_app_nativespotify_NativeIcons_render(JNIEnv *jni, jobject self, jint icon,
                                                                       jfloat size, jfloat scale) {
     (void)self;
@@ -1228,7 +1202,6 @@ JNIEXPORT jintArray JNICALL Java_app_nativespotify_NativeIcons_render(JNIEnv *jn
     Canvas canvas = {.context = &surface, .box = icon_box, .path = icon_path, .ellipse = icon_ellipse};
     canvas_icon(&canvas, (Icon)icon, (Rect){0.0f, 0.0f, size, size}, 0xffffff);
 
-    // White on black: the red channel is the coverage.
     for (size_t i = 0; i < count; ++i) {
         uint32_t coverage = (pixels[i] >> 16) & 0xffu;
         pixels[i] = (coverage << 24) | 0xffffffu;

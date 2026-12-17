@@ -41,7 +41,6 @@ static void load_settings(void) {
         app_state.view.settings.search_radio = yyjson_get_bool(search_radio);
     }
 
-    // The scene clamps widths to the window, so only reject values that are not sizes at all.
     if (yyjson_is_num(library_width) && yyjson_get_num(library_width) >= 0 &&
         yyjson_get_num(library_width) < 4096) {
         app_state.view.settings.library_width = (float)yyjson_get_num(library_width);
@@ -316,7 +315,6 @@ bool app_set_search_radio(bool enabled) {
     return true;
 }
 
-/* Saved when a drag or collapse ends, not while dragging, so the file is written once per change. */
 void app_set_layout(float library_width, bool library_collapsed, float panel_width) {
     platform_lock();
     AppSettings *settings = &app_state.view.settings;
@@ -916,7 +914,6 @@ void app_shutdown(void) {
     engine_stop();
 }
 
-/* Applies a command's expected result immediately; the confirming read reconciles it. */
 void app_optimistic(const Job *job) {
     uint64_t now = platform_milliseconds();
     Playback *playback = &app_state.view.playback;
@@ -983,7 +980,6 @@ void app_optimistic(const Job *job) {
         break;
     }
     case ACTION_PREVIOUS:
-        // The device decides whether Previous restarts or goes back a track.
         break;
     case ACTION_PLAY_ITEM:
         copy_utf8(playback->title, sizeof(playback->title), job->item.title);
@@ -1221,7 +1217,6 @@ void app_action(Action action) {
     bool needs_setup = action == ACTION_PLAY && !job.target.has_device &&
                        (app_state.view.engine == ENGINE_NEEDS_KEY || app_state.view.engine == ENGINE_FAILED);
 
-    // If playback is still starting up (or auth is finishing), queue Play and run it the moment the engine is ready.
     bool engine_preparing = app_state.view.engine == ENGINE_DOWNLOADING ||
                             app_state.view.engine == ENGINE_STARTING ||
                             app_state.view.engine == ENGINE_PAIRING;
@@ -1412,7 +1407,6 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
     bool devices = watch_devices && now >= app_state.next_devices_ms;
 
     if (poll) {
-        // Hold off further polls until this one completes and reschedules.
         app_state.sync.next_ms = now + 30000;
     }
 
@@ -1526,7 +1520,6 @@ static bool play_item_in_context(const CatalogItem *item, bool use_list) {
     return play_item_with(item, &browse, use_list);
 }
 
-/* Plays an upcoming song from the queue view, staying inside the playlist or album it belongs to. */
 bool app_play_upcoming(const CatalogItem *item) {
     platform_lock();
     BrowseRequest source = app_state.play_order_source;
@@ -1547,7 +1540,6 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
     BrowseKind kind = job.browse.kind;
     bool arranged = use_list && (app_state.view.list.sort != LIST_SORT_NONE || app_state.view.list.filter[0]);
 
-    // Liked Songs in their own order play as Spotify's Liked Songs context, so playback covers all of them.
     bool collection = kind == BROWSE_SAVED_TRACKS && !arranged && item->kind == ITEM_TRACK &&
                       app_state.view.profile.loaded && browse_user_id_valid(app_state.view.profile.id);
 
@@ -1555,7 +1547,6 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
         copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.profile.id);
     }
 
-    // Lists without a playable Spotify context, or shown in a different order, play their rows directly.
     if (use_list && item->kind == ITEM_TRACK && !collection &&
         (kind == BROWSE_SONG_RADIO || kind == BROWSE_SAVED_TRACKS || kind == BROWSE_ARTIST_LIKES ||
          (kind == BROWSE_PLAYLIST_TRACKS && arranged))) {
@@ -1578,7 +1569,6 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
                      (app_state.view.engine == ENGINE_OFF && app_state.view.authenticated);
 
     if (app_state.view.authenticated && (local || remote || preparing || job.target.has_device)) {
-        // Starting something new replaces whatever the listener had queued.
         app_replace_up_next_locked();
         app_explicit_play_locked(job.item.id);
         app_capture_play_order_locked(&job);
@@ -1599,7 +1589,6 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
 
     bool start_engine = app_state.view.engine == ENGINE_OFF && app_state.view.authenticated;
 
-    // Soloist is still getting ready: remember the choice and play it the moment it is.
     if (!local && !remote && preparing) {
         app_state.deferred = job;
         app_state.has_deferred = true;
@@ -1652,7 +1641,6 @@ bool app_open_item(const CatalogItem *item) {
     return item_can_play(item) && play_item(item);
 }
 
-/* Call with the view lock held. The newest intent wins while earlier writes settle. */
 static bool visible_song_like(const char *id, bool confirmed) {
     const PendingLike *latest = NULL;
 
@@ -1863,7 +1851,6 @@ bool app_rec_play_preview(unsigned start_index) {
     return command(job);
 }
 
-/* Plays the open track list from its first playable row, in the order it is shown. */
 bool app_play_list(void) {
     CatalogItem item = {0};
     platform_lock();
@@ -1917,10 +1904,6 @@ bool app_transfer(void) {
     return ok && app_submit(job);
 }
 
-/*
- * Moves playback to this app's own Soloist. An on-demand Soloist starts first and the move
- * waits for it like a deferred play; one that needs setup asks for the setup panel.
- */
 bool app_transfer_here(void) {
     platform_lock();
     Job job = {.action = ACTION_TRANSFER, .target = app_state.view.playback};
@@ -1958,7 +1941,6 @@ bool app_transfer_here(void) {
     return waiting;
 }
 
-/* Selects a device and moves playback to it in one step. */
 bool app_transfer_to(int index) {
     return app_select_device(index) && app_transfer();
 }
@@ -2111,7 +2093,6 @@ bool app_set_client_id(const char *client_id) {
     return true;
 }
 
-/* Stops Soloist but keeps the key; an on-demand engine starts again with the next play. */
 void app_engine_stop(void) {
     engine_stop();
 
@@ -2143,7 +2124,6 @@ void app_library_filter(const char *text) {
 void app_dismiss_status(const View *shown) {
     platform_lock();
 
-    // A worker may have replaced the notice since the last frame.
     bool current = shown->session_revision == app_state.view.session_revision &&
                    !strcmp(shown->status, app_state.view.status);
 

@@ -2,7 +2,6 @@ package app.nativespotify
 
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Status of the in-app Android WebView playback engine. */
 internal enum class EngineStep { Idle, Starting, Ready, Failed }
 
 internal data class EngineStatus(

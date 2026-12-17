@@ -66,7 +66,6 @@ void home_scene_layout(Scene *scene, const View *view) {
     float shelf_y = 60 + ((count + columns - 1) / columns) * 64 + 18;
     unsigned shelf_columns = home_shelf_columns(width);
 
-    // Align outer artwork edges with the shortcuts. The 8 px hover padding sits outside the artwork.
     float card = home_card_width(width, shelf_columns);
 
     float headings[HOME_SHELF_COUNT];

@@ -76,7 +76,6 @@ static void test_devices_and_paths(void) {
     snprintf(devices.items[2].name, sizeof(devices.items[2].name), "%s", ENGINE_DEVICE_NAME);
     snprintf(devices.items[2].id, sizeof(devices.items[2].id), "b");
 
-    // A listed device without an ID cannot be targeted, so the next match wins.
     CHECK(engine_find_device(&devices) == 2);
     devices.count = 1;
     CHECK(engine_find_device(&devices) == -1);
@@ -116,7 +115,6 @@ static void test_processes(const char *executable) {
                             "quote\"inside", "trailing\\",       NULL};
     const char *wait[] = {executable, "--process-wait", NULL};
 
-    // Soloist exits with code 10 when its build expires; the engine relies on seeing that code.
     Exit result = {-1, 0};
     PlatformProcess *process = platform_process_start(executable, expire, exited, &result);
     CHECK(process != NULL);
@@ -134,7 +132,6 @@ static void test_processes(const char *executable) {
     CHECK(calls == 1 && result.code == 10);
     platform_process_stop(process);
 
-    // Stopping an owned process ends it promptly and does not report an unexpected exit.
     result = (Exit){-1, 0};
     process = platform_process_start(executable, wait, exited, &result);
     CHECK(process != NULL);
@@ -173,7 +170,6 @@ static void test_files(void) {
     CHECK(platform_file_exists(file));
     CHECK(platform_read_file(file, text, sizeof(text)) && !strcmp(text, "1800000000"));
 
-    // A real archive laid out like Soloist's release, extracted with the platform's own tool.
     char command[1024];
     char archive[512];
     char target[512];

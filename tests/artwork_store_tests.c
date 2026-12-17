@@ -29,7 +29,6 @@ int main(void) {
         entry->image.pixels[0] = i;
     }
 
-    // Every cover visible in this frame survives, including covers beyond the old 24-slot limit.
     CHECK(!artwork_store_request(&store, "https://i.scdn.co/image/overflow", 0));
 
     for (unsigned pass = 0; pass < 3; ++pass) {
@@ -66,7 +65,6 @@ int main(void) {
     CHECK(loading < ARTWORK_CACHE_LIMIT);
     store.entries[loading].state = ART_LOADING;
 
-    // Fast scrolling replaces stale queued work, not a download that is currently writing its slot.
     for (unsigned i = 0; i < ARTWORK_CACHE_LIMIT * 3; ++i) {
         ++store.frame;
         char url[128];
@@ -81,7 +79,6 @@ int main(void) {
     CHECK(artwork_store_next(&store) == ARTWORK_CACHE_LIMIT);
     CHECK(artwork_store_bytes(&store) == 0);
 
-    /* Byte-budget eviction removes stale unpinned artwork while keeping active frame entries. */
     const unsigned tile_side = ARTWORK_SIDE_LIMIT;
     const size_t tile_bytes = (size_t)tile_side * tile_side * sizeof(uint32_t);
     const unsigned soft_tiles = (unsigned)(ARTWORK_BYTES_LIMIT / tile_bytes);
@@ -110,7 +107,6 @@ int main(void) {
     artwork_store_clear(&store);
     CHECK(artwork_store_bytes(&store) == 0);
 
-    /* Stale off-screen artwork is pruned down to the idle budget while recent pins remain ready. */
     store.frame = 1;
 
     for (unsigned i = 0; i < idle_tiles + 8; ++i) {
@@ -141,7 +137,6 @@ int main(void) {
     artwork_store_clear(&store);
     CHECK(artwork_store_bytes(&store) == 0);
 
-    /* A dense desktop frame (Home + left library sidebar + right queue panel) fits without failing. */
     store.frame = 1;
 
     for (unsigned i = 0; i < 64; ++i) {
@@ -158,7 +153,6 @@ int main(void) {
     artwork_store_clear(&store);
     CHECK(artwork_store_bytes(&store) == 0);
 
-    /* When active-frame pinned covers already fill the hard budget, new pixel storage is rejected. */
     store.frame = 3;
 
     for (unsigned i = 0; i < ARTWORK_CACHE_LIMIT; ++i) {

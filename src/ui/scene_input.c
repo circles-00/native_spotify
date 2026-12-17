@@ -89,7 +89,6 @@ static float clamp_edge(float value, float minimum, float maximum) {
     return value < minimum ? minimum : value;
 }
 
-/* Stored widths stay within what layout can show, so dragging back never has a dead zone. */
 static void resize_motion(Scene *scene, float x) {
     float edge = x - scene->resize_grab;
 
@@ -99,7 +98,6 @@ static void resize_motion(Scene *scene, float x) {
         return;
     }
 
-    // Past the midpoint between the collapsed strip and the narrowest library, the library snaps.
     scene->library_collapsed = edge < (LIBRARY_COLLAPSED_WIDTH + LIBRARY_MIN_WIDTH) / 2;
 
     if (!scene->library_collapsed) {
@@ -233,7 +231,6 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         return;
     }
 
-    // Grab the edge where it was pressed so it does not jump to the pointer.
     if (scene_resize_hit(target)) {
         float edge = target == HIT_PANEL_RESIZE ? scene->side_panel.x : scene->sidebar.x + scene->sidebar.w;
         scene->dragging = target;
@@ -790,13 +787,11 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
             return true;
         }
 
-        // Space types into the field through the text path; it must not also reach the shortcuts below.
         if (scene->focus == HIT_SEARCH || key == KEY_SPACE) {
             return true;
         }
     }
 
-    // Like Spotify, Space toggles playback anywhere outside a text field instead of pressing the focus.
     if (key == KEY_SPACE) {
         if (scene->login_screen || scene->intro_screen || scene->setup_popup || scene->menu.open) {
             return false;
@@ -845,7 +840,6 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
 
         app_select(next);
 
-        // Layout scrolls the selection into view; focus follows its slot.
         unsigned slot = (unsigned)next >= scene->first_row ? (unsigned)next - scene->first_row : 0;
         scene->focus = (HitId)(HIT_ROW_FIRST + (slot < ROW_SLOTS ? slot : ROW_SLOTS - 1));
         return true;

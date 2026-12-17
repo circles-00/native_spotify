@@ -75,13 +75,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** What a page does with a song: play it, or open its actions sheet. */
 internal class SongActions(val play: (Item) -> Unit, val more: (Item) -> Unit)
 
-/**
- * Keeps the core's row window following the scroll position and asks for the next page
- * near the end, the same contract the desktop list uses.
- */
 @Composable
 internal fun FollowWindow(state: LazyListState, list: ListState, header: Int, library: Boolean = false) {
     val current by rememberUpdatedState(list)
@@ -115,7 +110,6 @@ internal fun LazyListScope.rows(list: ListState, numbered: Boolean, actions: Son
     }
 }
 
-/** Desktop-matching skeleton row (src/ui/skeleton.h): cover block + two rounded text bars. */
 @Composable
 internal fun SkeletonRow(circle: Boolean = false) {
     Row(
@@ -136,7 +130,6 @@ internal fun SkeletonRow(circle: Boolean = false) {
     }
 }
 
-/** Desktop-matching horizontal row of skeleton shelf cards (src/ui/skeleton.h). */
 @Composable
 internal fun SkeletonShelfRow(circle: Boolean = false, count: Int = 4) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -203,7 +196,6 @@ internal const val LIBRARY_PLAYLISTS = "playlists"
 internal const val LIBRARY_ALBUMS = "albums"
 internal const val LIBRARY_ARTISTS = "artists"
 
-/** Your Library: playlists from the core's library rail, or saved albums and followed artists. */
 @Composable
 internal fun LibraryScreen(core: CoreState, section: String, setSection: (String) -> Unit, openLiked: () -> Unit,
                            actions: SongActions, open: (Item) -> Unit) {
@@ -215,7 +207,6 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted
     var libraryQuery by rememberSaveable { mutableStateOf("") }
 
-    // Playlists come with the session; albums and artists are browsed on demand.
     LaunchedEffect(section) {
         if (section != LIBRARY_PLAYLISTS) {
             Core.browse(wanted)
@@ -319,7 +310,6 @@ private fun PlayButton(enabled: Boolean, play: () -> Unit) {
     }
 }
 
-/** Clean Spotify-style full-width filter + sort bar for playlists and Liked Songs. */
 @Composable
 private fun FilterSortBar(list: ListState) {
     var menu by remember { mutableStateOf(false) }
@@ -411,10 +401,6 @@ private fun FilterSortBar(list: ListState) {
     }
 }
 
-/**
- * Albums, playlists, Liked Songs, song radio and an artist's liked songs: a header, the play
- * and save controls, playlist editing for owned playlists, then the core's song list.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit, onDeleted: () -> Unit = {}) {
@@ -521,7 +507,6 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     PlayButton(list.count > 0) {
-                        // As on desktop: an unsorted playlist plays as a Spotify playlist, other lists as shown.
                         val arranged = list.sort != BuildConfig.LIST_SORT_NONE || list.filter.isNotEmpty()
 
                         when {
@@ -616,7 +601,6 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
 private val discography = listOf("All" to 0, "Albums" to 1, "Singles and EPs" to 2)
 private val groups = listOf("", "album", "single")
 
-/** Artist page: header, popular songs, the link to your liked songs by them, then the discography. */
 @Composable
 internal fun ArtistScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit, openLikes: (Item) -> Unit) {
     val state = rememberLazyListState()
@@ -682,7 +666,6 @@ internal fun ArtistScreen(core: CoreState, actions: SongActions, open: (Item) ->
     }
 }
 
-/** Account details and public playlists. */
 @Composable
 internal fun ProfileScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit) {
     val state = rememberLazyListState()
@@ -721,7 +704,6 @@ private const val SONG_ADD_PENDING = 1
 private const val SONG_ADD_DONE = 2
 private const val SONG_ADD_FAILED = 3
 
-/** Song picker for adding tracks to an owned playlist, using the core's search + write feedback. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddSongsSheet(core: CoreState, playlistId: String, playlistTitle: String, dismiss: () -> Unit) {
@@ -822,7 +804,6 @@ internal fun AddSongsSheet(core: CoreState, playlistId: String, playlistTitle: S
     }
 }
 
-/** Playlist picker for adding any track to one of your owned playlists. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddToPlaylistSheet(core: CoreState, track: Item, dismiss: () -> Unit) {

@@ -40,7 +40,6 @@ static unsigned clamp_u(unsigned value, unsigned minimum, unsigned maximum) {
     return value;
 }
 
-/* Extracts the primary artist name in lowercase ASCII for deduplication and artist spacing. */
 static void normalize_primary_artist(const char *detail, char *out, size_t capacity) {
     size_t pos = 0;
 
@@ -74,7 +73,6 @@ static void normalize_primary_artist(const char *detail, char *out, size_t capac
     out[pos] = 0;
 }
 
-/* Strips common remaster/live suffixes in parentheses or after " - " to avoid duplicate songs. */
 static void normalize_title(const char *title, char *out, size_t capacity) {
     size_t pos = 0;
 
@@ -464,7 +462,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
     float target_pop = (float)cfg.popularity;
     float era_factor = (float)cfg.era_weight / 100.0f;
 
-    /* Compute target release year from seeds (or recent tracks as fallback). */
     unsigned year_sum = 0;
     unsigned year_count = 0;
 
@@ -522,7 +519,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
         float score = 50.0f;
 
-        /* Multi-source co-occurrence: tracks surfaced by several signals rank higher. */
         unsigned extra_hits = cand->occurrences > 1 ? cand->occurrences - 1 : 0;
 
         if (extra_hits > 4) {
@@ -531,18 +527,15 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
         score += (float)extra_hits * 7.5f;
 
-        /* Cross-seed intersection: tracks bridging 2+ distinct seeds get a major relevance boost. */
         unsigned seed_bridges = popcount_u(cand->seed_mask);
 
         if (seed_bridges >= 2) {
             score += (float)(seed_bridges - 1) * 18.0f;
         }
 
-        /* Playlist neighborhood proximity: tracks sequenced right next to a seed in playlists. */
         unsigned prox = cand->neighbor_hits > 4 ? 4 : cand->neighbor_hits;
         score += (float)prox * 8.0f;
 
-        /* Release-era alignment when both seed era and track release year are known. */
         if (target_year > 0.0f && era_factor > 0.01f) {
             unsigned track_year = rec_parse_year(track->release_date);
 
@@ -558,7 +551,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             }
         }
 
-        /* Explicit API / custom seed relevance bonus. */
         if (cand->source_flags & REC_CAND_API) {
             score += 12.0f;
         }
@@ -567,7 +559,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             score += 14.0f;
         }
 
-        /* Familiarity vs. discovery trade-off. */
         float familiarity = 0.0f;
 
         if (is_liked) {
@@ -586,7 +577,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             familiarity = 2.2f;
         }
 
-        /* Low discovery rewards familiarity; high discovery rewards novel artists and unheard tracks. */
         score += (1.0f - discovery) * familiarity * 15.0f;
         score += discovery * (2.2f - familiarity) * 11.0f;
 
@@ -594,7 +584,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             score -= discovery * 14.0f;
         }
 
-        /* Popularity alignment + gentle dampening of generic mega-hits when exploring. */
         if (track->popularity > 0) {
             float diff = fabsf((float)track->popularity - target_pop);
             score += (1.0f - diff / 100.0f) * 18.0f;
@@ -604,12 +593,10 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             }
         }
 
-        /* Guest collaborations add organic cross-artist discovery when discovery is high. */
         if (track->guest_artists[0]) {
             score += discovery * 5.0f;
         }
 
-        /* Small deterministic tie-breaker jitter so regenerations feel fresh without breaking ranking. */
         uint32_t h = mix_hash(context->random_seed, track->id);
         float jitter = (float)(h & 1023u) / 1023.0f;
         score += jitter * 4.5f;
@@ -638,7 +625,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
     char prev_artist_1[96] = {0};
     char prev_artist_2[96] = {0};
 
-    /* Greedy diversity-aware selection with artist spacing; relax artist cap only if pool runs short. */
     for (unsigned pass = 0; pass < 2 && result->count < target_count; ++pass) {
         bool enforce_cap = pass == 0;
 
@@ -666,7 +652,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
                 float adjusted = scored[i].score;
 
-                /* Penalize consecutive or near-consecutive tracks by the same artist. */
                 if (scored[i].artist_key[0]) {
                     if (!strcmp(scored[i].artist_key, prev_artist_1)) {
                         adjusted -= 22.0f;
@@ -674,7 +659,6 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
                         adjusted -= 10.0f;
                     }
 
-                    /* Slight diminishing return per repeat of the same artist when diversity is high. */
                     adjusted -= (float)used * ((float)cfg.diversity / 100.0f) * 6.0f;
                 }
 

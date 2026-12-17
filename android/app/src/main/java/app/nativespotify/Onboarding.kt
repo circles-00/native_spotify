@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Desktop palette roles, generated from src/ui/dark_palette.h at build time. */
 internal object Palette {
     val body = Color(BuildConfig.DARK_BODY)
     val chrome = Color(BuildConfig.DARK_CHROME)
@@ -99,7 +98,6 @@ internal object Palette {
     val coverNeutral = Color(BuildConfig.DARK_COVER_NEUTRAL)
 }
 
-/** Shared bundled Inter typeface, matching the desktop client. */
 internal val AppFont = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_regular, FontWeight.Medium),
@@ -119,7 +117,6 @@ internal fun NativeTheme(content: @Composable () -> Unit) {
         surfaceVariant = Palette.tile, onSurfaceVariant = Palette.muted,
         secondaryContainer = Palette.selected, onSecondaryContainer = Palette.text,
         outline = Palette.outline, outlineVariant = Palette.border,
-        // Material 3 surface tiers, from the darkest page to raised sheets and menus.
         surfaceContainerLowest = Palette.body, surfaceContainerLow = Palette.chrome,
         surfaceContainer = Palette.chrome, surfaceContainerHigh = Palette.tile,
         surfaceContainerHighest = Palette.hover,
@@ -149,7 +146,6 @@ internal fun NativeTheme(content: @Composable () -> Unit) {
 internal object NativeBrand {
     init { System.loadLibrary("native_spotify_android") }
 
-    /** The desktop window icon, rasterized by the shared C code as ARGB rows. */
     external fun pixels(size: Int): IntArray?
 }
 
@@ -174,7 +170,6 @@ private fun style(size: Int, bold: Boolean = false, color: Color = Palette.text)
     fontFamily = AppFont, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     color = color, textAlign = TextAlign.Center)
 
-/** Shown while the saved session is checked and the first page loads, like the desktop intro. */
 @Composable
 internal fun IntroScreen(authenticated: Boolean) {
     val label = if (authenticated) "Loading your music…" else "Connecting to Spotify…"
@@ -196,7 +191,6 @@ internal fun IntroScreen(authenticated: Boolean) {
     }
 }
 
-/** The desktop's sliding pill. It only runs while this screen is visible. */
 @Composable
 private fun LoadingBar() {
     val phase by rememberInfiniteTransition(label = "intro").animateFloat(0f, 1f,
@@ -299,7 +293,6 @@ internal fun LoginScreen(
     }
 }
 
-/** Desktop pill buttons: white with black text when filled, otherwise a dark control pill. */
 @Composable
 internal fun PillButton(label: String, filled: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
                         onClick: () -> Unit) {

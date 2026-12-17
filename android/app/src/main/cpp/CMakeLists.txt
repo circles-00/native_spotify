@@ -4,7 +4,6 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(repo ${CMAKE_CURRENT_SOURCE_DIR}/../../../../..)
 
-# The same shared core the desktop builds, plus the Android platform adapter.
 add_library(native_spotify_android SHARED
     bridge.c
     ${repo}/src/core/core.c

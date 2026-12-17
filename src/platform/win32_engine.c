@@ -19,7 +19,6 @@ bool platform_make_dir(const char *path) {
         return false;
     }
 
-    // Create missing parents; skip the drive or UNC prefix.
     for (wchar_t *p = partial + 3; *p; ++p) {
         if (*p != L'\\') {
             continue;
@@ -41,7 +40,6 @@ bool platform_make_dir(const char *path) {
 bool platform_data_dir(char *out, size_t capacity) {
     PWSTR base = NULL;
 
-    // %LOCALAPPDATA% is per user and not readable by other standard accounts.
     if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_CREATE, NULL, &base))) {
         return false;
     }
@@ -203,7 +201,6 @@ bool platform_download(const char *url, const char *path, size_t limit) {
     return ok;
 }
 
-/* Quotes one argument following the CommandLineToArgvW / CRT parsing rules. */
 static bool quote_argument(wchar_t *out, size_t capacity, size_t *length, const wchar_t *argument) {
     size_t used = *length;
 
@@ -225,7 +222,6 @@ static bool quote_argument(wchar_t *out, size_t capacity, size_t *length, const 
             ++p;
         }
 
-        // Backslashes are literal unless they precede a quote or the closing quote.
         size_t repeat = !*p || *p == L'"' ? backslashes * 2 + (*p == L'"') : backslashes;
 
         if (used + repeat + 3 >= capacity) {
@@ -272,7 +268,6 @@ static HANDLE spawn(const wchar_t *path, const wchar_t *command, HANDLE job) {
     PROCESS_INFORMATION child = {0};
     wchar_t *mutable_command = _wcsdup(command);
 
-    // Only the NUL handle is inherited; nothing else from this process leaks to the child.
     bool ok = initialized && mutable_command &&
               UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &quiet,
                                         sizeof(quiet), NULL, NULL) &&
@@ -314,7 +309,6 @@ bool platform_extract(const char *archive, const char *directory) {
         return false;
     }
 
-    // Windows 10+ ships bsdtar, which also reads ZIP archives.
     wcscat(tool, L"\\tar.exe");
     wchar_t command[4 * PLATFORM_PATH_CAPACITY];
     size_t used = 0;
@@ -398,7 +392,6 @@ PlatformProcess *platform_process_start(const char *path, const char *const *arg
         process->job = CreateJobObjectW(NULL, NULL);
     }
 
-    // The job closes with this process, so the player never outlives the app.
     bool ok =
         process && process->job &&
         SetInformationJobObject(process->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));

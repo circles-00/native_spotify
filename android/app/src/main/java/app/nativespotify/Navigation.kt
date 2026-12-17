@@ -68,15 +68,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Where the app is: a bottom tab, the page on top of it, and how deep that page is. */
 internal data class Nav(val tab: String, val screen: String, val depth: Int = 0)
 
-/**
- * A page opened on top of a tab. `request` says how to ask the core for the page's data
- * again when you come back to it: open an item, browse a library kind, and so on.
- */
 internal data class Destination(val screen: String, val request: String = "", val item: String = "") {
-    /** Asks the core for this page's list again; the core serves it from its cache when it can. */
     fun replay() {
         val target = itemFromJson(item)
 
@@ -104,17 +98,11 @@ internal fun decodeStacks(text: String): Map<String, List<Destination>> = runCat
     }
 }.getOrDefault(emptyMap())
 
-/** Material 3's emphasized easing, used by the platform for navigation. */
 internal val emphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/**
- * Android-style motion between destinations: tabs fade through, pages slide in from the
- * trailing edge and back out. Now Playing uses its own full-screen bottom-to-top sheet overlay.
- */
 internal fun AnimatedContentTransitionScope<Nav>.navTransition(from: Nav, to: Nav, back: Boolean): ContentTransform {
     val slow = tween<Float>(350, easing = emphasizedEasing)
 
-    // Switching tabs: fade through, the new tab settling in from slightly smaller.
     if (from.tab != to.tab || (from.depth == 0 && to.depth == 0)) {
         return (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.96f))
             .togetherWith(fadeOut(tween(90)))
@@ -189,7 +177,6 @@ internal fun SpotifySheetRow(
     }
 }
 
-/** Spotify-style song actions bottom sheet: track header with quick-like, crisp outlined icons, and grouped actions. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrackActions(
@@ -209,7 +196,6 @@ internal fun TrackActions(
     val scope = rememberCoroutineScope()
     val sleepActive by Core.sleepTimer.deadline.collectAsState()
 
-    // Let the sheet slide away before acting, so the next screen doesn't animate under it.
     fun run(action: () -> Unit) {
         scope.launch { state.hide() }.invokeOnCompletion {
             dismiss()
@@ -341,7 +327,6 @@ private fun CreateOptionRow(
     }
 }
 
-/** Spotify-style "+ Create" bottom sheet offering Mixtape, Identify Song, and Refresh Daily Mixes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreateSheet(

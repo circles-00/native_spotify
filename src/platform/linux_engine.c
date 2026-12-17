@@ -199,7 +199,7 @@ PlatformProcess *platform_process_start(const char *path, const char *const *arg
     process->child = fork();
 
     if (process->child == 0) {
-        // Only async-signal-safe calls between fork and exec. The child must not outlive us.
+        // NOTE: Only async-signal-safe calls are allowed between fork and exec.
         prctl(PR_SET_PDEATHSIG, SIGTERM);
 
         if (getppid() != parent) {

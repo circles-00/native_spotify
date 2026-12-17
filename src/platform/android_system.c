@@ -1,4 +1,3 @@
-/* Android platform adapter. POSIX services live in posix_common.c; this file covers the rest. */
 #include "android_host.h"
 #include "artwork.h"
 #include "platform.h"
@@ -33,7 +32,7 @@ static void detach(void *value) {
 }
 
 bool android_host_load(JavaVM *vm, JNIEnv *env) {
-    // Background threads get the system class loader, so look the class up here, on a Java thread.
+    // NOTE: Cache class on a Java thread; native worker threads only see the system class loader.
     jclass type = (*env)->FindClass(env, "app/nativespotify/CoreHost");
 
     if (!type) {
@@ -81,12 +80,10 @@ JNIEnv *android_env(void) {
         return NULL;
     }
 
-    // Detach when this native thread exits; the value only needs to be non-null.
     pthread_setspecific(attached, env);
     return env;
 }
 
-/* Clears a pending Java exception so it cannot leak into later JNI calls. */
 static bool failed(JNIEnv *env) {
     if (!(*env)->ExceptionCheck(env)) {
         return false;
@@ -111,7 +108,6 @@ static jbyteArray bytes(JNIEnv *env, const char *text) {
     return array;
 }
 
-/* Overwrites a Java byte array that held a token or secret before releasing it. */
 static void release_secret(JNIEnv *env, jbyteArray array) {
     if (!array) {
         return;
@@ -180,10 +176,6 @@ bool platform_sha256(const char *text, unsigned char out[32]) {
     return ok;
 }
 
-/*
- * The host returns [status: 4 bytes][retry-after seconds: 4 bytes][body], big-endian,
- * or null when the request could not be made at all.
- */
 bool platform_http(const char *method, const char *url, const char *token, const char *body, bool form,
                    HttpResponse *response) {
     JNIEnv *env = android_env();
@@ -223,7 +215,6 @@ bool platform_http(const char *method, const char *url, const char *token, const
         response->size = (size_t)size - 8;
     }
 
-    // Token responses carry credentials; never leave them in the Java heap copy.
     release_secret(env, result);
     release_secret(env, java_token);
     release_secret(env, java_body);
@@ -327,7 +318,6 @@ bool platform_data_dir(char *out, size_t capacity) {
     return data_dir[0] && size > 0 && (size_t)size < capacity;
 }
 
-/* Soloist runs in Termux on Android, never as a child of this app, and artwork loads in Compose. */
 bool platform_download(const char *url, const char *path, size_t limit) {
     (void)url;
     (void)path;
@@ -341,10 +331,6 @@ bool platform_extract(const char *archive, const char *directory) {
     return false;
 }
 
-/*
- * Soloist runs in Termux, started by the app's playback service. Each start gets an id so a
- * late exit or stop from an earlier session never affects the current one.
- */
 struct PlatformProcess {
     int id;
     ProcessExit exited;
@@ -414,7 +400,6 @@ void android_engine_exited(int id, int code) {
     PlatformProcess *process = engine && engine->id == id ? engine : NULL;
     EngineExit *report = process ? malloc(sizeof(*report)) : NULL;
 
-    // The handle stays owned by the core, which stops (frees) it after this report.
     if (report) {
         *report = (EngineExit){process->exited, process->context, code};
         engine = NULL;

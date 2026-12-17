@@ -99,7 +99,6 @@ import kotlinx.coroutines.launch
 
 private fun clockText(ms: Int) = "${ms / 60_000}:${(ms / 1_000 % 60).toString().padStart(2, '0')}"
 
-/** The position, moving smoothly between snapshots while something plays. */
 @Composable
 internal fun livePosition(playback: PlaybackInfo, step: Long = 500): Int {
     var position by remember(playback) { mutableStateOf(playback.position()) }
@@ -116,7 +115,6 @@ internal fun livePosition(playback: PlaybackInfo, step: Long = 500): Int {
     return position
 }
 
-/** Where playback comes from, as the desktop queue panel names it. */
 internal fun playingFrom(core: CoreState): String {
     val uri = core.playback.contextUri
 
@@ -127,7 +125,6 @@ internal fun playingFrom(core: CoreState): String {
     }
 }
 
-/** The device icon the desktop uses for each kind of Spotify Connect device; this phone shows a phone. */
 internal fun deviceIcon(device: DeviceInfo?): Int = when {
     device == null -> BuildConfig.ICON_SPEAKER
     device.here -> BuildConfig.ICON_PHONE
@@ -136,7 +133,6 @@ internal fun deviceIcon(device: DeviceInfo?): Int = when {
     else -> BuildConfig.ICON_SPEAKER
 }
 
-/** The device playback is on, as the desktop panel finds it: the playing device, else the active one. */
 internal fun currentDevice(core: CoreState): DeviceInfo? {
     val items = core.devices.items
     return items.firstOrNull { core.playback.hasDevice && it.id == core.playback.deviceId } ?: items.firstOrNull { it.active }
@@ -149,7 +145,6 @@ internal fun deviceName(core: CoreState, device: DeviceInfo?): String = when {
     else -> core.playback.device
 }
 
-/** A darker, richer version of the artwork's average colour, for the Now Playing backdrop. */
 @Composable
 private fun artworkColor(url: String): Color {
     val context = LocalContext.current
@@ -166,7 +161,6 @@ private fun artworkColor(url: String): Color {
         val pixel = Bitmap.createScaledBitmap(bitmap, 1, 1, true).getPixel(0, 0)
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(pixel, hsv)
-        // Grey artwork stays grey; only coloured artwork is made richer.
         if (hsv[1] > 0.15f) {
             if (hsv[0] in 60f..180f) {
                 color = Palette.artTint
@@ -183,7 +177,6 @@ private fun artworkColor(url: String): Color {
     return animateColorAsState(color, tween(600), label = "backdrop").value
 }
 
-/** A round button around a desktop icon, with a 48 dp touch target. */
 @Composable
 private fun IconControl(icon: Int, label: String, size: Dp, tint: Color, enabled: Boolean = true, dot: Boolean = false,
                         badge: String? = null, rotation: Float = 0f, onClick: () -> Unit) {
@@ -191,7 +184,6 @@ private fun IconControl(icon: Int, label: String, size: Dp, tint: Color, enabled
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         DesktopIcon(icon, size, if (enabled) tint else Palette.muted.copy(alpha = 0.4f), Modifier.rotate(rotation))
 
-        // Like the desktop: an accent dot under an active mode, and a "1" inside repeat-one.
         if (badge != null) {
             Text(badge, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = tint)
         }
@@ -202,7 +194,6 @@ private fun IconControl(icon: Int, label: String, size: Dp, tint: Color, enabled
     }
 }
 
-/** The desktop's thin slider, sized for touch: a line with a knob that uses the accent color while dragged. */
 @Composable
 private fun ThinSlider(fraction: Float, enabled: Boolean, label: String, scrub: (Float?) -> Unit, seek: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -260,11 +251,6 @@ private fun ThinSlider(fraction: Float, enabled: Boolean, label: String, scrub: 
     }
 }
 
-/**
- * Now Playing, polished like the Spotify app but drawn with the desktop's icons and driven by
- * the core: backdrop from the artwork, the like heart, the seek bar, transport, devices, lyrics
- * and queue.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (Item) -> Unit, openScreen: (String) -> Unit,
@@ -290,7 +276,6 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
     val device = currentDevice(core)
     val remote = playback.hasDevice && device?.here != true && playback.deviceId != core.devices.engineId
 
-    // Keep lyrics loaded while Now Playing is visible so the inline Lyrics card stays live.
     DisposableEffect(Unit) {
         Core.lyricsVisible(true)
         onDispose { Core.lyricsVisible(false) }
@@ -360,7 +345,6 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
         ) {
             Column(Modifier.fillMaxWidth().height(viewportHeight - 48.dp)) {
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // The desktop has no down chevron; its right chevron turned down reads the same.
                     IconControl(BuildConfig.ICON_CHEVRON_RIGHT, "Close Now Playing", 22.dp, Palette.text, rotation = 90f, onClick = back)
                     val source = playingFrom(core)
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -476,7 +460,6 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                 }
             }
 
-            // Spotify-style Lyrics preview card directly below the main player controls.
             if (hasTrack) {
                 Spacer(Modifier.height(12.dp))
                 LyricsPreviewCard(
@@ -491,7 +474,6 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
     }
 }
 
-/** Computes the active synced lyric line index directly from live playback position. */
 internal fun activeLyricIndex(lines: List<LyricLine>, positionMs: Int): Int {
     if (lines.isEmpty()) return -1
     var active = -1
@@ -505,7 +487,6 @@ internal fun activeLyricIndex(lines: List<LyricLine>, positionMs: Int): Int {
     return active
 }
 
-/** Spotify-style rounded Lyrics card sitting right under Now Playing; tap to open fullscreen. */
 @Composable
 private fun LyricsPreviewCard(
     lyrics: LyricsInfo,
@@ -606,10 +587,6 @@ private fun LyricsPreviewCard(
     }
 }
 
-/**
- * The desktop devices panel as a bottom sheet: what plays where, its controls and volume, and
- * the other Spotify Connect devices to move playback to.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DeviceSheet(core: CoreState, setupReady: Boolean, openSetup: () -> Unit, dismiss: () -> Unit) {
@@ -617,7 +594,6 @@ internal fun DeviceSheet(core: CoreState, setupReady: Boolean, openSetup: () -> 
     val current = currentDevice(core)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // The core lists devices only while someone is looking at them, as with the desktop panel.
     DisposableEffect(Unit) {
         Core.devicesVisible(true)
         onDispose { Core.devicesVisible(false) }
@@ -687,7 +663,6 @@ internal fun DeviceSheet(core: CoreState, setupReady: Boolean, openSetup: () -> 
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.text)
             }
 
-            // This phone appears here whenever it is not the device already playing.
             val others = core.devices.items.filter { it.id != current?.id || !playback.hasDevice }
             val herePlaying = playback.hasDevice && current?.here == true
             val hereListed = others.any { it.here }
@@ -719,7 +694,6 @@ internal fun DeviceSheet(core: CoreState, setupReady: Boolean, openSetup: () -> 
                 }
             }
 
-            // Only while Soloist runs (or is starting) on this phone is there anything to stop.
             if (core.engine in setOf(BuildConfig.ENGINE_STARTING, BuildConfig.ENGINE_PAIRING, BuildConfig.ENGINE_READY)) {
                 item {
                     TextButton(onClick = { Core.engineStop(); dismiss() }, Modifier.padding(top = 12.dp)) {
@@ -746,14 +720,12 @@ private fun DeviceRow(icon: Int, name: String, detail: String, enabled: Boolean,
     }
 }
 
-/** The desktop queue panel as a screen: what plays now, what you queued, and what comes next. */
 @Composable
 internal fun QueueScreen(core: CoreState, actions: SongActions) {
     val queue = core.queue
     val playback = core.playback
     val state = rememberLazyListState()
 
-    // The core refreshes the queue only while it is on screen, as with the desktop panel.
     DisposableEffect(Unit) {
         Core.queueVisible(true)
         onDispose { Core.queueVisible(false) }
@@ -806,7 +778,6 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
             val queued = absolute < queue.queued
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // An accent stripe marks songs you queued yourself, as on the desktop.
                 Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(2.dp))
                     .background(if (queued) Palette.accent else Color.Transparent))
                 Spacer(Modifier.width(8.dp))
@@ -829,10 +800,6 @@ private fun QueueHeading(text: String) {
     Text(text, Modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() }, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
-/**
- * Spotify-style fullscreen synced lyrics: colored artwork backdrop, live 120ms active-line
- * tracking with smooth centered auto-scroll, tap-to-seek, and compact bottom transport.
- */
 @Composable
 internal fun LyricsScreen(core: CoreState, back: (() -> Unit)? = null) {
     val lyrics = core.lyrics
@@ -865,7 +832,6 @@ internal fun LyricsScreen(core: CoreState, back: (() -> Unit)? = null) {
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
-        // Top header bar: back chevron, song title + artist in crisp white, follow toggle.
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) {
                 IconControl(BuildConfig.ICON_CHEVRON_RIGHT, "Close lyrics", 22.dp, Palette.text, rotation = 90f, onClick = back)
@@ -960,7 +926,6 @@ internal fun LyricsScreen(core: CoreState, back: (() -> Unit)? = null) {
             }
         }
 
-        // Compact Spotify-style bottom playback bar in fullscreen lyrics.
         if (playback.uri.isNotEmpty()) {
             val duration = playback.durationMs.coerceAtLeast(1)
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp)) {
@@ -992,7 +957,6 @@ internal fun LyricsScreen(core: CoreState, back: (() -> Unit)? = null) {
     }
 }
 
-/** The mini-player's line under the title: the artist, or what the engine is doing. */
 internal fun miniSubtitle(core: CoreState): String = when {
     core.playback.artist.isNotEmpty() && core.playback.hasDevice -> core.playback.artist
     core.engineMessage.isNotEmpty() -> core.engineMessage

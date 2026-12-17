@@ -926,7 +926,6 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         static const ListSort columns[] = {LIST_SORT_NONE, LIST_SORT_TITLE, LIST_SORT_ALBUM, LIST_SORT_DURATION};
         ListSort sort = columns[id - HIT_SORT_INDEX];
 
-        // Each click cycles ascending, descending, then back to the playlist's own order.
         if (sort != view->list.sort) {
             app_list_sort(sort, false);
             return;
@@ -939,7 +938,6 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         if (!scene->home && app_list_arrangeable(scene->section)) {
             bool arranged = view->list.sort != LIST_SORT_NONE || view->list.filter[0];
 
-            // Unsorted playlists play as a Spotify context; everything else plays the rows as shown.
             if (scene->section == BROWSE_PLAYLIST_TRACKS && !arranged) {
                 app_play_collection();
                 return;

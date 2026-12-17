@@ -86,7 +86,6 @@ chmod 755 "$INSTALL_DIR/native_spotify"
 ln -sf "$INSTALL_DIR/native_spotify" "$BIN_DIR/native-spotify"
 ln -sf "$INSTALL_DIR/native_spotify" "$BIN_DIR/native_spotify"
 
-# Fetch icon for the desktop launcher (best-effort)
 if curl -fsSL "https://raw.githubusercontent.com/$REPO/main/assets/native_spotify.png" -o "$ICON_DIR/$APP_ID.png" 2>/dev/null; then
     ICON_ENTRY="$APP_ID"
 else

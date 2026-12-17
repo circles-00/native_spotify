@@ -94,7 +94,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // The shared C core is process-wide; recreating this activity reuses the running session.
         Core.start(applicationContext)
         enableEdgeToEdge()
 
@@ -102,7 +101,6 @@ class MainActivity : ComponentActivity() {
             openIdentifyNonce.value += 1
         }
 
-        // Artwork fades in as it arrives instead of popping in.
         Coil.setImageLoader(ImageLoader.Builder(this).crossfade(true).build())
         setContent { NativeTheme { App() } }
     }
@@ -154,7 +152,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Keeps the data a page showed while it animates out, so it never swaps content mid-transition. */
     private class Frozen(var state: CoreState)
 
     @Composable
@@ -175,7 +172,6 @@ class MainActivity : ComponentActivity() {
         var playerSubScreen by rememberSaveable { mutableStateOf("") }
         val homeList = rememberLazyListState()
 
-        // Tells the screen transition which way to move; set only by back navigation.
         var backNav by remember { mutableStateOf(false) }
         var backProgress by remember { mutableStateOf(0f) }
         var backFromLeft by remember { mutableStateOf(true) }
@@ -189,7 +185,6 @@ class MainActivity : ComponentActivity() {
         val top = stack(tab).lastOrNull()
         val screen = top?.screen.orEmpty()
 
-        /** Asks the core again for what a tab's root shows, when it has been replaced since. */
         fun replayRoot(name: String) {
             if (name == "Search" && query.isNotBlank() && spotifyUri(query) == null) {
                 Core.search(query.trim(), filter)
@@ -241,7 +236,6 @@ class MainActivity : ComponentActivity() {
         fun selectTab(name: String) {
             backNav = false
 
-            // Tapping the current tab again returns it to its root, as on other Android apps.
             if (name == tab) {
                 if (stack(name).isNotEmpty()) {
                     setStack(name, emptyList())
@@ -254,7 +248,6 @@ class MainActivity : ComponentActivity() {
             restore(stack(name).lastOrNull())
         }
 
-        // A pasted link: songs play, albums and playlists open their page.
         fun playLink(uri: String) {
             val (kind, id) = uri.split(':').let { it[1] to it[2] }
 
@@ -266,7 +259,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Songs play through the core inside the list they were picked from, exactly as on desktop.
         val actions = SongActions(play = Core::play, more = { selected = it })
 
         val openIdentify by openIdentifyNonce.collectAsState()
@@ -290,7 +282,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // The system back gesture previews the pop: the page shrinks and follows the thumb.
         PredictiveBackHandler(!playerOpen && (stack(tab).isNotEmpty() || tab != "Home")) { events ->
             try {
                 events.collect { event ->
@@ -392,8 +383,6 @@ class MainActivity : ComponentActivity() {
             }, dismiss = { devicesOpen = false })
         }
 
-        // Spotify-style push-over sidebar: opens only from the profile avatar (no swipe-to-open gesture),
-        // pushes the main Scaffold smoothly to the right, and supports smooth swipe-left to close once open.
         val drawerWidth = 292.dp
         val drawerPx = with(LocalDensity.current) { drawerWidth.toPx() }
         val drawerScope = rememberCoroutineScope()
@@ -557,7 +546,6 @@ class MainActivity : ComponentActivity() {
             ) {
             Scaffold(containerColor = Palette.body, contentWindowInsets = WindowInsets(0), bottomBar = {
                 Column {
-                    // The core restores the last session, so the bar can resume it like the desktop player.
                     if (playback.uri.isNotEmpty()) {
                         val position = livePosition(playback, step = 1_000)
                         val device = currentDevice(core)
@@ -601,7 +589,6 @@ class MainActivity : ComponentActivity() {
                 val density = LocalDensity.current
 
                 AnimatedContent(Nav(tab, screen, stack(tab).size), Modifier.fillMaxSize().padding(insets).graphicsLayer {
-                    // Live preview of the back gesture before it commits.
                     val shrink = 1f - 0.08f * backProgress
                     scaleX = shrink
                     scaleY = shrink
@@ -701,7 +688,6 @@ class MainActivity : ComponentActivity() {
             }
             }
 
-            // In-app clickable & swipeable toast when a song is identified while browsing elsewhere in the app.
             ShazamFoundToast(
                 match = bannerMatch,
                 onOpen = {
@@ -720,7 +706,6 @@ class MainActivity : ComponentActivity() {
                     .padding(horizontal = 12.dp, vertical = if (playback.uri.isNotEmpty()) 128.dp else 70.dp),
             )
 
-            // Full-screen Now Playing overlay: pure bottom-to-top slide from frame 0 with proper dark contentColor.
             AnimatedVisibility(
                 visible = playerOpen,
                 enter = slideInVertically(tween(340, easing = emphasizedEasing)) { it },
@@ -1065,7 +1050,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Whether the core's main list already shows this page, so going back need not ask again. */
 private fun showing(destination: Destination, list: ListState): Boolean {
     val item = itemFromJson(destination.item)
 

@@ -54,7 +54,6 @@ typedef enum {
     ACTION_PLAYLIST_REMOVE_TRACK
 } Action;
 
-/* Rows around the scroll position; the full collection stays in the app so snapshots stay small. */
 #define LIST_WINDOW 64
 #define LIST_LIMIT 1500
 #define SEARCH_HISTORY_LIMIT 20
@@ -91,7 +90,6 @@ typedef struct {
 
 const CatalogItem *list_row(const ListView *list, unsigned index);
 
-/* Sidebar widths are in layout units; 0 keeps the default width for the window size. */
 typedef struct {
     bool search_radio;
     float library_width;
@@ -100,7 +98,6 @@ typedef struct {
     char client_id[33];
 } AppSettings;
 
-// Keep recent completions alongside queued additions so the picker can follow a song across searches.
 #define PLAYLIST_ADD_HISTORY 24
 
 typedef enum { SONG_ADD_IDLE, SONG_ADD_PENDING, SONG_ADD_DONE, SONG_ADD_FAILED } SongAddState;

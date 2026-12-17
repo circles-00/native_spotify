@@ -29,10 +29,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/**
- * The Android side of the core's engine: hosts the hidden WebView running the Spotify Web
- * Playback SDK inside a Foreground Service so audio continues with the screen off.
- */
 internal object EngineHost {
     @Volatile var transport: WebPlaybackTransport? = null
     @Volatile var running = false
@@ -210,8 +206,7 @@ class PlaybackService : Service() {
         return START_NOT_STICKY
     }
 
-    // Chromium WebView manages Android AudioFocus internally; requesting focus here would
-    // steal it from Chromium's AudioFocusDelegate and immediately pause playback.
+    // NOTE: Chromium WebView manages Android AudioFocus; requesting focus here pauses playback.
     private fun updatePlayingResources(playing: Boolean) {
         if (playing) {
             if (wakeLock?.isHeld == false) {

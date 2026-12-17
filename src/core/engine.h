@@ -7,15 +7,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Spotify Soloist: Spotify's official headless player, run as an owned background process. */
-
 #define ENGINE_DEVICE_NAME "Native Spotify"
 #define ENGINE_KEY_ACCOUNT "native-spotify-soloist-key"
 #define ENGINE_KEY_CAPACITY 512
 #define ENGINE_DASHBOARD_URL "https://developer.spotify.com/dashboard/soloist"
 #define ENGINE_DOWNLOAD_LIMIT (256u * 1024u * 1024u)
 
-/* Builds expire 90 days after their build date; refreshing monthly stays well inside that. */
 #define ENGINE_REFRESH_SECONDS (30 * 24 * 60 * 60)
 
 typedef enum {
@@ -45,11 +42,6 @@ int engine_find_device(const Devices *devices);
 
 typedef void (*EngineNotify)(EngineState state, const char *message);
 
-/*
- * How this platform runs Soloist. The defaults are the desktop's: the core downloads Soloist,
- * starts it with the session and finds it as ENGINE_DEVICE_NAME. A platform that installs and
- * hosts Soloist itself (Android, through Termux) sets these before app_initialize().
- */
 typedef enum {
     ENGINE_COMMAND_UNAVAILABLE,
     ENGINE_COMMAND_ACCEPTED,

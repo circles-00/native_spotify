@@ -47,7 +47,6 @@ static unsigned checks;
         }                                                                                                    \
     } while (0)
 
-/* Waits for background lanes to finish the list load; never longer than one second. */
 static void wait_loaded(void) {
     View *snapshot = malloc(sizeof(*snapshot));
     CHECK(snapshot != NULL);
@@ -100,7 +99,6 @@ static TEST_NOINLINE void test_no_session(void) {
     CHECK(!app_load_more());
     CHECK(!list_row(&snapshot->list, 0));
 
-    // Commands are refused before any optimistic change when there is no session.
     app_snapshot_into(snapshot);
     unsigned revision = snapshot->playback_revision;
     app_action(ACTION_PLAY);
@@ -118,7 +116,6 @@ static TEST_NOINLINE void test_no_session(void) {
     CHECK(!snapshot->queue.count);
     CHECK(!strcmp(snapshot->status, "Connect your Spotify account first."));
 
-    // Invalid Soloist keys are rejected immediately and never reach the credential store.
     CHECK(!app_engine_key("short", 5));
     app_snapshot_into(snapshot);
     CHECK(strstr(snapshot->engine_message, "does not contain a Soloist key") != NULL);
@@ -180,7 +177,6 @@ static TEST_NOINLINE void test_input_and_activation(void) {
     view.authenticated = true;
     scene_layout(&scene, &view, 1280, 800);
 
-    // Nothing is focused at start, so typing goes nowhere until the search box is picked.
     CHECK(scene.focus == HIT_NONE && !scene_input(&scene, "x", 1));
     scene.focus = HIT_SEARCH;
 
@@ -294,7 +290,6 @@ static TEST_NOINLINE void test_content_geometry(void) {
     view.list.count = 30;
     scene_layout(&scene, &view, 1280, 800);
 
-    // No page arrows: the grid uses the full height and scrolls instead.
     for (unsigned i = 0; i < 10; ++i) {
         Rect rect = scene.hits[HIT_ROW_FIRST + i].rect;
         CHECK(scene.hits[HIT_ROW_FIRST + i].enabled && rect.w > 100);
@@ -313,7 +308,6 @@ static TEST_NOINLINE void test_content_geometry(void) {
         scene_scroll(&scene, &view, 1);
     }
 
-    // Strict end-of-list clamp: scrolling never leaves empty space below the last row.
     CHECK(scene.first_row == 15);
     scene_scroll(&scene, &view, -1);
     CHECK(scene.first_row == 10);
@@ -332,7 +326,6 @@ static TEST_NOINLINE void test_content_geometry(void) {
     CHECK(scene.first_row <= 12 && scene.first_row % scene.main_columns == 0);
     CHECK(scene.hits[HIT_ROW_FIRST + (12 - scene.first_row)].enabled);
 
-    // List view rows scroll a few at a time and fill tall windows without dropping top visible tracks.
     scene.section = BROWSE_SAVED_TRACKS;
     scene.first_row = 0;
     scene.main_scroll = (Scroll){0};
@@ -350,7 +343,6 @@ static TEST_NOINLINE void test_content_geometry(void) {
     scene.first_row = 0;
     scene.main_scroll = (Scroll){0};
 
-    // The speaker button opens the devices sidebar. Without a ready Soloist, "This computer" opens setup.
     scene_activate(&scene, &view, HIT_DEVICES);
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.panel == PANEL_DEVICES);
@@ -367,13 +359,11 @@ static TEST_NOINLINE void test_content_geometry(void) {
     CHECK(scene_hit(&scene, scene.search.x + 60, 24) == HIT_NONE);
     CHECK(scene_key(&scene, &view, KEY_ESCAPE, false) && !scene.setup_popup);
 
-    // The app requests the panel by bumping a revision (e.g. playing a track before setup).
     ++view.setup_revision;
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.setup_popup);
     scene.setup_popup = false;
 
-    // With Soloist ready, the setup row disappears and other devices are listed and scrollable.
     view.engine = ENGINE_READY;
     scene.panel = PANEL_NONE;
     scene_activate(&scene, &view, HIT_DEVICES);
@@ -609,7 +599,6 @@ static TEST_NOINLINE void test_collection_clicks_do_not_play(void) {
     CHECK(view->list.request.kind == BROWSE_ALBUM_TRACKS);
     CHECK(view->playback_revision == revision);
 
-    /* Context-aware top result picks matching track or playlist, and search playlists open properly. */
     CatalogItem playlist = {.kind = ITEM_PLAYLIST,
                             .id = "0123456789abcdefghijkl",
                             .title = "lofi beats",
@@ -697,7 +686,6 @@ static TEST_NOINLINE void test_song_radio_and_art_play(void) {
     CHECK(view.playback_revision == playback_revision && view.setup_revision == setup_revision);
     CHECK(view.list.request.kind == BROWSE_SONG_RADIO);
 
-    /* Run the content job without credentials to exercise the seed-only fallback. */
     platform_lock();
     Job radio = {.action = ACTION_BROWSE, .browse = view.list.request, .item = app_state.radio_seed,
                  .session = view.session_revision, .browse_seq = app_state.browse_seq};
@@ -802,7 +790,6 @@ static TEST_NOINLINE void test_like_status_before_scan(void) {
     platform_unlock();
     CHECK(job.action == ACTION_LIKE_STATUS && job.track_count == 1 && !strcmp(job.track_ids[0], song.id));
 
-    // A second frame must not ask again while the answer is pending.
     app_snapshot_into(view);
     platform_lock();
     CHECK(worker->count == queued);
@@ -862,7 +849,6 @@ static TEST_NOINLINE void test_playlist_sort_filter_and_play(void) {
     app_snapshot_into(view);
     CHECK(view->list.sort_descending && !strcmp(list_row(&view->list, 0)->title, "Charlie"));
 
-    // Playing a sorted playlist follows the order on screen.
     scene_layout(&scene, view, 1280, 800);
     scene_activate(&scene, view, HIT_OPEN);
     platform_lock();
@@ -922,7 +908,6 @@ static TEST_NOINLINE void test_devices_panel_and_badge(void) {
     scene.caption_width = 120;
     scene_layout(&scene, view, 1280, 800);
 
-    // Another device is playing, so the header shows the badge without overlapping search or profile.
     Rect badge = scene.hits[HIT_PLAYING_ON].rect;
     Rect profile = scene.hits[HIT_PROFILE].rect;
     CHECK(scene.hits[HIT_PLAYING_ON].enabled);
@@ -938,7 +923,6 @@ static TEST_NOINLINE void test_devices_panel_and_badge(void) {
     CHECK(scene.hits[HIT_PROFILE].rect.x == profile.x);
     CHECK(scene_hit(&scene, profile.x + profile.w / 2, profile.y + profile.h / 2) == HIT_PROFILE);
 
-    // The playing device sits in the card; only this computer is offered below, and one click moves playback.
     CHECK(scene.hits[HIT_DEVICE_FIRST].enabled && !scene.hits[HIT_DEVICE_FIRST + 1].rect.w);
     CHECK(scene.hits[HIT_PANEL_PLAY].enabled);
     scene_activate(&scene, view, HIT_DEVICE_FIRST);
@@ -949,14 +933,12 @@ static TEST_NOINLINE void test_devices_panel_and_badge(void) {
     platform_unlock();
     CHECK(transfer.action == ACTION_TRANSFER && !strcmp(transfer.device.id, "local"));
 
-    // The volume icon mutes and restores the previous level.
     CHECK(scene.hits[HIT_MUTE].enabled && scene.draft.volume == 40);
     scene_activate(&scene, view, HIT_MUTE);
     CHECK(scene.draft.volume == 0);
     scene_activate(&scene, view, HIT_MUTE);
     CHECK(scene.draft.volume == 40);
 
-    // Playing on this computer hides the badge.
     platform_lock();
     worker->count = queued;
     copy_utf8(app_state.view.playback.device_id, sizeof(app_state.view.playback.device_id), "local");
@@ -991,7 +973,6 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     app_state.view.queue.items[1] = queue_song(81);
     platform_unlock();
 
-    // Added songs stay in the app and are shown ahead of Spotify's own upcoming songs.
     CatalogItem first = queue_song(1);
     CatalogItem second = queue_song(2);
     CatalogItem third = queue_song(3);
@@ -1000,7 +981,6 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     CHECK(view->queue.queued == 3 && view->queue.count == 5);
     CHECK(!strcmp(view->queue.items[0].id, first.id) && !strcmp(view->queue.items[3].id, "0000000000000000000080"));
 
-    // Spotify is handed the first song; it is shown once and leaves the app queue when it starts.
     platform_lock();
     copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id), first.id);
     app_state.view.queue.items[0] = first;
@@ -1016,7 +996,6 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     CHECK(!app_state.handoff_id[0]);
     platform_unlock();
 
-    // Removing a song and clearing the queue work on the app's list.
     CHECK(app_dequeue(third.id));
     app_snapshot_into(view);
     CHECK(view->queue.queued == 1);
@@ -1041,7 +1020,6 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     CHECK(remove);
     scene.menu.open = false;
 
-    // A song handed to Spotify but then cleared is skipped once when Spotify reaches it.
     platform_lock();
     copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id), second.id);
     platform_unlock();
@@ -1061,7 +1039,6 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     CHECK(!app_state.stale_handoffs[0].id[0]);
     platform_unlock();
 
-    // Starting a playlist replaces the queue, and the saved queue survives a restart.
     CHECK(app_enqueue_item(&first) && app_enqueue_item(&third));
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(doc);
@@ -1112,7 +1089,6 @@ static TEST_NOINLINE void test_playlist_queue_and_cache(void) {
     EngineState previous_engine = app_state.view.engine;
     app_state.view.engine = ENGINE_STARTING;
 
-    // 120 songs arrive in pages, as a long playlist would.
     for (unsigned offset = 0; offset < 120; offset += BROWSE_PAGE_SIZE) {
         *page = (BrowsePage){.offset = offset, .limit = BROWSE_PAGE_SIZE, .total = 120, .has_next = offset < 110};
 
@@ -1126,7 +1102,6 @@ static TEST_NOINLINE void test_playlist_queue_and_cache(void) {
 
     platform_unlock();
 
-    // Playing the playlist shows every remaining song, not the ~20 Spotify reports.
     CHECK(app_play_collection());
     platform_lock();
     snprintf(app_state.view.playback.uri, sizeof(app_state.view.playback.uri), "spotify:track:%s",
@@ -1144,13 +1119,11 @@ static TEST_NOINLINE void test_playlist_queue_and_cache(void) {
     CHECK(view->queue.total == 119 && view->queue.first == 0 && view->queue.count == QUEUE_LIMIT);
     CHECK(!strcmp(queue_row(&view->queue, 0)->id, "0000000000000000001001"));
 
-    // The panel scrolls through all of it; the window follows the scroll position.
     app_queue_viewport(100);
     app_snapshot_into(view);
     CHECK(view->queue.first == 92 && !strcmp(queue_row(&view->queue, 118)->id, "0000000000000000001119"));
     CHECK(!queue_row(&view->queue, 10));
 
-    // Further into the playlist, the queue continues from the current song.
     platform_lock();
     snprintf(app_state.view.playback.uri, sizeof(app_state.view.playback.uri), "spotify:track:%s",
              "0000000000000000001050");
@@ -1164,14 +1137,12 @@ static TEST_NOINLINE void test_playlist_queue_and_cache(void) {
     app_snapshot_into(view);
     CHECK(view->queue.total == 48 && !strcmp(queue_row(&view->queue, 0)->id, "0000000000000000001072"));
 
-    // Playing something unrelated falls back to Spotify's own upcoming songs.
     platform_lock();
     app_state.view.playback.context_uri[0] = 0;
     platform_unlock();
     app_snapshot_into(view);
     CHECK(view->queue.total == 2 && !strcmp(queue_row(&view->queue, 0)->id, "0000000000000000000098"));
 
-    // A fully loaded playlist is remembered and shown instantly the next time it opens.
     platform_lock();
     app_state.track_cache[0] = (TrackCacheEntry){.items = malloc(120 * sizeof(CatalogItem)), .count = 120,
                                                  .snapshot = "abc", .used = 1};
@@ -1264,7 +1235,6 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     CHECK(scene_key(&scene, &view, KEY_ESCAPE, false));
     CHECK(scene.panel == PANEL_NONE);
 
-    // Wheel over volume adjusts volume by 5% per step instead of scrolling the list.
     CHECK(playback_parse(PLAYER_FIXTURE, &view.playback));
     ++view.playback_revision;
     scene_layout(&scene, &view, 1280, 800);
@@ -1276,7 +1246,6 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     CHECK(scene.draft.volume == before_vol);
     scene.hot = HIT_NONE;
 
-    // Draggable scrollbars for main content, library and queue panel.
     scene_layout(&scene, &view, 960, 640);
     CHECK(scene.hits[HIT_SCROLL_MAIN].enabled);
     Rect main_thumb = scene.hits[HIT_SCROLL_MAIN].rect;
@@ -1287,7 +1256,6 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     scene_release(&scene, &view, main_thumb.x + 2, main_thumb.y + 120);
     CHECK(scene.dragging == HIT_NONE);
 
-    // Smooth scrolling settles within 100ms and stops animating when settled.
     scene.main_scroll = (Scroll){0};
     scene_layout(&scene, &view, 960, 640);
     scene.last_ms = 5000;
@@ -1298,7 +1266,6 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     CHECK(!scene_tick(&scene, 5120));
     CHECK(!scene.main_scroll.active && !scene.animating && scene.main_scroll.offset == 96);
 
-    // Detailed album, artist and profile views.
     scene.home = false;
     scene.section = BROWSE_ALBUM_TRACKS;
     scene.main_scroll = (Scroll){0};
@@ -1417,7 +1384,6 @@ static void check_text_center(const uint32_t *pixels, unsigned stride, Rect rect
     CHECK(abs((int)(top + bottom + 1) - (int)(rect.y * 2 + rect.h)) <= 2);
 }
 
-// WCAG 2.2 relative luminance for opaque sRGB colors.
 static double linear_channel(unsigned value) {
     double channel = (value & 255) / 255.0;
 
@@ -1500,7 +1466,6 @@ static TEST_NOINLINE void test_picker_pixels(Canvas *canvas, float scale, const 
     }
 #endif
 
-    // Sample the flat part of each pill, outside the icon and label.
     unsigned x = (unsigned)(406 * scale);
     unsigned y = (unsigned)(32 * scale);
     unsigned step = (unsigned)(64 * scale) * stride;
@@ -2065,7 +2030,6 @@ static TEST_NOINLINE void test_rendering(void) {
             unsigned edge =
                 pixels[(unsigned)scene.side_panel.y * stride + (unsigned)scene.side_panel.x] & 0xffffff;
 
-            // A hovered edge is drawn as a lighter line over the panel border.
             if (scene.panel != PANEL_NONE && scene.hover[HIT_PANEL_RESIZE] == 0) {
                 CHECK(edge == DARK_BORDER);
             }
@@ -2409,7 +2373,7 @@ static TEST_NOINLINE void test_loading_placeholders(void) {
 static TEST_NOINLINE void test_play_pause_burst(void) {
     Worker *worker = &app_state.workers[LANE_PLAYER];
     platform_lock();
-    worker->running = true; // Keep the real submission queue without starting network I/O.
+    worker->running = true;
     app_state.view.authenticated = true;
     app_state.view.playback = (Playback){.has_device = true, .device_id = "fixture"};
     platform_unlock();
@@ -2452,13 +2416,11 @@ static TEST_NOINLINE void test_space_toggles_playback(void) {
     View view = app_snapshot();
     scene_layout(&scene, &view, 1280, 800);
 
-    // Space plays even when a control holds the focus, instead of pressing that control.
     scene.focus = HIT_TOP_HOME;
     CHECK(scene_key(&scene, &view, KEY_SPACE, false));
     CHECK(worker->count == 1 && worker->jobs[worker->head].action == ACTION_PLAY);
     CHECK(scene.home && scene.focus == HIT_TOP_HOME);
 
-    // In a text field Space is typed, never a playback shortcut.
     scene.focus = HIT_LIST_FILTER;
     CHECK(scene_key(&scene, &view, KEY_SPACE, false) && worker->count == 1);
     scene.focus = HIT_SEARCH;
@@ -2483,7 +2445,6 @@ static TEST_NOINLINE void test_sidebar_resize_and_collapse(void) {
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.sidebar.w == 223 && !scene.library_collapsed);
 
-    // The library edge sits right of the sidebar, below the header, and wins over the scrollbar.
     Rect edge = scene.hits[HIT_LIBRARY_RESIZE].rect;
     CHECK(edge.x == scene.sidebar.w && edge.y == scene.header.h);
     CHECK(scene_hit(&scene, edge.x + 2, 400) == HIT_LIBRARY_RESIZE);
@@ -2495,7 +2456,6 @@ static TEST_NOINLINE void test_sidebar_resize_and_collapse(void) {
     CHECK(ui_controller_cursor(&controller) == UI_CURSOR_RESIZE);
     ui_controller_destroy(&controller);
 
-    // Dragging follows the pointer from where the edge was grabbed, within the allowed range.
     scene_press(&scene, &view, edge.x + 2, 400, 100);
     CHECK(scene.dragging == HIT_LIBRARY_RESIZE);
     scene_pointer_motion(&scene, 302, 400);
@@ -2510,7 +2470,6 @@ static TEST_NOINLINE void test_sidebar_resize_and_collapse(void) {
     scene_release(&scene, &view, 302, 400);
     CHECK(scene.dragging == HIT_NONE && app_snapshot().settings.library_width == 300);
 
-    // Narrower than the midpoint snaps to the collapsed strip; artwork stays clickable.
     edge = scene.hits[HIT_LIBRARY_RESIZE].rect;
     scene_press(&scene, &view, edge.x + 2, 400, 200);
     scene_pointer_motion(&scene, 100, 400);
@@ -2522,14 +2481,12 @@ static TEST_NOINLINE void test_sidebar_resize_and_collapse(void) {
     CHECK(scene.hits[HIT_TRACKS].enabled && scene.hits[HIT_LIBRARY_FIRST].enabled);
     CHECK(scene.hits[HIT_LIBRARY_FIRST].rect.x + scene.hits[HIT_LIBRARY_FIRST].rect.w <= scene.sidebar.w);
 
-    // Clicking the library icon expands it again at the width it had.
     Rect toggle = scene.hits[HIT_LIBRARY_COLLAPSE].rect;
     scene_press(&scene, &view, toggle.x + 4, toggle.y + 4, 400);
     scene_release(&scene, &view, toggle.x + 4, toggle.y + 4);
     scene_layout(&scene, &view, 1280, 800);
     CHECK(!scene.library_collapsed && scene.sidebar.w == 300);
 
-    // The right panel keeps toggling and resizes from its left edge.
     scene_activate(&scene, &view, HIT_QUEUE);
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.panel == PANEL_QUEUE && scene.side_panel.w == 320);
@@ -2554,7 +2511,6 @@ static TEST_NOINLINE void test_sidebar_resize_and_collapse(void) {
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.panel == PANEL_NONE && !scene.hits[HIT_PANEL_RESIZE].enabled);
 
-    // A new scene restores the saved layout.
     Scene restored;
     scene_init(&restored);
     View saved = app_snapshot();
@@ -2596,7 +2552,6 @@ static TEST_NOINLINE void test_recent_search_popup(void) {
 
     scene.home = false;
     Worker *worker = &app_state.workers[LANE_CONTENT];
-    // The sidebar test may still be finishing a queue refresh on this lane.
     wait_for_worker(worker);
     platform_lock();
     CHECK(!worker->running && worker->count == 0);
@@ -2938,7 +2893,6 @@ static TEST_NOINLINE void test_player_like_and_header_layout(void) {
     Rect clamped_like = scene.hits[HIT_PLAYER_LIKE].rect;
     CHECK(clamped_like.x + clamped_like.w <= scene.hits[HIT_SEEK].rect.x - 36.0f);
 
-    /* Other like buttons stay in their original positions. */
     scene.panel = PANEL_DEVICES;
     view.list.loaded = true;
     view.list.request.kind = BROWSE_SAVED_TRACKS;
@@ -2964,7 +2918,6 @@ static TEST_NOINLINE void test_player_like_and_header_layout(void) {
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.hits[HIT_QUEUE_LIKE_FIRST].rect.x == scene.side_panel.x + scene.side_panel.w - 76.0f);
 
-    /* Search input and home button fit cleanly without colliding with Back/Forward/Profile. */
     const float widths[] = {960, 1080, 1280, 1600};
 
     for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i) {
@@ -3007,7 +2960,6 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
           scene.hits[HIT_MIX_BUILDER].rect.y < scene.hits[HIT_LIBRARY_COLLAPSE].rect.y);
     CHECK(scene.hits[HIT_TRACKS].rect.y == 162.0f && scene.library_rows.y == 222.0f);
 
-    /* Open Settings through Profile context menu and toggle search radio setting persistently. */
     scene_activate(&scene, view, HIT_PROFILE);
     scene_layout(&scene, view, 1280, 800);
     CHECK(scene.menu.open && scene.menu.count == 3 && !strcmp(scene.menu.labels[1], "Settings"));
@@ -3028,7 +2980,6 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     app_snapshot_into(view);
     CHECK(view->settings.search_radio);
 
-    /* Playlist sorting in descending order of last played time. */
     CatalogItem p1 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij01", .title = "Playlist One"};
     CatalogItem p2 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij02", .title = "Playlist Two"};
     CatalogItem p3 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij03", .title = "Playlist Three"};
@@ -3055,7 +3006,6 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     CHECK(!strcmp(list_row(&view->playlists, 1)->id, p2.id));
     CHECK(!strcmp(list_row(&view->playlists, 2)->id, p3.id));
 
-    /* Browsing a playlist without playing keeps existing order; playing moves it to top. */
     platform_lock();
     app_state.view.list.loaded = true;
     app_state.view.list.request = (BrowseRequest){.kind = BROWSE_PLAYLIST_TRACKS};
@@ -3080,7 +3030,6 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     CHECK(!strcmp(list_row(&view->playlists, 1)->id, p3.id));
     CHECK(!strcmp(list_row(&view->playlists, 2)->id, p1.id));
 
-    /* Newly fetched library pages re-sort into persisted MRU order cleanly. */
     platform_lock();
     app_state.playlists[0] = p1;
     app_state.playlists[1] = p2;
@@ -3092,7 +3041,6 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     CHECK(!strcmp(list_row(&view->playlists, 1)->id, p3.id));
     CHECK(!strcmp(list_row(&view->playlists, 2)->id, p1.id));
 
-    /* Playing a search song with repeat on records the seed so turning repeat off queues radio. */
     CatalogItem song = {
         .kind = ITEM_TRACK, .id = "0123456789abcdefghij99", .title = "Search Song", .playable = true};
     platform_lock();
@@ -3110,13 +3058,12 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     CHECK(!strcmp(app_state.view.playback.uri, "spotify:track:0123456789abcdefghij99"));
     platform_unlock();
 
-    app_action(ACTION_REPEAT); /* track -> off */
+    app_action(ACTION_REPEAT);
     platform_lock();
     CHECK(player->count == 2 && player->jobs[(player->head + 1) % LANE_CAPACITY].action == ACTION_REPEAT);
     CHECK(player->jobs[(player->head + 1) % LANE_CAPACITY].value == REPEAT_OFF);
     CHECK(!strcmp(app_state.search_radio_seed.id, song.id));
 
-    /* Playing an album track clears the search radio seed. */
     app_state.view.list.request = (BrowseRequest){.kind = BROWSE_ALBUM_TRACKS};
     snprintf(app_state.view.list.request.id, sizeof(app_state.view.list.request.id),
              "0123456789abcdefghij88");
@@ -3140,7 +3087,6 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
 }
 
 static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
-    /* Purple Spotify logo bitmap generator produces transparent corners, purple disc, and white waves. */
     uint32_t icon_pixels[64 * 64];
     canvas_brand_icon_pixels(64, icon_pixels);
     CHECK((icon_pixels[0] >> 24) == 0);
@@ -3161,7 +3107,6 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
 
     CHECK(has_purple && has_white);
 
-    /* Intro screen disables interactive background hits until home + library readiness completes. */
     UiController controller;
     ui_controller_init(&controller, 1000);
     View *view = calloc(1, sizeof(*view));
@@ -3185,7 +3130,6 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
     CHECK(!app_state.view.loading_intro);
     platform_unlock();
 
-    /* Persist song, seek, queue, shuffle, repeat, and volume across relaunch cleanly. */
     CatalogItem q1 = {.kind = ITEM_TRACK,
                       .id = "0123456789abcdefghij11",
                       .title = "Queued One",
@@ -3249,8 +3193,6 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
           !strcmp(view->queue.items[1].id, q2.id));
     CHECK(app_state.restored_pending);
 
-    /* Clicking currently playing song opens album and clicking artist opens artist page, with pointer cursor.
-     */
     controller.scene = (Scene){0};
     scene_init(&controller.scene);
     view->authenticated = true;
@@ -3403,7 +3345,6 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     scene_layout(&scene, &view, 1280, 800);
     scene.focus = HIT_SEARCH;
 
-    /* Basic left/right, mid-string insert/backspace/delete, home/end in search. */
     CHECK(scene_input(&scene, "hello world", 11));
     CHECK(scene.search_input.cursor == 11 && scene.search_input.anchor == 11);
     CHECK(scene_key(&scene, &view, KEY_LEFT, false));
@@ -3418,7 +3359,6 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     CHECK(scene_key(&scene, &view, KEY_HOME, false) && scene.search_input.cursor == 0);
     CHECK(scene_key(&scene, &view, KEY_END, false) && scene.search_input.cursor == 10);
 
-    /* Word motion & deletion with Ctrl+Left / Ctrl+Right / Ctrl+Backspace / Ctrl+Delete. */
     CHECK(scene_key_mods(&scene, &view, KEY_LEFT, false, true));
     CHECK(scene.search_input.cursor == 6);
     CHECK(scene_key_mods(&scene, &view, KEY_LEFT, false, true));
@@ -3432,7 +3372,6 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     CHECK(scene_key_mods(&scene, &view, KEY_DELETE, false, true));
     CHECK(!scene.query[0] && scene.search_input.cursor == 0);
 
-    /* Multi-byte UTF-8 navigation and Ctrl+A selection / copy / cut via UiController. */
     platform_lock();
     app_state.view.authenticated = true;
     platform_unlock();
@@ -3461,7 +3400,6 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     CHECK(ui_controller_copy(&controller, copied, sizeof(copied), true) && !strcmp(copied, "B"));
     CHECK(!strcmp(controller.scene.query, "jörk ♫"));
 
-    /* List filter supports the same arrow keys, selection, and cut/copy shortcuts. */
     controller.scene.focus = HIT_LIST_FILTER;
     CHECK(ui_controller_text(&controller, "one two", 7));
     CHECK(ui_controller_key(&controller, KEY_LEFT, false, 1070));
@@ -3471,7 +3409,6 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     CHECK(ui_controller_copy(&controller, copied, sizeof(copied), true) && !strcmp(copied, "one tw"));
     CHECK(!controller.scene.list_filter[0]);
 
-    /* Pixel check: Ctrl+A highlights only the text width, never the empty box around it. */
     controller.scene.focus = HIT_SEARCH;
     CHECK(ui_controller_text(&controller, "hi", 2));
     CHECK(ui_controller_shortcut(&controller, 'a', true) == UI_SHORTCUT_HANDLED);
@@ -3520,7 +3457,6 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     CHECK((pixels[sample_y * stride + text_x] & 0xffffffu) == DARK_TEXT_SELECTION);
     CHECK((pixels[sample_y * stride + empty_x] & 0xffffffu) == DARK_TILE);
 
-    /* Empty search with select_all draws no highlight box at all. */
     CHECK(ui_controller_shortcut(&controller, 'u', true) == UI_SHORTCUT_HANDLED);
     controller.scene.select_all = true;
     scene_draw(&controller.scene, controller.snapshot, &canvas);
@@ -3644,7 +3580,6 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
 
     scene_layout(&scene, view, 1280, 800);
 
-    /* Mix Builder is positioned above Library in both expanded and collapsed sidebar states. */
     Rect mix_btn = scene.hits[HIT_MIX_BUILDER].rect;
     CHECK(scene.hits[HIT_MIX_BUILDER].enabled);
     CHECK(mix_btn.y + mix_btn.h < scene.hits[HIT_LIBRARY_COLLAPSE].rect.y);
@@ -3658,7 +3593,6 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     scene.library_collapsed = false;
     scene_layout(&scene, view, 1280, 800);
 
-    /* Activating Sound Lab opens BROWSE_MIX_BUILDER with search, tabs, and results. */
     scene_activate(&scene, view, HIT_MIX_BUILDER);
     scene_layout(&scene, view, 1280, 800);
     CHECK(!scene.home && scene.section == BROWSE_MIX_BUILDER);
@@ -3708,15 +3642,12 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     scene.builder_draft.seed_count = 1;
     scene_layout(&scene, view, 1280, 800);
 
-    /* Clicking the selected seed chip removes it cleanly. */
     scene_activate(&scene, view, HIT_BUILDER_REMOVE_SEED_FIRST);
     CHECK(scene.builder_draft.seed_count == 0);
 
-    /* Switching to Playlists tab updates the filter. */
     scene_activate(&scene, view, HIT_BUILDER_TAB_PLAYLISTS);
     CHECK(scene.builder_search_filter == SEARCH_PLAYLISTS);
 
-    /* Typing into the Seed Search input works through UiController (is_editing + text). */
     UiController ctl;
     ui_controller_init(&ctl, 1);
     ctl.scene = scene;
@@ -3729,7 +3660,6 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     scene = ctl.scene;
     ui_controller_destroy(&ctl);
 
-    /* Dragging the discovery slider updates draft.discovery cleanly. */
     scene_layout(&scene, view, 1280, 800);
     Rect disc = scene.hits[HIT_BUILDER_SLIDER_DISCOVERY].rect;
     scene_press(&scene, view, disc.x + disc.w * 0.8f, disc.y + disc.h * 0.5f, 100);
@@ -3738,11 +3668,9 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     scene_release(&scene, view, disc.x + disc.w * 0.8f, disc.y + disc.h * 0.5f);
     CHECK(scene.dragging == HIT_NONE);
 
-    /* Back button returns to Home. */
     scene_activate(&scene, view, HIT_BACK);
     CHECK(scene.home);
 
-    /* Pinned Sound Lab mix appears as a playlist card on Home shelf 6 and opens its full tracklist. */
     platform_lock();
     app_state.view.rec_preview.ready = true;
     app_state.view.rec_preview.count = 2;
@@ -3773,24 +3701,20 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     CHECK(scene_home_item(view, 0) != NULL);
     CHECK(scene.home_headings[0] > -9000.0f);
 
-    /* Clicking the pinned mix card opens its full tracklist as a playlist view. */
     scene_activate(&scene, view, (HitId)(HIT_CARD_FIRST));
     app_snapshot_into(view);
     CHECK(!scene.home && scene.section == BROWSE_SONG_RADIO);
     CHECK(view->list.loaded && view->list.count == 2);
 
-    /* Removing a track from an opened Mixtape updates both the open list and persisted mix. */
     CHECK(app_custom_mix_remove_track(view->list.request.id, view->list.request.title,
                                       view->list.rows[0].id));
     app_snapshot_into(view);
     CHECK(view->list.count == 1);
 
-    /* Removing the Mixtape from Home clears it and routes cleanly. */
     CHECK(app_remove_custom_mix_by_id(view->list.request.id, view->list.request.title));
     app_snapshot_into(view);
     CHECK(view->custom_home_count == 0);
 
-    /* Sidebar local library filter narrows playlists without network requests. */
     platform_lock();
     if (!app_state.playlists) {
         app_state.playlists = calloc(PLAYLISTS_LIMIT, sizeof(*app_state.playlists));

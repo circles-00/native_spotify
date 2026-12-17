@@ -142,7 +142,6 @@ else()
   message(FATAL_ERROR "Frontends implemented: Windows and Linux. macOS adapter is not implemented yet.")
 endif()
 
-# Soloist is downloaded from Spotify at runtime; Spotify does not allow redistributing it.
 install(TARGETS native_spotify RUNTIME DESTINATION .)
 install(FILES README.md LICENSE DESTINATION .)
 install(FILES vendor/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE)
@@ -210,7 +209,7 @@ if(BUILD_TESTING)
   if(WIN32)
     target_link_libraries(interaction_tests PRIVATE gdi32 user32 msimg32 dwmapi)
 
-    # Scene fixtures and by-value snapshots exceed Windows' default 1 MiB test stack.
+    # NOTE: Test fixtures exceed Windows default 1 MiB stack.
     if(MSVC)
       target_link_options(interaction_tests PRIVATE /STACK:8388608)
     else()

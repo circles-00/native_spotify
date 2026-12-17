@@ -25,7 +25,6 @@ Icon panel_device_icon(const View *view, const Device *device) {
     return ICON_SPEAKER;
 }
 
-/* Index of the device Spotify is playing on, or -1. */
 static int current_device(const View *view) {
     for (unsigned i = 0; i < view->devices.count; ++i) {
         const Device *device = &view->devices.items[i];
@@ -44,7 +43,6 @@ static int current_device(const View *view) {
     return -1;
 }
 
-/* Devices listed under "Select another device"; -1 stands for setting up this computer. */
 static unsigned other_devices(const View *view, int *out) {
     int current = current_device(view);
     unsigned count = 0;
@@ -446,7 +444,6 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             canvas_cover(canvas, item->artwork, cover, 4, ICON_SONG);
             canvas_song_play(canvas, cover, 4, scene->hover[id], item_can_play(item));
 
-            // An accent stripe marks songs the listener queued themselves.
             if (scene->panel_first + i < view->queue.queued) {
                 canvas->box(canvas->context, (Rect){rect.x + 10, cover.y + 4, 3, cover.h - 8}, 1.5f, DARK_ACCENT);
             }

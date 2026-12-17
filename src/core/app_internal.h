@@ -7,10 +7,6 @@
 #include "platform.h"
 #include "yyjson.h"
 
-/*
- * Content, playback control and status reads use independent lanes.
- * Each lane has its own request state; OAuth tokens are shared under platform_token_lock().
- */
 typedef enum { LANE_PLAYER, LANE_CONTENT, LANE_STATE, LANE_LYRICS, LANE_SYNC, LANE_COUNT } Lane;
 
 typedef struct {
@@ -37,7 +33,6 @@ typedef struct {
     bool liked;
 } PendingLike;
 
-/* Like state for one song, read directly from Spotify while the full library scan is incomplete. */
 typedef struct {
     char id[23];
     bool liked;
@@ -53,7 +48,6 @@ typedef struct {
 #define TRACK_CACHE_ITEM_LIMIT 150
 #define DETAIL_CACHE_LIMIT 2
 
-/* A fully loaded playlist, reused while Spotify reports the same snapshot. */
 typedef struct {
     char id[23];
     char snapshot[128];
@@ -63,7 +57,6 @@ typedef struct {
 } TrackCacheEntry;
 #define UP_NEXT_STALE_LIMIT 4
 
-/* A song Spotify already holds in its queue that the listener no longer wants. */
 typedef struct {
     char id[23];
     uint64_t until_ms;
@@ -128,7 +121,6 @@ typedef struct {
     RecSeedItem *rec_seed_items;
     CustomHomeMix *custom_home_mixes;
     char library_filter[SEARCH_CAPACITY];
-    /* Every loaded row in Spotify's order; `order` maps displayed rows when sorted or filtered. */
     CatalogItem *collection;
     unsigned collection_capacity;
     unsigned collection_count;
@@ -141,7 +133,6 @@ typedef struct {
     bool likes_scanning;
     PendingLike pending_likes[LANE_CAPACITY + 1];
     uint64_t like_ticket;
-    /* What follows the song the listener started, in the order Spotify will play it. */
     CatalogItem *play_order;
     unsigned play_order_count;
     unsigned play_order_capacity;

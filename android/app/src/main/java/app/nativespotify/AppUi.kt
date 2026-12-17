@@ -101,10 +101,6 @@ import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * A tappable surface that dips slightly while pressed, with the platform ripple and an
- * optional long press that gives the standard haptic tick.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.pressable(label: String? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
@@ -128,7 +124,6 @@ internal fun Modifier.pressable(label: String? = null, onLongClick: (() -> Unit)
             }, onClick = onClick)
 }
 
-/** Artwork with a fallback: the Liked Songs gradient, or a semantic cover tint from dark_palette.h. */
 @Composable
 internal fun Cover(
     url: String,
@@ -166,7 +161,6 @@ internal fun greeting(hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DA
     else -> "Good evening"
 }
 
-/** Mirrors the desktop shelf rule: Spotify's Discover Weekly & Release Radar become "Made for you". */
 internal fun homePlaylistShelf(playlists: List<Item>, suggested: List<Item> = emptyList()): Pair<String, List<Item>> {
     val mixes = (playlists + suggested)
         .filter { it.ownerId == "spotify" && it.title in setOf("Discover Weekly", "Release Radar") }
@@ -180,7 +174,6 @@ internal sealed interface Shortcut {
     data class Tab(val title: String, val icon: ImageVector, val tab: String) : Shortcut
 }
 
-/** Liked Songs plus up to seven playlists, or the desktop's fixed shortcuts when there are none. */
 internal fun homeShortcuts(playlists: List<Item>): List<Shortcut> {
     if (playlists.isEmpty()) {
         return listOf(Shortcut.LikedSongs, Shortcut.Tab("Albums", Icons.Filled.Album, "Library"),
@@ -266,7 +259,6 @@ internal fun Shelf(title: String, items: List<Item>, empty: String, fallback: Im
         return
     }
 
-    // Artwork lines up with the heading; spacing sits between cards rather than inside them.
     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(items.take(20), key = { it.uri }) { item -> ShelfCard(item, fallback) { open(item) } }
     }
@@ -304,7 +296,6 @@ private fun MixtapeBanner(onClick: () -> Unit) {
     }
 }
 
-/** Desktop Home, as a single scrolling column with Daily Mixes, Mixtapes, recommendations, and shelves. */
 @Composable
 internal fun HomeScreen(
     core: CoreState,
@@ -456,10 +447,6 @@ private fun MiniTrackSlot(track: MiniTrackPreview, remote: Boolean, modifier: Mo
     }
 }
 
-/**
- * The desktop transport bar, as a compact bar above the tabs. Tapping opens Now Playing;
- * swiping left/right previews the next/previous song (or restarts the current song if there is no next song).
- */
 @Composable
 internal fun MiniPlayer(
     uri: String,
@@ -488,7 +475,6 @@ internal fun MiniPlayer(
     val scope = rememberCoroutineScope()
     val current = MiniTrackPreview(uri, title, subtitle, image)
 
-    // Keep queue populated while MiniPlayer is visible so next-song swipe preview is always fresh.
     DisposableEffect(Unit) {
         Core.queueVisible(true)
         onDispose { Core.queueVisible(false) }
@@ -500,7 +486,6 @@ internal fun MiniPlayer(
         }
     }
 
-    // Track the previously playing song for swipe-right preview, and hold an optimistic preview after swipe release.
     var lastSeen by remember { mutableStateOf<MiniTrackPreview?>(null) }
     var previousPreview by remember { mutableStateOf<MiniTrackPreview?>(null) }
     var optimistic by remember { mutableStateOf<MiniTrackPreview?>(null) }
@@ -708,7 +693,6 @@ internal fun MiniPlayer(
             }
         }
 
-        // Played portion as a thin line, using the shared progress accent from dark_palette.h.
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(2.dp).clip(CircleShape)
             .background(Palette.track).clearAndSetSemantics { }) {
             Box(Modifier.fillMaxWidth(played).fillMaxHeight().background(Palette.progress))
@@ -725,10 +709,6 @@ private val tabs = listOf(
     TabSpec("Create", "Create", Icons.Filled.Add, Icons.Filled.Add),
 )
 
-/**
- * Spotify-style 4-tab bottom navigation: large crisp icons (outlined when unselected, filled when
- * active), tactile spring press-in scale with no ripple circle, and a 4th "+ Create" action tab.
- */
 @Composable
 internal fun BottomTabs(tab: String, select: (String) -> Unit, onCreate: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Palette.chrome).navigationBarsPadding()) {
@@ -787,7 +767,6 @@ internal fun BottomTabs(tab: String, select: (String) -> Unit, onCreate: () -> U
     }
 }
 
-/** The account picture, or its initial; it opens the account menu. */
 @Composable
 internal fun Avatar(profile: CoreProfile, size: Dp = 32.dp, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
@@ -804,7 +783,6 @@ internal fun Avatar(profile: CoreProfile, size: Dp = 32.dp, onClick: () -> Unit)
     }
 }
 
-/** The muted line under an item, as on desktop: artists for songs, owner for playlists. */
 internal fun subtitle(item: Item): String {
     val people = listOf(item.detail, item.guests).filter(String::isNotBlank).joinToString(", ")
 
@@ -824,10 +802,8 @@ internal fun fallbackIcon(item: Item): ImageVector = when (item.kind) {
     else -> Icons.Filled.MusicNote
 }
 
-/** One row for any catalog item; artists get round artwork like the desktop. */
 @Composable
 internal fun ItemRow(item: Item?, index: Int = -1, actions: ((Item) -> Unit)? = null, select: (Item) -> Unit) {
-    // Rows outside the core's current window render the desktop-matching skeleton row until snapshot arrives.
     if (item == null) {
         SkeletonRow()
         return

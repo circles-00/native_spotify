@@ -12,15 +12,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/**
- * Android services for the C core's platform adapter (src/platform/android_system.c).
- * Each method is called from native threads; none of them touches the UI.
- */
 internal object CoreHost {
     private const val BODY_LIMIT = 2L * 1024 * 1024
     private const val ENGINE_KEY_ACCOUNT = "native-spotify-soloist-key"
 
-    // The only hosts the core needs: Spotify sign-in and Web API, and LRCLIB for lyrics.
     private val hosts = setOf("accounts.spotify.com", "api.spotify.com", "lrclib.net")
 
     private val client = OkHttpClient.Builder()
@@ -36,13 +31,8 @@ internal object CoreHost {
 
     private fun secrets() = Secrets(checkNotNull(context))
 
-    // The core's Soloist key account is the key the setup screen saves.
     private fun account(name: String) = if (name == ENGINE_KEY_ACCOUNT) "soloist" else "core:$name"
 
-    /**
-     * Earlier builds copied over the Kotlin catalog's sign-in, which lacks the playback scopes
-     * the core needs. Clear it once so the core asks for a login with the desktop's scopes.
-     */
     fun upgradeSignIn(context: Context) {
         val prefs = context.getSharedPreferences("core_host", Context.MODE_PRIVATE)
 
@@ -55,7 +45,6 @@ internal object CoreHost {
         prefs.edit().putInt("sign_in_version", 1).apply()
     }
 
-    /** Returns [status][retry-after seconds][body], or null when no response arrived. */
     @JvmStatic
     fun http(method: String, url: String, token: ByteArray?, body: ByteArray?, form: Boolean): ByteArray? = runCatching {
         val address = url.toHttpUrlOrNull() ?: return null
@@ -75,7 +64,6 @@ internal object CoreHost {
         client.newCall(request.build()).execute().use { response ->
             val source = response.body?.source()
 
-            // Refuse oversized bodies instead of truncating JSON the core would then misparse.
             if (source != null && source.request(BODY_LIMIT + 1)) {
                 return null
             }
@@ -118,7 +106,6 @@ internal object CoreHost {
         Core.requestSnapshot()
     }
 
-    /** Starts the foreground WebView playback service; the service reports when it ends. */
     @JvmStatic
     fun engineStart(id: Int, key: ByteArray?): Boolean {
         val app = context ?: return false
