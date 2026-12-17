@@ -26,8 +26,8 @@ android {
         applicationId = "app.nativespotify"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 20
+        versionName = "0.20.0-beta"
         buildConfigField("String", "APP_NAME", appName)
         manifestPlaceholders["appName"] = appName.removeSurrounding("\"")
         ndk { abiFilters.add("arm64-v8a") }

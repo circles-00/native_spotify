@@ -20,12 +20,13 @@
 <p align="center">
   <a href="https://github.com/circles-00/native_spotify/actions/workflows/build.yml"><img src="https://github.com/circles-00/native_spotify/actions/workflows/build.yml/badge.svg" alt="Builds and releases"></a>
   <a href="https://github.com/circles-00/native_spotify/releases/latest"><img src="https://img.shields.io/github/v/release/circles-00/native_spotify?label=release&color=7c5cff" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/status-beta-7c5cff" alt="Status: Beta">
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-2b2b36" alt="Platforms">
   <img src="https://img.shields.io/badge/core-C17-4c6ef5" alt="C17 core">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399" alt="MIT license"></a>
 </p>
 
-Native Spotify replaces the heavy official desktop client with a fast, lightweight alternative: around **20 MB of RAM on Windows**, with no Electron, WebView, GTK, or Qt on desktop. **Windows, Linux, and Android are all working and at feature parity.**
+Native Spotify replaces the heavy official desktop client with a fast, lightweight alternative: around **20 MB of RAM on Windows**, with no Electron, WebView, GTK, or Qt on desktop. Currently in **public beta (`0.x`)** with **Windows, Linux, and Android** all working at feature parity.
 
 **Playback requires Spotify Premium.** Free accounts can browse and search, but cannot control or stream playback.
 
@@ -94,9 +95,9 @@ Download the latest binaries directly from [GitHub Releases](https://github.com/
 
 | Platform | Status | Frontend & Audio |
 | --- | --- | --- |
-| Windows 10/11 | Usable; primary platform | Win32 / GDI + Spotify Soloist |
-| Linux (x64) | Usable; X11 or XWayland | Xlib / Cairo / Pango + Spotify Soloist |
-| Android 8+ (ARM64) | Usable; on par with desktop | Jetpack Compose + C17 core + hidden WebView audio |
+| Windows 10/11 | Beta (primary platform) | Win32 / GDI + Spotify Soloist |
+| Linux (x64) | Beta (X11 or XWayland) | Xlib / Cairo / Pango + Spotify Soloist |
+| Android 8+ (ARM64) | Beta (on par with desktop) | Jetpack Compose + C17 core + hidden WebView audio |
 | macOS | Not implemented | N/A |
 
 ## Privacy & scope
