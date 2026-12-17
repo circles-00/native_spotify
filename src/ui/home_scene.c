@@ -25,10 +25,10 @@ static unsigned quick_count(const View *view) {
 void home_scene_layout(Scene *scene, const View *view) {
     float x = scene->content.x + 24;
     float width = scene->content.w - 48;
-    unsigned columns = width >= 900 ? 4 : 2;
+    unsigned columns = width >= 1120 ? 4 : 2;
     unsigned count = quick_count(view);
-    float tile = (width - (columns - 1) * 9) / columns;
-    float shelf_y = 58 + ((count + columns - 1) / columns) * 59 + 18;
+    float tile = (width - (columns - 1) * 10) / columns;
+    float shelf_y = 60 + ((count + columns - 1) / columns) * 64 + 18;
     unsigned shelf_columns = (unsigned)((width + 16) / 146);
 
     if (shelf_columns < 2) {
@@ -72,7 +72,7 @@ void home_scene_layout(Scene *scene, const View *view) {
 
     for (unsigned i = 0; i < count; ++i) {
         place(scene, (HitId)(HIT_HOME_QUICK_FIRST + i),
-              (Rect){x + i % columns * (tile + 9), y + 58 + i / columns * 59, tile, 53});
+              (Rect){x + i % columns * (tile + 10), y + 60 + i / columns * 64, tile, 56});
     }
 
     const HitId headings_ids[HOME_SHELF_COUNT] = {
@@ -133,11 +133,11 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         Rect rect = scene->hits[id].rect;
         const CatalogItem *item = scene_home_quick_item(view, i);
-        canvas->box(canvas->context, rect, 6, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
-        canvas_cover(canvas, item ? item->artwork : NULL, (Rect){rect.x, rect.y, 53, 53}, 6,
+        canvas->box(canvas->context, rect, 8, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
+        canvas_cover(canvas, item ? item->artwork : NULL, (Rect){rect.x, rect.y, 56, 56}, 8,
                      item ? ICON_PLAYLIST : icons[i < 4 ? i : 2]);
         label(canvas, item ? item->title : shortcuts[i < 4 ? i : 2],
-              (Rect){rect.x + 64, rect.y, rect.w - 75, rect.h}, 13, TEXT_BOLD, DARK_TEXT);
+              (Rect){rect.x + 68, rect.y, rect.w - 80, rect.h}, 14, TEXT_BOLD, DARK_TEXT);
     }
 
     const char *titles[HOME_SHELF_COUNT] = {"Mixtapes",
@@ -194,9 +194,9 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                         : item->kind == ITEM_ALBUM ? ICON_ALBUM
                                                    : ICON_PLAYLIST;
         Rect rect = scene->hits[id].rect;
-        canvas->box(canvas->context, rect, 6, color_mix(DARK_BODY, DARK_TILE, scene->hover[id]));
+        canvas->box(canvas->context, rect, 10, color_mix(DARK_BODY, DARK_TILE, scene->hover[id]));
         float art = rect.w - 16;
-        canvas_cover(canvas, item->artwork, (Rect){rect.x + 8, rect.y + 8, art, art}, 6, fallback);
+        canvas_cover(canvas, item->artwork, (Rect){rect.x + 8, rect.y + 8, art, art}, 8, fallback);
         label(canvas, item->title, (Rect){rect.x + 8, rect.y + art + 16, art, 20}, 14, TEXT_BOLD, DARK_TEXT);
         label(canvas, item->detail, (Rect){rect.x + 8, rect.y + art + 37, art, 18}, 12, 0, DARK_MUTED);
     }

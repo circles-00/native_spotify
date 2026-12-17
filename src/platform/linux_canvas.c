@@ -96,6 +96,16 @@ static void text(void *context, const char *value, Rect rect, float size, unsign
     pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
     pango_layout_set_font_description(backend->layout, font);
     pango_layout_set_text(backend->layout, value, -1);
+
+    if (size >= 18.0f && (style & TEXT_BOLD)) {
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_letter_spacing_new((int)(-0.018f * size * PANGO_SCALE)));
+        pango_layout_set_attributes(backend->layout, attrs);
+        pango_attr_list_unref(attrs);
+    } else {
+        pango_layout_set_attributes(backend->layout, NULL);
+    }
+
     pango_layout_set_width(backend->layout, (int)(rect.w * PANGO_SCALE + 0.5f));
 
     bool single_line = (style & TEXT_VCENTER) || rect.h <= size * 2.0f;
@@ -323,8 +333,8 @@ void linux_canvas_begin(LinuxCanvas *backend, cairo_t *paint, Canvas *canvas) {
 
     cairo_font_options_t *options = cairo_font_options_create();
     cairo_font_options_set_antialias(options, CAIRO_ANTIALIAS_GRAY);
-    cairo_font_options_set_hint_style(options, CAIRO_HINT_STYLE_SLIGHT);
-    cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_ON);
+    cairo_font_options_set_hint_style(options, CAIRO_HINT_STYLE_NONE);
+    cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
     cairo_set_font_options(paint, options);
     pango_cairo_context_set_font_options(pango_layout_get_context(backend->layout), options);
     cairo_font_options_destroy(options);

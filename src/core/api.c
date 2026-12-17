@@ -1067,7 +1067,38 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
         artist_count = 3;
     }
 
-    // 1. Suggested playlists based on recently played artists (1 small search per artist).
+    // 1. Official Spotify "Made for you" playlists (Discover Weekly & Release Radar), then artist playlists.
+    if (mask & 2u) {
+        static const char *const featured_names[2] = {"Discover Weekly", "Release Radar"};
+
+        for (unsigned f = 0; f < 2 && *playlist_count < limit; ++f) {
+            BrowseRequest search = {.kind = BROWSE_SEARCH, .filter = SEARCH_PLAYLISTS};
+
+            if (!search_append(search.query, featured_names[f], strlen(featured_names[f]))) {
+                continue;
+            }
+
+            BrowsePage page;
+
+            if (!spotify_browse(spotify, &search, &page)) {
+                continue;
+            }
+
+            for (unsigned i = 0; i < page.count; ++i) {
+                const CatalogItem *item = &page.items[i];
+
+                if (!spotify_id_valid(item->id) || strcmp(item->owner_id, "spotify") != 0 ||
+                    strcmp(item->title, featured_names[f]) != 0 ||
+                    id_in_catalog(playlists, *playlist_count, item->id)) {
+                    continue;
+                }
+
+                playlists[(*playlist_count)++] = *item;
+                break;
+            }
+        }
+    }
+
     unsigned per_artist = artist_count > 1 ? (limit + artist_count - 1) / artist_count : limit;
 
     for (unsigned a = 0; (mask & 2u) && a < artist_count && *playlist_count < limit; ++a) {

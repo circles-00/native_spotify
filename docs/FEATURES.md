@@ -1,0 +1,38 @@
+# Features
+
+[Back to README](../README.md)
+
+Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linux**, and **Android**, giving every platform the same catalog, recommendations, playback state, and synced lyrics.
+
+---
+
+## Shared across Desktop and Android (C17 Core)
+
+- **Search & direct links:** Search songs, artists, albums, and playlists with category filters, persistent search history, and direct Spotify URL/URI paste.
+- **Library & playlists:** Browse Liked Songs, playlists, saved albums, followed artists, artist pages (with discography filters and liked-songs-by-artist), and albums. Sort and filter playlists, create or rename playlists you own, and add or remove tracks.
+- **Home & discovery:**
+  - **Made for you:** Spotify's official **Discover Weekly** and **Release Radar** playlists.
+  - **Daily Mixes & Discover Mixes:** Generated locally from your recent listening.
+  - **Recommended Songs & Suggested Playlists:** Refreshed individually or all at once in place from Home or Settings (without clearing existing shelves while loading).
+- **Mixtape Builder:** Pick up to 10 seed songs from search or recent/recommended tracks, choose style presets (*Balanced*, *Familiar*, *Explorer*, *Deep Cuts*), tune Discovery, Artist variety, Popularity, and Era sliders, apply advanced filters, preview tracks live, pin mixtapes to Home, or save them as Spotify playlists.
+- **Song Radio:** Generate song mixes using the shared C17 recommendation engine (`RecEngine`).
+- **Playback, queue & synced lyrics:** Play/pause, skip, shuffle, repeat, seeking, volume, queue management, Spotify Connect device switching, and synced lyrics via [LRCLIB](https://lrclib.net/).
+- **OAuth PKCE sign-in:** Browser-based login with your own Spotify Client ID and no client secret. Windows and Android use the OS credential store; Linux uses mode `0600` owner-only files.
+
+---
+
+## Desktop (Windows & Linux)
+
+- **Pure native UI:** Win32 / GDI on Windows and Xlib / Cairo / Pango on Linux with embedded **Inter** fonts and event-driven rendering (no permanent animation loop at rest, ~20 MB RAM on Windows).
+- **Flexible workspace:** Resizable side panels, collapsible library with persisted layout, and a detachable mini player.
+- **Local audio playback:** Plays locally via [Spotify Soloist](https://developer.spotify.com/documentation/soloist) (downloaded on demand, no official Spotify app needed open).
+- **System integration & shortcuts:** Windows SMTC and Linux MPRIS media controls, plus keyboard navigation (`Ctrl+L` search, `Space` play/pause, `Tab`/`Shift+Tab` focus, `Escape` dismiss).
+
+---
+
+## Android
+
+- **Self-contained in-app audio:** Hidden Android `WebView` hosting the Spotify Web Playback SDK inside a Foreground Service as **"Native Spotify Phone"** (no Termux, Debian, or Soloist setup required), with Android `MediaSession` lockscreen/notification controls, album art, and pop-free track switching.
+- **Modern Spotify-style Compose UI:** Uses the exact dark violet palette from `src/ui/dark_palette.h` and bundled **Inter** fonts, 4-tab bottom navigation with a `+ Create` sheet, push-over profile sidebar (tap avatar to open, swipe left to close), Spotify-style 3-dots track menus, skeleton loaders, and a Sleep Timer bottom sheet.
+- **Fluid player gestures:** Swipe left/right on the MiniPlayer to preview and switch to the next or previous song (or restart when at the end of the queue), and pull down on Now Playing to dismiss. Includes an inline lyrics preview card under Now Playing and fullscreen live-synced lyrics.
+- **Built-in Song Identification (Shazam):** Pure C17 audio fingerprinter (`src/core/shazam.c`) running in the foreground or background via a microphone Foreground Service, plus an **Identify song** Quick Settings tile in the Android notification bar. Vibrates and delivers a deep-linked push notification (when outside the app) or clickable in-app toast (when browsing), resolves matches directly to Spotify (Play now, Like, Add to playlist, Queue, Song radio, Share Spotify link), and stores history grouped by date with swipeable Undo delete.

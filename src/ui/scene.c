@@ -1190,6 +1190,11 @@ bool scene_tick(Scene *scene, uint64_t now) {
     return active;
 }
 
+static bool is_spotify_made_for_you(const CatalogItem *item) {
+    return item && !strcmp(item->owner_id, "spotify") &&
+           (!strcmp(item->title, "Discover Weekly") || !strcmp(item->title, "Release Radar"));
+}
+
 const CatalogItem *scene_home_item(const View *view, unsigned index) {
     unsigned shelf = index / HOME_SHELF_COLUMNS;
     unsigned slot = index % HOME_SHELF_COLUMNS;
@@ -1211,7 +1216,17 @@ const CatalogItem *scene_home_item(const View *view, unsigned index) {
     }
 
     if (shelf == 4) {
-        return slot < view->suggested_playlist_count ? &view->suggested_playlists[slot] : NULL;
+        unsigned shown = 0;
+
+        for (unsigned i = 0; i < view->suggested_playlist_count; ++i) {
+            const CatalogItem *item = &view->suggested_playlists[i];
+
+            if (!is_spotify_made_for_you(item) && shown++ == slot) {
+                return item;
+            }
+        }
+
+        return NULL;
     }
 
     if (shelf == 5) {
@@ -1220,16 +1235,49 @@ const CatalogItem *scene_home_item(const View *view, unsigned index) {
 
     if (shelf == 6) {
         const BrowsePage *playlists = &view->library[2];
+        const CatalogItem *seen[4];
         unsigned featured = 0;
 
         for (unsigned i = 0; i < playlists->count; ++i) {
             const CatalogItem *item = &playlists->items[i];
 
-            if (!strcmp(item->owner_id, "spotify") &&
-                (!strcmp(item->title, "Discover Weekly") || !strcmp(item->title, "Release Radar"))) {
+            if (is_spotify_made_for_you(item)) {
+                if (featured < 4) {
+                    seen[featured] = item;
+                }
+
                 if (featured++ == slot) {
                     return item;
                 }
+            }
+        }
+
+        for (unsigned i = 0; i < view->suggested_playlist_count; ++i) {
+            const CatalogItem *item = &view->suggested_playlists[i];
+
+            if (!is_spotify_made_for_you(item)) {
+                continue;
+            }
+
+            bool duplicate = false;
+
+            for (unsigned j = 0; j < featured && j < 4; ++j) {
+                if (!strcmp(seen[j]->id, item->id)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (duplicate) {
+                continue;
+            }
+
+            if (featured < 4) {
+                seen[featured] = item;
+            }
+
+            if (featured++ == slot) {
+                return item;
             }
         }
 
@@ -1244,9 +1292,7 @@ const CatalogItem *scene_home_item(const View *view, unsigned index) {
 }
 
 bool scene_home_made_for_you(const View *view) {
-    const CatalogItem *item = scene_home_item(view, 6 * HOME_SHELF_COLUMNS);
-    return item && !strcmp(item->owner_id, "spotify") &&
-           (!strcmp(item->title, "Discover Weekly") || !strcmp(item->title, "Release Radar"));
+    return is_spotify_made_for_you(scene_home_item(view, 6 * HOME_SHELF_COLUMNS));
 }
 
 const CatalogItem *scene_home_quick_item(const View *view, unsigned index) {

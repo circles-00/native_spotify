@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,8 +99,13 @@ internal object Palette {
     val coverNeutral = Color(BuildConfig.DARK_COVER_NEUTRAL)
 }
 
-/** Android's own UI font (Roboto, or the phone maker's system font). */
-internal val AppFont = FontFamily.Default
+/** Shared bundled Inter typeface, matching the desktop client. */
+internal val AppFont = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_regular, FontWeight.Medium),
+    Font(R.font.inter_bold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
 
 @Composable
 internal fun NativeTheme(content: @Composable () -> Unit) {
@@ -120,10 +126,22 @@ internal fun NativeTheme(content: @Composable () -> Unit) {
         error = Palette.error, onError = Color.Black,
     )
     val base = Typography()
-    val type = base.copy(
-        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
-        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    val type = Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = AppFont, letterSpacing = (-0.5).sp),
+        displayMedium = base.displayMedium.copy(fontFamily = AppFont, letterSpacing = (-0.4).sp),
+        displaySmall = base.displaySmall.copy(fontFamily = AppFont, letterSpacing = (-0.3).sp),
+        headlineLarge = base.headlineLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+        headlineMedium = base.headlineMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.35).sp),
+        headlineSmall = base.headlineSmall.copy(fontFamily = AppFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+        titleLarge = base.titleLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+        titleMedium = base.titleMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.15).sp),
+        titleSmall = base.titleSmall.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp),
+        bodyLarge = base.bodyLarge.copy(fontFamily = AppFont, letterSpacing = 0.sp),
+        bodyMedium = base.bodyMedium.copy(fontFamily = AppFont, letterSpacing = 0.sp),
+        bodySmall = base.bodySmall.copy(fontFamily = AppFont, letterSpacing = 0.sp),
+        labelLarge = base.labelLarge.copy(fontFamily = AppFont, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+        labelMedium = base.labelMedium.copy(fontFamily = AppFont, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+        labelSmall = base.labelSmall.copy(fontFamily = AppFont, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
     )
     MaterialTheme(colorScheme = colors, typography = type, content = content)
 }

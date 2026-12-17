@@ -164,9 +164,11 @@ internal fun greeting(hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DA
     else -> "Good evening"
 }
 
-/** Mirrors the desktop shelf rule: Spotify's own mixes, if present, become "Made for you". */
-internal fun homePlaylistShelf(playlists: List<Item>): Pair<String, List<Item>> {
-    val mixes = playlists.filter { it.ownerId == "spotify" && it.title in setOf("Discover Weekly", "Release Radar") }
+/** Mirrors the desktop shelf rule: Spotify's Discover Weekly & Release Radar become "Made for you". */
+internal fun homePlaylistShelf(playlists: List<Item>, suggested: List<Item> = emptyList()): Pair<String, List<Item>> {
+    val mixes = (playlists + suggested)
+        .filter { it.ownerId == "spotify" && it.title in setOf("Discover Weekly", "Release Radar") }
+        .distinctBy { it.id }
     return if (mixes.isNotEmpty()) "Made for you" to mixes else "Your playlists" to playlists
 }
 
@@ -295,8 +297,11 @@ internal fun HomeScreen(
     openCustomMix: (Int) -> Unit,
     actions: SongActions,
 ) {
-    val (playlistTitle, playlists) = homePlaylistShelf(core.playlistsPage.items)
+    val (playlistTitle, playlists) = homePlaylistShelf(core.playlistsPage.items, core.suggestedPlaylists)
     val shortcuts = homeShortcuts(core.playlistsPage.items)
+    val otherSuggestedPlaylists = core.suggestedPlaylists.filterNot {
+        it.ownerId == "spotify" && it.title in setOf("Discover Weekly", "Release Radar")
+    }
 
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         items(shortcuts.chunked(2)) { row ->
@@ -360,11 +365,11 @@ internal fun HomeScreen(
             }
         }
 
-        if (core.suggestedPlaylists.isNotEmpty()) {
+        if (otherSuggestedPlaylists.isNotEmpty()) {
             item {
                 Shelf(
                     "Suggested playlists",
-                    core.suggestedPlaylists,
+                    otherSuggestedPlaylists,
                     "",
                     Icons.AutoMirrored.Filled.QueueMusic,
                     null,
