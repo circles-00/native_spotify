@@ -290,6 +290,9 @@ void app_set_status(unsigned session, const char *message) {
 static void session_started(Spotify *spotify, unsigned session) {
     app_replace_tokens(&spotify->tokens);
 
+    bool resume_deferred = false;
+    Job deferred_job = {0};
+
     platform_lock();
     bool current = session == app_state.view.session_revision;
 
@@ -300,10 +303,21 @@ static void session_started(Spotify *spotify, unsigned session) {
         app_state.startup_home_done = false;
         app_state.startup_library_done = false;
         app_state.view.status[0] = 0;
+
+        if (app_state.has_deferred && app_state.view.engine == ENGINE_READY) {
+            resume_deferred = true;
+            deferred_job = app_state.deferred;
+            deferred_job.session = session;
+            app_state.has_deferred = false;
+        }
     }
 
     platform_unlock();
     app_wake();
+
+    if (resume_deferred) {
+        app_submit(deferred_job);
+    }
 
     if (!current) {
         return;
@@ -1222,12 +1236,17 @@ static void engine_changed(EngineState state, const char *message) {
         app_state.next_devices_ms = 0;
     }
 
-    bool resume = state == ENGINE_READY && app_state.has_deferred;
+    bool resume = state == ENGINE_READY && app_state.has_deferred && !app_state.view.connecting;
     Job job = app_state.deferred;
 
     if (resume) {
         app_state.has_deferred = false;
         app_state.view.status[0] = 0;
+        job.session = app_state.view.session_revision;
+
+        if (job.action == ACTION_PLAY) {
+            job.target = app_state.view.playback;
+        }
 
         // A move to this device waited for Soloist; its device id is known only now.
         if (job.action == ACTION_TRANSFER) {

@@ -1220,15 +1220,23 @@ void app_action(Action action) {
     bool needs_setup = action == ACTION_PLAY && !job.target.has_device &&
                        (app_state.view.engine == ENGINE_NEEDS_KEY || app_state.view.engine == ENGINE_FAILED);
 
-    // An on-demand engine that is off starts now; the play waits for it like a deferred song.
+    // If playback is still starting up (or auth is finishing), queue Play and run it the moment the engine is ready.
+    bool engine_preparing = app_state.view.engine == ENGINE_DOWNLOADING ||
+                            app_state.view.engine == ENGINE_STARTING ||
+                            app_state.view.engine == ENGINE_PAIRING;
     bool start_engine = action == ACTION_PLAY && !job.target.has_device && !needs_setup &&
-                        app_state.view.engine == ENGINE_OFF && app_state.view.authenticated;
+                        app_state.view.engine == ENGINE_OFF && app_state.view.authenticated &&
+                        !app_state.view.connecting;
+    bool wait_playback = action == ACTION_PLAY && !job.target.has_device && !needs_setup &&
+                         app_state.view.authenticated &&
+                         (start_engine || engine_preparing || app_state.view.connecting);
 
     if (needs_setup) {
         ++app_state.view.setup_revision;
     }
 
-    if (start_engine) {
+    if (wait_playback) {
+        job.session = app_state.view.session_revision;
         app_state.deferred = job;
         app_state.has_deferred = true;
         snprintf(app_state.view.status, sizeof(app_state.view.status), "Getting playback ready…");
@@ -1241,8 +1249,11 @@ void app_action(Action action) {
         return;
     }
 
-    if (start_engine) {
-        engine_start();
+    if (wait_playback) {
+        if (start_engine) {
+            engine_start();
+        }
+
         app_wake();
         return;
     }
