@@ -811,7 +811,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     bool docked = width >= 1080;
     float rail = library_width(scene, width);
     float panel = panel_width(scene, width, rail);
-    float library_top = scene->library_collapsed ? 154 : 222;
+    float library_top = scene->library_collapsed ? 154 : 228;
     scene->sidebar = (Rect){0, 0, rail, height - 78};
     scene->library_rows = (Rect){0, library_top, rail, height - 85 - library_top};
     scene->header = (Rect){0, 0, width, 54};
@@ -954,24 +954,36 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     bool expanded = !scene->library_collapsed;
     hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);
-    hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 56, expanded ? rail - 50 : rail - 22, 30}, true);
+    hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 56, expanded ? rail - 80 : rail - 22, 30}, true);
+    hit(scene, HIT_LIBRARY_SEARCH_TOGGLE, (Rect){rail - 66, 59, 27, 24}, expanded);
 
     float chips_width = rail - 22;
 
-    if (chips_width > 201) {
-        chips_width = 201;
+    if (chips_width > 210) {
+        chips_width = 210;
     }
 
-    float gap = 4;
+    float gap = rail >= 220 ? 6 : 4;
     float chip = (chips_width - 2 * gap) / 3;
-    hit(scene, HIT_PLAYLISTS, (Rect){11, 93, chip + 5, 27}, expanded);
-    hit(scene, HIT_ALBUMS, (Rect){16 + chip + gap, 93, chip, 27}, expanded);
-    hit(scene, HIT_ARTISTS, (Rect){16 + 2 * (chip + gap), 93, chip - 5, 27}, expanded);
+    hit(scene, HIT_PLAYLISTS, (Rect){11, 95, chip + 4, 28}, expanded);
+    hit(scene, HIT_ALBUMS, (Rect){15 + chip + gap, 95, chip, 28}, expanded);
+    hit(scene, HIT_ARTISTS, (Rect){15 + 2 * (chip + gap), 95, chip - 4, 28}, expanded);
 
-    hit(scene, HIT_LIBRARY_FILTER, (Rect){11, 126, rail - 22, 28}, expanded);
-    hit(scene, HIT_LIBRARY_FILTER_CLEAR, (Rect){rail - 35, 130, 20, 20},
-        expanded && scene->library_filter[0] != 0);
-    hit(scene, HIT_TRACKS, (Rect){11, expanded ? 162 : 96, rail - 22, LIBRARY_ROW_HEIGHT}, true);
+    bool show_lib_search = expanded && (scene->library_search_open || scene->library_filter[0] != 0);
+    hit(scene, HIT_LIBRARY_FILTER, (Rect){12, 131, rail - 24, 28}, show_lib_search);
+    hit(scene, HIT_LIBRARY_FILTER_CLEAR, (Rect){rail - 36, 135, 20, 20}, show_lib_search);
+
+    float sort_w = 122;
+    float by_you_w = 60;
+
+    if (rail - 24 < sort_w + by_you_w + 6) {
+        sort_w = (rail - 30) * 0.67f;
+        by_you_w = (rail - 30) - sort_w;
+    }
+
+    hit(scene, HIT_LIBRARY_SORT, (Rect){12, 131, sort_w, 28}, expanded && !show_lib_search);
+    hit(scene, HIT_LIBRARY_BY_YOU, (Rect){12 + sort_w + 6, 131, by_you_w, 28}, expanded && !show_lib_search);
+    hit(scene, HIT_TRACKS, (Rect){11, expanded ? 168 : 96, rail - 22, LIBRARY_ROW_HEIGHT}, true);
     hit(scene, HIT_LIBRARY_RESIZE, (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
     hit(scene, HIT_QUEUE, (Rect){width - 227, height - 54, 26, 28}, true);
     hit(scene, HIT_DEVICES, (Rect){width - 195, height - 54, 26, 28}, true);

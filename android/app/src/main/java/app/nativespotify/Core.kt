@@ -37,6 +37,8 @@ internal object NativeCore {
     external fun viewport(first: Int)
     external fun libraryViewport(first: Int)
     external fun libraryFilter(query: String)
+    external fun librarySort(sort: Int)
+    external fun libraryByYou(enabled: Boolean)
     external fun regenerateHome(mask: Int): Boolean
     external fun openCustomMix(index: Int): Boolean
     external fun removeCustomMix(id: String, title: String): Boolean
@@ -189,6 +191,7 @@ internal data class PlaylistAdditionInfo(val playlistId: String, val trackId: St
 internal data class CoreState(
     val started: Boolean = false, val authenticated: Boolean = false, val connecting: Boolean = false,
     val loadingIntro: Boolean = true, val playbackPreparing: Boolean = false, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false,
+    val librarySort: Int = 0, val libraryByYou: Boolean = false,
     val profile: CoreProfile = CoreProfile(), val savedTracks: Page = Page(), val savedAlbums: Page = Page(),
     val playlistsPage: Page = Page(), val recent: List<Item> = emptyList(), val recentLoaded: Boolean = false,
     val recentPermissionRequired: Boolean = false,
@@ -269,6 +272,8 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         clientId = root.optString("clientId"),
         session = root.optInt("session"),
         searchRadio = root.optBoolean("searchRadio"),
+        librarySort = root.optInt("librarySort"),
+        libraryByYou = root.optBoolean("libraryByYou"),
         profile = CoreProfile(profile.optString("id"), profile.optString("name"), profile.optString("artwork"),
             profile.optBoolean("loaded")),
         savedTracks = library.getOrElse(0) { Page() },
@@ -444,6 +449,8 @@ internal object Core {
     fun viewport(first: Int) = send { NativeCore.viewport(first) }
     fun libraryViewport(first: Int) = send { NativeCore.libraryViewport(first) }
     fun libraryFilter(query: String) = send { NativeCore.libraryFilter(query) }
+    fun librarySort(sort: Int) = send { NativeCore.librarySort(sort) }
+    fun libraryByYou(enabled: Boolean) = send { NativeCore.libraryByYou(enabled) }
     fun regenerateHome(mask: Int = 0x0F) = send { NativeCore.regenerateHome(mask) }
     fun openCustomMix(index: Int) = send { NativeCore.openCustomMix(index) }
     fun removeCustomMix(id: String, title: String) = send { NativeCore.removeCustomMix(id, title) }

@@ -64,6 +64,7 @@ typedef enum {
 #define HOME_CACHE_ALL (HOME_CACHE_MIXES | HOME_CACHE_PLAYLISTS | HOME_CACHE_TRACKS)
 
 typedef enum { LIST_SORT_NONE, LIST_SORT_TITLE, LIST_SORT_ALBUM, LIST_SORT_DURATION } ListSort;
+typedef enum { LIBRARY_SORT_RECENT, LIBRARY_SORT_ALPHA, LIBRARY_SORT_CREATOR } LibrarySort;
 
 typedef struct {
     BrowseRequest request;
@@ -195,6 +196,8 @@ typedef struct {
     uint64_t playback_received_ms;
     BrowsePage library[3];
     bool library_loaded[3];
+    LibrarySort library_sort;
+    bool library_by_you;
     CatalogItem recent[8];
     unsigned recent_count;
     bool recent_loaded;
@@ -269,6 +272,8 @@ bool app_load_more(void);
 void app_viewport(unsigned first);
 void app_library_viewport(unsigned first);
 void app_library_filter(const char *text);
+void app_library_sort(LibrarySort sort);
+void app_library_by_you(bool enabled);
 void app_queue_visible(bool visible);
 void app_devices_visible(bool visible);
 bool app_transfer_to(int index);

@@ -1005,12 +1005,50 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_MIX_BUILDER:
         scene_open_mix_builder(scene, view);
         return;
+    case HIT_LIBRARY_SEARCH_TOGGLE:
+        scene->library_search_open = !scene->library_search_open;
+
+        if (scene->library_search_open) {
+            scene->focus = HIT_LIBRARY_FILTER;
+        } else {
+            scene->library_filter[0] = 0;
+            scene->library_filter_input = (InputState){0};
+            scene->library_scroll = (Scroll){0};
+            scene->library_first = 0;
+
+            if (scene->focus == HIT_LIBRARY_FILTER) {
+                scene->focus = HIT_NONE;
+            }
+
+            app_library_filter("");
+        }
+
+        return;
     case HIT_LIBRARY_FILTER_CLEAR:
-        scene->library_filter[0] = 0;
-        scene->library_filter_input = (InputState){0};
+        if (scene->library_filter[0]) {
+            scene->library_filter[0] = 0;
+            scene->library_filter_input = (InputState){0};
+            scene->library_scroll = (Scroll){0};
+            scene->library_first = 0;
+            app_library_filter("");
+        } else {
+            scene->library_search_open = false;
+
+            if (scene->focus == HIT_LIBRARY_FILTER) {
+                scene->focus = HIT_NONE;
+            }
+        }
+
+        return;
+    case HIT_LIBRARY_SORT:
         scene->library_scroll = (Scroll){0};
         scene->library_first = 0;
-        app_library_filter("");
+        app_library_sort((LibrarySort)((view->library_sort + 1) % 3));
+        return;
+    case HIT_LIBRARY_BY_YOU:
+        scene->library_scroll = (Scroll){0};
+        scene->library_first = 0;
+        app_library_by_you(!view->library_by_you);
         return;
     case HIT_PLAYLIST_EDIT:
         if (scene->section != BROWSE_PLAYLIST_TRACKS || !spotify_id_valid(view->list.request.id)) {

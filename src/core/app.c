@@ -815,6 +815,9 @@ void app_reset_session(void) {
     app_state.view.recent_permission_required = false;
     app_state.view.rec_preview.playlist_permission_required = false;
     app_state.library_filter[0] = 0;
+    app_state.view.library_sort = LIBRARY_SORT_RECENT;
+    app_state.view.library_by_you = false;
+    app_state.next_content_refresh_ms = 0;
     memset(app_state.view.daily_mixes, 0, sizeof(app_state.view.daily_mixes));
     app_state.view.daily_mix_count = 0;
     memset(app_state.view.discover_mixes, 0, sizeof(app_state.view.discover_mixes));
@@ -898,6 +901,7 @@ void app_initialize(void) {
         if (platform_secret_load(app_state.view.settings.client_id, probe, sizeof(probe))) {
             app_state.view.authenticated = true;
             app_state.view.status[0] = 0;
+            app_load_startup_cache_locked();
         }
 
         platform_wipe(probe, sizeof(probe));
@@ -1168,6 +1172,10 @@ void app_action(Action action) {
             if (data_file_path("home_suggestions.json", cache_path)) {
                 platform_write_file(cache_path, "{}");
             }
+
+            if (data_file_path("startup_cache.json", cache_path)) {
+                platform_write_file(cache_path, "{}");
+            }
         }
 
         bool has_saved_session = false;
@@ -1187,6 +1195,10 @@ void app_action(Action action) {
 
         if (action == ACTION_RESTORE) {
             load_saved_playback_locked();
+
+            if (has_saved_session) {
+                app_load_startup_cache_locked();
+            }
         }
 
         snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
@@ -1432,6 +1444,14 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         app_state.next_devices_ms = now + (waiting ? 3000 : 5000);
     }
 
+    bool content_refresh = visible && app_state.view.authenticated && !app_state.view.connecting &&
+                           app_state.next_content_refresh_ms && now >= app_state.next_content_refresh_ms;
+
+    if (visible && app_state.view.authenticated && !app_state.view.connecting &&
+        (!app_state.next_content_refresh_ms || content_refresh)) {
+        app_state.next_content_refresh_ms = now + 600000;
+    }
+
     uint64_t deadline = app_state.sync.next_ms;
 
     if (app_state.seek_due_ms && app_state.seek_due_ms < deadline) {
@@ -1470,6 +1490,11 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
 
     if (devices) {
         app_submit((Job){.action = ACTION_DEVICES});
+    }
+
+    if (content_refresh) {
+        app_submit((Job){.action = ACTION_HOME});
+        app_submit((Job){.action = ACTION_LIBRARY, .browse = {.kind = BROWSE_PLAYLISTS}, .value = 1});
     }
 
     if (queue) {
@@ -2121,6 +2146,43 @@ void app_library_filter(const char *text) {
     app_wake();
 }
 
+void app_library_sort(LibrarySort sort) {
+    platform_lock();
+    app_state.view.library_sort = sort;
+    app_state.library_first = 0;
+    ++app_state.view.playlists.revision;
+    platform_unlock();
+    app_wake();
+}
+
+void app_library_by_you(bool enabled) {
+    platform_lock();
+    app_state.view.library_by_you = enabled;
+    app_state.library_first = 0;
+    ++app_state.view.playlists.revision;
+    platform_unlock();
+    app_wake();
+}
+
+static int compare_library_alpha(const void *left, const void *right) {
+    unsigned a = *(const unsigned *)left;
+    unsigned b = *(const unsigned *)right;
+    int cmp = track_compare_text(app_state.playlists[a].title, app_state.playlists[b].title);
+    return cmp ? cmp : (a > b) - (a < b);
+}
+
+static int compare_library_creator(const void *left, const void *right) {
+    unsigned a = *(const unsigned *)left;
+    unsigned b = *(const unsigned *)right;
+    int cmp = track_compare_text(app_state.playlists[a].detail, app_state.playlists[b].detail);
+
+    if (!cmp) {
+        cmp = track_compare_text(app_state.playlists[a].title, app_state.playlists[b].title);
+    }
+
+    return cmp ? cmp : (a > b) - (a < b);
+}
+
 void app_dismiss_status(const View *shown) {
     platform_lock();
 
@@ -2188,29 +2250,52 @@ void app_snapshot_into(View *out) {
     out->playback_liked = !strncmp(out->playback.uri, "spotify:track:", 14) &&
                           visible_song_like(out->playback.uri + 14, app_song_liked(out->playback.uri + 14));
 
-    if (app_state.library_filter[0] && app_state.playlists) {
+    bool custom_library = app_state.library_filter[0] || app_state.view.library_by_you ||
+                          app_state.view.library_sort != LIBRARY_SORT_RECENT;
+
+    if (custom_library && app_state.playlists) {
+        unsigned total = app_state.view.playlists.count;
+        unsigned *indices = total ? malloc(total * sizeof(*indices)) : NULL;
         unsigned matched = 0;
-        unsigned library_start = app_state.library_first > 16 ? app_state.library_first - 16 : 0;
-        unsigned copied = 0;
 
-        for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
-            const CatalogItem *pl = &app_state.playlists[i];
+        if (indices) {
+            const char *me = app_state.view.profile.id;
 
-            if (!track_filter_matches(pl->title, pl->detail, "", app_state.library_filter)) {
-                continue;
+            for (unsigned i = 0; i < total; ++i) {
+                const CatalogItem *pl = &app_state.playlists[i];
+
+                if (app_state.library_filter[0] &&
+                    !track_filter_matches(pl->title, pl->detail, "", app_state.library_filter)) {
+                    continue;
+                }
+
+                if (app_state.view.library_by_you && me[0] && strcmp(pl->owner_id, me) != 0) {
+                    continue;
+                }
+
+                indices[matched++] = i;
             }
 
-            if (matched >= library_start && copied < LIST_WINDOW) {
-                out->playlists.rows[copied++] = *pl;
+            if (matched > 1 && app_state.view.library_sort == LIBRARY_SORT_ALPHA) {
+                qsort(indices, matched, sizeof(*indices), compare_library_alpha);
+            } else if (matched > 1 && app_state.view.library_sort == LIBRARY_SORT_CREATOR) {
+                qsort(indices, matched, sizeof(*indices), compare_library_creator);
             }
-
-            ++matched;
         }
+
+        unsigned library_start = app_state.library_first > 16 ? app_state.library_first - 16 : 0;
 
         if (library_start > matched) {
             library_start = matched;
         }
 
+        unsigned copied = 0;
+
+        for (unsigned i = library_start; indices && i < matched && copied < LIST_WINDOW; ++i) {
+            out->playlists.rows[copied++] = app_state.playlists[indices[i]];
+        }
+
+        free(indices);
         out->playlists.count = matched;
         out->playlists.first = library_start;
         out->playlists.rows_count = copied;

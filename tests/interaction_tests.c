@@ -2958,7 +2958,9 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     scene_layout(&scene, view, 1280, 800);
     CHECK(scene.hits[HIT_MIX_BUILDER].enabled &&
           scene.hits[HIT_MIX_BUILDER].rect.y < scene.hits[HIT_LIBRARY_COLLAPSE].rect.y);
-    CHECK(scene.hits[HIT_TRACKS].rect.y == 162.0f && scene.library_rows.y == 222.0f);
+    CHECK(scene.hits[HIT_TRACKS].rect.y == 168.0f && scene.library_rows.y == 228.0f);
+    CHECK(scene.hits[HIT_LIBRARY_SEARCH_TOGGLE].enabled && scene.hits[HIT_LIBRARY_SORT].enabled &&
+          scene.hits[HIT_LIBRARY_BY_YOU].enabled && !scene.hits[HIT_LIBRARY_FILTER].enabled);
 
     scene_activate(&scene, view, HIT_PROFILE);
     scene_layout(&scene, view, 1280, 800);

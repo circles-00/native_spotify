@@ -505,6 +505,23 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_libraryFilter(JNIEnv *e
     }
 }
 
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_librarySort(JNIEnv *env, jobject self,
+                                                                     jint sort) {
+    (void)env;
+    (void)self;
+
+    if (sort >= LIBRARY_SORT_RECENT && sort <= LIBRARY_SORT_CREATOR) {
+        app_library_sort((LibrarySort)sort);
+    }
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_libraryByYou(JNIEnv *env, jobject self,
+                                                                      jboolean enabled) {
+    (void)env;
+    (void)self;
+    app_library_by_you(enabled == JNI_TRUE);
+}
+
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_regenerateHome(JNIEnv *env, jobject self,
                                                                             jint mask) {
     (void)env;
@@ -1016,6 +1033,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_str(doc, root, "clientId", view->settings.client_id);
     yyjson_mut_obj_add_uint(doc, root, "session", view->session_revision);
     yyjson_mut_obj_add_bool(doc, root, "searchRadio", view->settings.search_radio);
+    yyjson_mut_obj_add_uint(doc, root, "librarySort", (uint64_t)view->library_sort);
+    yyjson_mut_obj_add_bool(doc, root, "libraryByYou", view->library_by_you);
     add_profile(doc, root, &view->profile);
 
     yyjson_mut_val *library = yyjson_mut_obj_add_arr(doc, root, "library");

@@ -105,6 +105,7 @@ typedef struct {
     uint64_t volume_sent_ms;
     uint64_t next_paint_ms;
     uint64_t next_devices_ms;
+    uint64_t next_content_refresh_ms;
     unsigned command_seq;
     unsigned browse_seq;
     bool shutting_down;
@@ -220,6 +221,8 @@ void app_up_next_restore_locked(yyjson_val *root);
 
 void app_load_library(Spotify *spotify, unsigned session);
 void app_load_custom_home(void);
+void app_load_startup_cache_locked(void);
+void app_save_startup_cache(void);
 void app_run_content(Spotify *spotify, const Job *job);
 void app_run_player(Spotify *spotify, const Job *job);
 

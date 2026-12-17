@@ -138,6 +138,9 @@ typedef enum {
     HIT_LIST_FILTER_CLEAR,
     HIT_LIBRARY_FILTER,
     HIT_LIBRARY_FILTER_CLEAR,
+    HIT_LIBRARY_SEARCH_TOGGLE,
+    HIT_LIBRARY_SORT,
+    HIT_LIBRARY_BY_YOU,
     HIT_PLAYLIST_EDIT,
     HIT_PLAYLIST_RENAME,
     HIT_PLAYLIST_MORE,
@@ -287,6 +290,7 @@ typedef struct {
     float library_width;
     float panel_width;
     bool library_collapsed;
+    bool library_search_open;
     bool layout_restored;
     float resize_grab;
     SidePanel panel;

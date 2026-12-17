@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -206,9 +207,11 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     val list = if (section == LIBRARY_PLAYLISTS) core.playlists else core.list
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted
     var libraryQuery by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(section) {
         if (section != LIBRARY_PLAYLISTS) {
+            searchOpen = false
             Core.browse(wanted)
         }
     }
@@ -225,32 +228,136 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     }
 
     Column {
-        Chips(options, selected) { setSection(listOf(LIBRARY_PLAYLISTS, LIBRARY_ALBUMS, LIBRARY_ARTISTS)[it]) }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                options.forEach { (label, index) ->
+                    val active = index == selected
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (active) Palette.text else Palette.tile)
+                            .pressable { setSection(listOf(LIBRARY_PLAYLISTS, LIBRARY_ALBUMS, LIBRARY_ARTISTS)[index]) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) Color.Black else Palette.text,
+                        )
+                    }
+                }
+            }
+
+            if (section == LIBRARY_PLAYLISTS) {
+                IconButton(
+                    onClick = {
+                        if (searchOpen) {
+                            searchOpen = false
+                            if (libraryQuery.isNotEmpty()) {
+                                libraryQuery = ""
+                                Core.libraryFilter("")
+                            }
+                        } else {
+                            searchOpen = true
+                        }
+                    },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                        contentDescription = if (searchOpen) "Close search" else "Search library",
+                        tint = if (searchOpen || libraryQuery.isNotEmpty()) Palette.text else Palette.muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
         if (section == LIBRARY_PLAYLISTS) {
-            OutlinedTextField(
-                value = libraryQuery,
-                onValueChange = { libraryQuery = it.take(80) },
-                placeholder = { Text("Filter your playlists") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.muted) },
-                trailingIcon = {
-                    if (libraryQuery.isNotEmpty()) {
-                        IconButton(onClick = { libraryQuery = "" }) {
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = libraryQuery,
+                    onValueChange = { libraryQuery = it.take(80) },
+                    placeholder = { Text("Search in Your Library") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.muted) },
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            if (libraryQuery.isNotEmpty()) {
+                                libraryQuery = ""
+                            } else {
+                                searchOpen = false
+                            }
+                        }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear filter", tint = Palette.muted)
                         }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Palette.tile,
+                        unfocusedContainerColor = Palette.tile,
+                        focusedBorderColor = Palette.accent,
+                        unfocusedBorderColor = Palette.border,
+                        focusedTextColor = Palette.text,
+                        unfocusedTextColor = Palette.text,
+                    ),
+                )
+            } else {
+                val sortLabel = when (core.librarySort) {
+                    1 -> "A–Z"
+                    2 -> "Creator"
+                    else -> "Recently played"
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Palette.tile)
+                            .pressable { Core.librarySort((core.librarySort + 1) % 3) }
+                            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Palette.muted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            sortLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Palette.text,
+                        )
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Palette.tile,
-                    unfocusedContainerColor = Palette.tile,
-                    focusedBorderColor = Palette.accent,
-                    unfocusedBorderColor = Palette.border,
-                    focusedTextColor = Palette.text,
-                    unfocusedTextColor = Palette.text,
-                ),
-            )
+
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (core.libraryByYou) Palette.text else Palette.tile)
+                            .pressable { Core.libraryByYou(!core.libraryByYou) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "By You",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (core.libraryByYou) Color.Black else Palette.text,
+                        )
+                    }
+                }
+            }
         }
         LoadingLine(!ready || list.loading)
 

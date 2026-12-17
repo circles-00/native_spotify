@@ -470,7 +470,22 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas_icon(canvas, ICON_LIBRARY, (Rect){17, toggle.y + 6, 17, 17}, color_mix(MUTED, WHITE, toggle_hover));
-    text(canvas, "Library", (Rect){44, toggle.y + 3, bounds.w - 89, 22}, 13, true, WHITE);
+    text(canvas, "Library", (Rect){44, toggle.y + 3, bounds.w - 118, 22}, 13, true, WHITE);
+
+    Rect search_toggle = scene->hits[HIT_LIBRARY_SEARCH_TOGGLE].rect;
+    float search_toggle_hover = scene->hover[HIT_LIBRARY_SEARCH_TOGGLE];
+    bool search_open = scene->hits[HIT_LIBRARY_FILTER].enabled;
+
+    if (search_toggle_hover > .01f || search_open) {
+        canvas->box(canvas->context, search_toggle, 6,
+                    color_mix(search_open ? DARK_SELECTED : DARK_CHROME, DARK_HOVER, search_toggle_hover));
+    }
+
+    canvas_icon(canvas, ICON_SEARCH,
+                (Rect){search_toggle.x + (search_toggle.w - 15) * 0.5f,
+                       search_toggle.y + (search_toggle.h - 15) * 0.5f, 15, 15},
+                search_open ? DARK_ACCENT : color_mix(MUTED, WHITE, search_toggle_hover));
+
     Rect refresh_btn = scene->hits[HIT_REFRESH].rect;
     float refresh_hover = scene->hover[HIT_REFRESH];
 
@@ -490,26 +505,42 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
     pill(scene, canvas, HIT_ALBUMS, "Albums", !scene->home && scene->section == BROWSE_SAVED_ALBUMS);
     pill(scene, canvas, HIT_ARTISTS, "Artists", !scene->home && scene->section == BROWSE_FOLLOWED_ARTISTS);
 
-    Rect lib_search = scene->hits[HIT_LIBRARY_FILTER].rect;
-    bool lib_focused = scene->focus == HIT_LIBRARY_FILTER;
-    canvas->box(canvas->context, lib_search, lib_search.h * 0.5f,
-                lib_focused ? DARK_ACCENT
-                            : color_mix(DARK_BORDER, DARK_OUTLINE, scene->hover[HIT_LIBRARY_FILTER]));
-    canvas->box(canvas->context,
-                (Rect){lib_search.x + 1, lib_search.y + 1, lib_search.w - 2, lib_search.h - 2},
-                lib_search.h * 0.5f - 1, DARK_BODY);
-    canvas_icon(canvas, ICON_SEARCH, (Rect){lib_search.x + 9, lib_search.y + 7, 14, 14},
-                lib_focused ? WHITE : MUTED);
-    float lib_text_right = scene->library_filter[0] ? 26.0f : 10.0f;
-    scene_draw_input_text(
-        scene, canvas,
-        (Rect){lib_search.x + 28, lib_search.y, lib_search.w - 28 - lib_text_right, lib_search.h},
-        scene->library_filter, "Filter library", HIT_LIBRARY_FILTER, lib_focused);
+    if (search_open) {
+        Rect lib_search = scene->hits[HIT_LIBRARY_FILTER].rect;
+        bool lib_focused = scene->focus == HIT_LIBRARY_FILTER;
+        canvas->box(canvas->context, lib_search, lib_search.h * 0.5f,
+                    lib_focused ? DARK_ACCENT
+                                : color_mix(DARK_BORDER, DARK_OUTLINE, scene->hover[HIT_LIBRARY_FILTER]));
+        canvas->box(canvas->context,
+                    (Rect){lib_search.x + 1, lib_search.y + 1, lib_search.w - 2, lib_search.h - 2},
+                    lib_search.h * 0.5f - 1, DARK_BODY);
+        canvas_icon(canvas, ICON_SEARCH, (Rect){lib_search.x + 9, lib_search.y + 7, 14, 14},
+                    lib_focused ? WHITE : MUTED);
+        scene_draw_input_text(
+            scene, canvas,
+            (Rect){lib_search.x + 28, lib_search.y, lib_search.w - 54, lib_search.h},
+            scene->library_filter, "Filter library", HIT_LIBRARY_FILTER, lib_focused);
 
-    if (scene->hits[HIT_LIBRARY_FILTER_CLEAR].enabled) {
-        Rect clr = scene->hits[HIT_LIBRARY_FILTER_CLEAR].rect;
-        canvas_icon(canvas, ICON_CLOSE, (Rect){clr.x + 4, clr.y + 4, 12, 12},
-                    color_mix(MUTED, WHITE, scene->hover[HIT_LIBRARY_FILTER_CLEAR]));
+        if (scene->hits[HIT_LIBRARY_FILTER_CLEAR].enabled) {
+            Rect clr = scene->hits[HIT_LIBRARY_FILTER_CLEAR].rect;
+            canvas_icon(canvas, ICON_CLOSE, (Rect){clr.x + 4, clr.y + 4, 12, 12},
+                        color_mix(MUTED, WHITE, scene->hover[HIT_LIBRARY_FILTER_CLEAR]));
+        }
+    } else {
+        Rect sort_rect = scene->hits[HIT_LIBRARY_SORT].rect;
+        float sort_hover = scene->hover[HIT_LIBRARY_SORT];
+        canvas->box(canvas->context, sort_rect, sort_rect.h * 0.5f,
+                    color_mix(DARK_TILE, DARK_HOVER, sort_hover));
+        canvas_icon(canvas, ICON_CHEVRON_DOWN, (Rect){sort_rect.x + 9, sort_rect.y + 9, 10, 10},
+                    color_mix(MUTED, WHITE, sort_hover));
+        const char *sort_label = view->library_sort == LIBRARY_SORT_ALPHA     ? "A–Z"
+                                 : view->library_sort == LIBRARY_SORT_CREATOR ? "Creator"
+                                                                              : "Recently played";
+        canvas->text(canvas->context, sort_label,
+                     (Rect){sort_rect.x + 23, sort_rect.y, sort_rect.w - 30, sort_rect.h}, 11.5f,
+                     TEXT_VCENTER, color_mix(DARK_TEXT, WHITE, sort_hover));
+
+        pill(scene, canvas, HIT_LIBRARY_BY_YOU, "By You", view->library_by_you);
     }
 
     Rect liked = scene->hits[HIT_TRACKS].rect;
