@@ -151,6 +151,11 @@ private fun artworkColor(url: String): Color {
         android.graphics.Color.colorToHSV(pixel, hsv)
         // Grey artwork stays grey; only coloured artwork is made richer.
         if (hsv[1] > 0.15f) {
+            if (hsv[0] in 60f..180f) {
+                color = Palette.artTint
+                return@LaunchedEffect
+            }
+
             hsv[1] = hsv[1].coerceAtLeast(0.35f)
         }
 
@@ -169,7 +174,7 @@ private fun IconControl(icon: Int, label: String, size: Dp, tint: Color, enabled
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         DesktopIcon(icon, size, if (enabled) tint else Palette.muted.copy(alpha = 0.4f), Modifier.rotate(rotation))
 
-        // Like the desktop: a green dot under an active mode, and a "1" inside repeat-one.
+        // Like the desktop: an accent dot under an active mode, and a "1" inside repeat-one.
         if (badge != null) {
             Text(badge, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = tint)
         }
@@ -180,7 +185,7 @@ private fun IconControl(icon: Int, label: String, size: Dp, tint: Color, enabled
     }
 }
 
-/** The desktop's thin slider, sized for touch: a line with a knob that turns green while dragged. */
+/** The desktop's thin slider, sized for touch: a line with a knob that uses the accent color while dragged. */
 @Composable
 private fun ThinSlider(fraction: Float, enabled: Boolean, label: String, scrub: (Float?) -> Unit, seek: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -581,7 +586,7 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
             val queued = absolute < queue.queued
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // A green edge marks songs you queued yourself, as on the desktop.
+                // An accent stripe marks songs you queued yourself, as on the desktop.
                 Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(2.dp))
                     .background(if (queued) Palette.accent else Color.Transparent))
                 Spacer(Modifier.width(8.dp))

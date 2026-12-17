@@ -74,7 +74,8 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas->box(canvas->context, toggle, toggle.h * 0.5f, track);
 
     float knob_x = enabled ? toggle.x + toggle.w - 21 : toggle.x + 3;
-    canvas->ellipse(canvas->context, (Rect){knob_x, toggle.y + 3, 18, 18}, true, 0, 0xffffffu);
+    canvas->ellipse(canvas->context, (Rect){knob_x, toggle.y + 3, 18, 18}, true, 0,
+                    enabled ? DARK_BODY : DARK_TEXT);
 
     label(canvas, "Home", (Rect){x, y + 252, width, 24}, 16, true, DARK_TEXT);
 

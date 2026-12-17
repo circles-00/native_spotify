@@ -267,7 +267,7 @@ internal fun MiniPlayer(title: String, subtitle: String, image: String, playing:
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-                // Like Spotify, playback on another device shows that device in green.
+                // Highlight the active remote device.
                 if (subtitle.isNotBlank()) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (remote) Palette.accent else Palette.muted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

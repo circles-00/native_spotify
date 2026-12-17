@@ -18,7 +18,6 @@
 #define PANEL DARK_BODY
 #define WHITE DARK_TEXT
 #define MUTED DARK_MUTED
-#define GREEN DARK_ACCENT
 
 static void text(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size,
@@ -30,9 +29,9 @@ static void line(Canvas *canvas, float x, float y, float width, Color color) {
 }
 
 static void equalizer(Canvas *canvas, float x, float y) {
-    canvas->box(canvas->context, (Rect){x, y + 6, 2.5f, 8}, 1, GREEN);
-    canvas->box(canvas->context, (Rect){x + 4.5f, y + 1, 2.5f, 13}, 1, GREEN);
-    canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, GREEN);
+    canvas->box(canvas->context, (Rect){x, y + 6, 2.5f, 8}, 1, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){x + 4.5f, y + 1, 2.5f, 13}, 1, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, DARK_ACCENT);
 }
 
 static void pill(Scene *scene, Canvas *canvas, HitId id, const char *label, bool selected) {
@@ -58,7 +57,7 @@ static void button(Scene *scene, Canvas *canvas, HitId id, const char *label, Ic
                   (id == HIT_LYRICS && scene->panel == PANEL_LYRICS) ||
                   (id == HIT_MINI_PLAYER && scene->mini_player_open);
     Color rest = muted_rest ? color_mix(MUTED, WHITE, hover) : WHITE;
-    Color foreground = active ? GREEN : (hit.enabled ? rest : DARK_DISABLED);
+    Color foreground = active ? DARK_ACCENT : (hit.enabled ? rest : DARK_DISABLED);
 
     if (filled) {
         canvas->box(canvas->context, hit.rect, hit.rect.h / 2, color_mix(WHITE, 0xe2e2e2, hover));
@@ -85,7 +84,7 @@ static void button(Scene *scene, Canvas *canvas, HitId id, const char *label, Ic
     if (active && base_bg == DARK_CHROME) {
         canvas->ellipse(canvas->context,
                         (Rect){hit.rect.x + (hit.rect.w - 4) / 2, hit.rect.y + hit.rect.h - 1, 4, 4}, true, 1,
-                        GREEN);
+                        DARK_ACCENT);
     }
 }
 
@@ -239,7 +238,8 @@ void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *
         if (x1 > x0) {
             float sel_h = rect.h < 18.0f ? rect.h : 18.0f;
             canvas->box(canvas->context,
-                        (Rect){rect.x + x0, rect.y + (rect.h - sel_h) * 0.5f, x1 - x0, sel_h}, 3, 0x305374);
+                        (Rect){rect.x + x0, rect.y + (rect.h - sel_h) * 0.5f, x1 - x0, sel_h}, 3,
+                        DARK_TEXT_SELECTION);
         }
     }
 
@@ -329,14 +329,15 @@ static void header(Scene *scene, const View *view, Canvas *canvas) {
 
     if (scene->hits[HIT_PLAYING_ON].enabled) {
         float hover = scene->hover[HIT_PLAYING_ON];
-        canvas->box(canvas->context, badge, badge.h / 2, color_mix(0x10264a, 0x173463, hover));
-        canvas->box(canvas->context, (Rect){badge.x + 1, badge.y + 1, badge.w - 2, badge.h - 2}, badge.h / 2 - 1,
-                    color_mix(0x0c1d3a, 0x122a52, hover));
-        canvas_icon(canvas, ICON_SPEAKER, (Rect){badge.x + 11, badge.y + 7, 16, 16}, 0x6cb2ff);
+        canvas->box(canvas->context, badge, badge.h / 2,
+                    color_mix(DARK_ACCENT_TINT_HOVER, DARK_ART_TINT, hover));
+        canvas->box(canvas->context, (Rect){badge.x + 1, badge.y + 1, badge.w - 2, badge.h - 2},
+                    badge.h / 2 - 1, color_mix(DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER, hover));
+        canvas_icon(canvas, ICON_SPEAKER, (Rect){badge.x + 11, badge.y + 7, 16, 16}, DARK_ACCENT);
 
         canvas->text(canvas->context, view->playback.device,
                      (Rect){badge.x + 33, badge.y, badge.w - 44, badge.h}, 12, TEXT_BOLD | TEXT_VCENTER,
-                     0x6cb2ff);
+                     DARK_ACCENT);
     }
 
     Rect avatar = scene->hits[HIT_PROFILE].rect;
@@ -371,7 +372,7 @@ static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){builder.x + (builder.w - 19) / 2, builder.y + 7, 19, 19},
-                builder_active ? DARK_BRAND_TEXT : color_mix(MUTED, WHITE, builder_hover));
+                builder_active ? DARK_ACCENT : color_mix(MUTED, WHITE, builder_hover));
     canvas->box(canvas->context, (Rect){14, 49, scene->sidebar.w - 28, 1}, 0, DARK_BORDER);
 
     Rect toggle = scene->hits[HIT_LIBRARY_COLLAPSE].rect;
@@ -419,7 +420,7 @@ static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
             canvas->box(canvas->context, (Rect){cover.x + cover.w - 15, cover.y + cover.h - 15, 18, 18}, 9,
                         DARK_CHROME);
             canvas_icon(canvas, ICON_VOLUME, (Rect){cover.x + cover.w - 13, cover.y + cover.h - 13, 14, 14},
-                        GREEN);
+                        DARK_ACCENT);
         }
     }
 
@@ -460,7 +461,7 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){17, builder.y + 8, 18, 18},
-                builder_active ? DARK_BRAND_TEXT : color_mix(MUTED, WHITE, builder_hover));
+                builder_active ? DARK_ACCENT : color_mix(MUTED, WHITE, builder_hover));
     text(canvas, "Mixtape", (Rect){44, builder.y + 6, bounds.w - 58, 22}, 13, true, WHITE);
     canvas->box(canvas->context, (Rect){14, 49, bounds.w - 28, 1}, 0, DARK_BORDER);
 
@@ -511,7 +512,7 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
 
     canvas_cover(canvas, NULL, (Rect){liked.x + 7, liked.y + 7, 39, 39}, 6, ICON_HEART);
     text(canvas, "Liked Songs", (Rect){liked.x + 56, liked.y + 9, liked.w - 58, 20}, 13, false,
-         liked_active ? GREEN : WHITE);
+         liked_active ? DARK_ACCENT : WHITE);
     char saved[48];
 
     if (view->library_loaded[0]) {
@@ -550,7 +551,7 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
 
             canvas_cover(canvas, item->artwork, (Rect){row.x + 7, row.y + 7, 39, 39}, 6, ICON_PLAYLIST);
             text(canvas, item->title, (Rect){row.x + 56, row.y + 9, row.w - (playing_context ? 80 : 58), 20},
-                 13, false, active || playing_context ? GREEN : WHITE);
+                 13, false, active || playing_context ? DARK_ACCENT : WHITE);
             float detail_width = row.w - (playing_context ? 80 : 58);
             char detail[320];
             snprintf(detail, sizeof(detail), "Playlist%s%s", item->detail[0] ? " · " : "", item->detail);
@@ -560,7 +561,7 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
                  12, false, MUTED);
 
             if (playing_context) {
-                canvas_icon(canvas, ICON_VOLUME, (Rect){row.x + row.w - 20, row.y + 19, 14, 14}, GREEN);
+                canvas_icon(canvas, ICON_VOLUME, (Rect){row.x + row.w - 20, row.y + 19, 14, 14}, DARK_ACCENT);
             }
         }
 
@@ -618,7 +619,7 @@ static void sort_header(Scene *scene, const View *view, Canvas *canvas, HitId id
     }
 
     float width = canvas->measure(canvas->context, label, 12);
-    sort_arrow(canvas, rect.x + width + 6, rect.y + rect.h / 2, view->list.sort_descending, GREEN);
+    sort_arrow(canvas, rect.x + width + 6, rect.y + rect.h / 2, view->list.sort_descending, DARK_ACCENT);
 }
 
 static void list_filter(Scene *scene, Canvas *canvas) {
@@ -680,7 +681,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
 
     if (!grid) {
         bool liked = scene->section == BROWSE_SAVED_TRACKS;
-        Color tint = liked ? 0x402b93 : 0x264cad;
+        Color tint = liked ? 0x402b93 : DARK_ART_TINT;
 
         if (scene->collection_artwork[0] &&
             (scene->section == BROWSE_ALBUM_TRACKS || scene->section == BROWSE_PLAYLIST_TRACKS ||
@@ -751,7 +752,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
 
         Rect play = scene->hits[HIT_OPEN].rect;
         Color play_fill = scene->hits[HIT_OPEN].enabled
-                              ? color_mix(GREEN, DARK_ACCENT_HOVER, scene->hover[HIT_OPEN])
+                              ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_OPEN])
                               : DARK_TILE;
         canvas->box(canvas->context, play, play.h / 2, play_fill);
         canvas_icon(canvas, ICON_PLAY, (Rect){play.x + 13, play.y + 13, 18, 18}, BLACK);
@@ -797,7 +798,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
         canvas_icon(canvas, ICON_CLOCK, (Rect){bounds.x + bounds.w - 66, y + 256, 16, 16}, clock);
 
         if (by_duration) {
-            sort_arrow(canvas, bounds.x + bounds.w - 84, y + 264, view->list.sort_descending, GREEN);
+            sort_arrow(canvas, bounds.x + bounds.w - 84, y + 264, view->list.sort_descending, DARK_ACCENT);
         }
 
         line(canvas, x, y + 277, bounds.w - 48, DARK_BORDER);
@@ -864,7 +865,7 @@ static void content(Scene *scene, const View *view, Canvas *canvas) {
         float title_w = middle_x - row.x - 116;
         bool has_subtitle = item->detail[0] || !item->playable || item->explicit_content;
         float title_y = row.y + (has_subtitle ? 7 : 17);
-        Color title_color = !item->playable ? DARK_DISABLED : playing ? GREEN : WHITE;
+        Color title_color = !item->playable ? DARK_DISABLED : playing ? DARK_ACCENT : WHITE;
         text(canvas, item->title, (Rect){row.x + 100, title_y, title_w, 22}, 14, false, title_color);
 
         float sub_x = row.x + 100;
@@ -994,29 +995,30 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
     Color shuffle_color =
         !scene->hits[HIT_SHUFFLE].enabled
             ? DARK_DISABLED
-            : (view->playback.shuffle ? color_mix(GREEN, DARK_ACCENT_HOVER, scene->hover[HIT_SHUFFLE])
+            : (view->playback.shuffle ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_SHUFFLE])
                                       : color_mix(MUTED, WHITE, scene->hover[HIT_SHUFFLE]));
     canvas_icon(canvas, ICON_SHUFFLE, (Rect){shuffle.x + 5, shuffle.y + 5, 18, 18}, shuffle_color);
 
     if (view->playback.shuffle) {
-        canvas->ellipse(canvas->context, (Rect){shuffle.x + 12, shuffle.y + 25, 4, 4}, true, 1, GREEN);
+        canvas->ellipse(canvas->context, (Rect){shuffle.x + 12, shuffle.y + 25, 4, 4}, true, 1, DARK_ACCENT);
     }
 
     Rect repeat = scene->hits[HIT_REPEAT].rect;
     bool repeat_on = view->playback.repeat != REPEAT_OFF;
-    Color repeat_color = !scene->hits[HIT_REPEAT].enabled
-                             ? DARK_DISABLED
-                             : (repeat_on ? color_mix(GREEN, DARK_ACCENT_HOVER, scene->hover[HIT_REPEAT])
-                                          : color_mix(MUTED, WHITE, scene->hover[HIT_REPEAT]));
+    Color repeat_color =
+        !scene->hits[HIT_REPEAT].enabled
+            ? DARK_DISABLED
+            : (repeat_on ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_REPEAT])
+                         : color_mix(MUTED, WHITE, scene->hover[HIT_REPEAT]));
     canvas_icon(canvas, ICON_REPEAT, (Rect){repeat.x + 5, repeat.y + 5, 18, 18}, repeat_color);
 
     if (repeat_on) {
-        canvas->ellipse(canvas->context, (Rect){repeat.x + 12, repeat.y + 25, 4, 4}, true, 1, GREEN);
+        canvas->ellipse(canvas->context, (Rect){repeat.x + 12, repeat.y + 25, 4, 4}, true, 1, DARK_ACCENT);
     }
 
     if (view->playback.repeat == REPEAT_TRACK) {
         canvas->text(canvas->context, "1", (Rect){repeat.x + 9, repeat.y + 7, 10, 14}, 8,
-                     TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, GREEN);
+                     TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_ACCENT);
     }
 
     Rect seek = scene->hits[HIT_SEEK].rect;
@@ -1033,7 +1035,7 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
     bool hot_seek = scene->hot == HIT_SEEK || scene->dragging == HIT_SEEK;
     float seek_fill = seek.w * fraction / 1000;
     canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek.w, 4}, 2, 0x484e58);
-    canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek_fill, 4}, 2, hot_seek ? GREEN : WHITE);
+    canvas->box(canvas->context, (Rect){seek.x, seek.y + 5, seek_fill, 4}, 2, hot_seek ? DARK_ACCENT : WHITE);
 
     if (hot_seek && scene->hits[HIT_SEEK].enabled) {
         float knob = 8;
@@ -1058,7 +1060,8 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
     bool hot_volume = scene->hot == HIT_VOLUME || scene->dragging == HIT_VOLUME;
     float vol_fill = volume.w * scene->draft.volume / 100;
     canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, volume.w, 4}, 2, 0x484e58);
-    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, vol_fill, 4}, 2, hot_volume ? GREEN : WHITE);
+    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, vol_fill, 4}, 2,
+                hot_volume ? DARK_ACCENT : WHITE);
 
     if (hot_volume && scene->hits[HIT_VOLUME].enabled) {
         float knob = 8;
@@ -1092,7 +1095,7 @@ static void setup(Scene *scene, const View *view, Canvas *canvas) {
 
     canvas->box(canvas->context, (Rect){panel.x - 4, panel.y - 4, panel.w + 8, panel.h + 8}, 16, 0x080808);
     canvas->box(canvas->context, panel, 14, DARK_SHEET);
-    canvas_icon(canvas, ICON_DEVICE, (Rect){panel.x + 32, panel.y + 30, 28, 28}, GREEN);
+    canvas_icon(canvas, ICON_DEVICE, (Rect){panel.x + 32, panel.y + 30, 28, 28}, DARK_ACCENT);
     text(canvas, "Play on this computer", (Rect){panel.x + 72, panel.y + 28, panel.w - 130, 32}, 20, true,
          WHITE);
     button(scene, canvas, HIT_CLOSE_SETUP, NULL, ICON_CLOSE, false, DARK_SHEET, 18, true);
@@ -1179,7 +1182,7 @@ static void login(Scene *scene, const View *view, Canvas *canvas) {
     Color fill = color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_CLIENT_ID]);
 
     if (focused) {
-        canvas->box(canvas->context, field, 8, GREEN);
+        canvas->box(canvas->context, field, 8, DARK_ACCENT);
         canvas->box(canvas->context, (Rect){field.x + 1, field.y + 1, field.w - 2, field.h - 2}, 7, fill);
     } else {
         canvas->box(canvas->context, field, 8, DARK_BORDER);
@@ -1214,7 +1217,7 @@ static void song_heart(Scene *scene, Canvas *canvas, HitId id, bool liked) {
 
     canvas_icon(canvas, liked ? ICON_HEART : ICON_HEART_OUTLINE,
                 (Rect){rect.x + (rect.w - 18) / 2, rect.y + (rect.h - 18) / 2, 18, 18},
-                liked ? GREEN : color_mix(MUTED, WHITE, scene->hover[id]));
+                liked ? DARK_ACCENT : color_mix(MUTED, WHITE, scene->hover[id]));
 }
 
 static void list_hearts(Scene *scene, const View *view, Canvas *canvas, HitId first, HitId last) {

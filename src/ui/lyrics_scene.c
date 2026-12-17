@@ -139,8 +139,8 @@ void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas, bool show
     bool has_lyrics = synced || scene->lyric_state == LYRICS_PLAIN;
     float size = scene->lyrics_fullscreen ? (synced ? 48 : 34) : (synced ? 22 : 17);
     float gap = synced ? size * .48f : size * .23f;
-    Color base = scene->lyrics_fullscreen ? 0x173e44 : 0x172e32;
-    canvas->gradient(canvas->context, panel, 0, base, 0x101b1e);
+    Color base = scene->lyrics_fullscreen ? DARK_ACCENT_TINT_HOVER : DARK_ACCENT_TINT;
+    canvas->gradient(canvas->context, panel, 0, base, DARK_BODY);
 
     if (!scene->lyrics_fullscreen) {
         canvas->box(canvas->context, (Rect){panel.x, panel.y, 1, panel.h}, 0, DARK_BORDER);
@@ -195,7 +195,7 @@ void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas, bool show
             HitId hit = (HitId)(HIT_LYRIC_FIRST + i);
             bool current = synced && (int)i == scene->lyric_active;
             bool hover = scene->hits[hit].enabled && (scene->hot == hit || scene->focus == hit);
-            Color color = current || !synced ? DARK_TEXT : hover ? 0xe1e9e9 : 0x93abad;
+            Color color = current || !synced ? DARK_TEXT : hover ? DARK_ACCENT_HOVER : DARK_MUTED;
             const char *line = lyrics->text + lyrics->lines[i].text;
             wrap(canvas, current && !*line ? "…" : line, list, size, synced, color, &top);
         }

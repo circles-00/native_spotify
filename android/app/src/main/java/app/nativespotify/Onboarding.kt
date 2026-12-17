@@ -70,6 +70,7 @@ internal object Palette {
     val text = Color(BuildConfig.DARK_TEXT)
     val muted = Color(BuildConfig.DARK_MUTED)
     val accent = Color(BuildConfig.DARK_ACCENT)
+    val artTint = Color(BuildConfig.DARK_ART_TINT)
     val brand = Color(BuildConfig.DARK_BRAND)
     val progress = Color(BuildConfig.DARK_PROGRESS)
     val error = Color(BuildConfig.DARK_ERROR)

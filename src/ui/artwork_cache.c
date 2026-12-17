@@ -1,5 +1,6 @@
 #include "artwork_cache.h"
 #include "artwork_store.h"
+#include "dark_palette.h"
 #include "platform.h"
 #include "ui.h"
 
@@ -172,6 +173,12 @@ static void average_color(void *context, const Image *image) {
     }
 
     uint32_t *color = context;
+    // Keep the original cover intact and use the theme for green backdrops.
+    if (green >= red && green >= blue && green - (red < blue ? red : blue) > green * 15 / 100) {
+        *color = DARK_ART_TINT;
+        return;
+    }
+
     *color = (uint32_t)(red / count * 3 / 5) << 16 | (uint32_t)(green / count * 3 / 5) << 8 |
              (uint32_t)(blue / count * 3 / 5);
 }

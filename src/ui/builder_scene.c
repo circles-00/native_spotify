@@ -9,8 +9,6 @@
 #include <string.h>
 
 #define BUILDER_RESULT_SLOTS 8
-#define BUILDER_PURPLE_TINT 0x241a3au
-#define BUILDER_PURPLE_TINT_HOVER 0x31234eu
 
 static void label(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size, bold ? TEXT_BOLD : 0, color);
@@ -344,7 +342,7 @@ static void draw_slider(Scene *scene, Canvas *canvas, HitId id, const char *titl
 
     float val_w = canvas->measure ? canvas->measure(canvas->context, badge, 12.5f) + 6.0f : 180.0f;
     label(canvas, badge, (Rect){track.x + track.w - val_w, track.y - 25.0f, val_w, 20.0f}, 12.5f, true,
-          DARK_BRAND_TEXT);
+          DARK_ACCENT);
 
     float bar_y = track.y + (track.h - 6.0f) * 0.5f;
     Rect rail = {track.x, bar_y, track.w, 6.0f};
@@ -404,7 +402,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     /* Page Header. */
     Rect badge = {m.left_x, y0 + 20.0f, 44.0f, 44.0f};
-    canvas->box(canvas->context, badge, 12.0f, BUILDER_PURPLE_TINT);
+    canvas->box(canvas->context, badge, 12.0f, DARK_ACCENT_TINT);
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){badge.x + 11.0f, badge.y + 11.0f, 22.0f, 22.0f},
                 DARK_PROGRESS);
     label(canvas, "Mixtape", (Rect){m.left_x + 58.0f, y0 + 18.0f, 300.0f, 30.0f}, 26, true, DARK_TEXT);
@@ -421,10 +419,9 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     char count_badge[16];
     snprintf(count_badge, sizeof(count_badge), "%u / %u", draft->seed_count, REC_SEED_LIMIT);
     Rect pill_r = {seeds_card.x + seeds_card.w - 64.0f, seeds_card.y + 14.0f, 46.0f, 24.0f};
-    canvas->box(canvas->context, pill_r, 12.0f,
-                draft->seed_count > 0 ? BUILDER_PURPLE_TINT : DARK_CHROME);
+    canvas->box(canvas->context, pill_r, 12.0f, draft->seed_count > 0 ? DARK_ACCENT_TINT : DARK_CHROME);
     canvas->text(canvas->context, count_badge, pill_r, 11.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                 draft->seed_count > 0 ? DARK_BRAND_TEXT : DARK_MUTED);
+                 draft->seed_count > 0 ? DARK_ACCENT : DARK_MUTED);
 
     if (draft->seed_count == 0) {
         label(canvas, "Add songs from the list below.",
@@ -435,8 +432,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             HitId id = (HitId)(HIT_BUILDER_REMOVE_SEED_FIRST + i);
             Rect r = scene->hits[id].rect;
             float hover = scene->hover[id];
-            canvas->box(canvas->context, r, 8.0f,
-                        color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER, hover));
+            canvas->box(canvas->context, r, 8.0f, color_mix(DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER, hover));
 
             const char *title = draft->seeds[i].title[0] ? draft->seeds[i].title : draft->seeds[i].detail;
             canvas->text(canvas->context, title, (Rect){r.x + 12.0f, r.y, r.w - 36.0f, r.h}, 12.5f,
@@ -547,11 +543,11 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     /* Collapsible Advanced toggle pill. */
     Rect adv_r = scene->hits[HIT_BUILDER_ADVANCED_TOGGLE].rect;
-    canvas->box(canvas->context, adv_r, adv_r.h * 0.5f,
-                scene->builder_advanced_open
-                    ? color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER,
-                                scene->hover[HIT_BUILDER_ADVANCED_TOGGLE])
-                    : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_ADVANCED_TOGGLE]));
+    canvas->box(
+        canvas->context, adv_r, adv_r.h * 0.5f,
+        scene->builder_advanced_open
+            ? color_mix(DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER, scene->hover[HIT_BUILDER_ADVANCED_TOGGLE])
+            : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_ADVANCED_TOGGLE]));
     Color disclosure = scene->builder_advanced_open ? DARK_TEXT : DARK_MUTED;
     canvas->text(canvas->context, "Advanced", (Rect){adv_r.x, adv_r.y, adv_r.w - 16, adv_r.h}, 12,
                  TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, disclosure);
@@ -589,9 +585,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         Rect skip_r = scene->hits[HIT_BUILDER_TOGGLE_SKIP_RECENT].rect;
         bool skip_on = draft->skip_recent;
         canvas->box(canvas->context, skip_r, skip_r.h * 0.5f,
-                    skip_on ? color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER,
-                                        scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT])
-                            : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT]));
+                    skip_on
+                        ? color_mix(DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER,
+                                    scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT])
+                        : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_SKIP_RECENT]));
         canvas->ellipse(canvas->context, (Rect){skip_r.x + 9.0f, skip_r.y + 8.0f, 10.0f, 10.0f}, true, 0,
                         skip_on ? DARK_PROGRESS : DARK_DISABLED);
         canvas->text(canvas->context, "Skip recently played",
@@ -601,7 +598,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         Rect clean_r = scene->hits[HIT_BUILDER_TOGGLE_EXPLICIT].rect;
         bool clean_on = !draft->allow_explicit;
         canvas->box(canvas->context, clean_r, clean_r.h * 0.5f,
-                    clean_on ? color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER,
+                    clean_on ? color_mix(DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER,
                                          scene->hover[HIT_BUILDER_TOGGLE_EXPLICIT])
                              : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_TOGGLE_EXPLICIT]));
         canvas->ellipse(canvas->context, (Rect){clean_r.x + 9.0f, clean_r.y + 8.0f, 10.0f, 10.0f}, true, 0,
@@ -684,17 +681,15 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         Rect pin_r = scene->hits[HIT_BUILDER_PIN_HOME].rect;
         bool pinned = view->rec_preview.pinned_home;
-        Color pin_bg = pinned
-                           ? color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER,
-                                       scene->hover[HIT_BUILDER_PIN_HOME])
-                           : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_PIN_HOME]);
+        Color pin_bg =
+            pinned ? color_mix(DARK_ACCENT_TINT, DARK_ACCENT_TINT_HOVER, scene->hover[HIT_BUILDER_PIN_HOME])
+                   : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_BUILDER_PIN_HOME]);
         canvas->box(canvas->context, pin_r, pin_r.h * 0.5f, pin_bg);
         canvas_icon(canvas, pinned ? ICON_CHECK : ICON_HOME,
-                    (Rect){pin_r.x + 11.0f, pin_r.y + 8.0f, 14.0f, 14.0f},
-                    pinned ? DARK_BRAND_TEXT : DARK_TEXT);
+                    (Rect){pin_r.x + 11.0f, pin_r.y + 8.0f, 14.0f, 14.0f}, pinned ? DARK_ACCENT : DARK_TEXT);
         canvas->text(canvas->context, pinned ? "On Home" : "Pin to Home",
                      (Rect){pin_r.x + 29.0f, pin_r.y, pin_r.w - 35.0f, pin_r.h}, 11.5f,
-                     TEXT_BOLD | TEXT_VCENTER, pinned ? DARK_BRAND_TEXT : DARK_TEXT);
+                     TEXT_BOLD | TEXT_VCENTER, pinned ? DARK_ACCENT : DARK_TEXT);
 
         if (view->rec_preview.save_notice[0] || view->rec_preview.error[0]) {
             float nx = pin_r.x + pin_r.w + 12.0f;
@@ -702,10 +697,9 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
             if (nw > 60.0f) {
                 bool is_err = view->rec_preview.error[0] != 0;
-                canvas->text(canvas->context,
-                             is_err ? view->rec_preview.error : view->rec_preview.save_notice,
-                             (Rect){nx, pin_r.y, nw, pin_r.h}, 11.5f, TEXT_VCENTER,
-                             is_err ? DARK_ERROR : DARK_BRAND_TEXT);
+                canvas->text(
+                    canvas->context, is_err ? view->rec_preview.error : view->rec_preview.save_notice,
+                    (Rect){nx, pin_r.y, nw, pin_r.h}, 11.5f, TEXT_VCENTER, is_err ? DARK_ERROR : DARK_ACCENT);
             }
         }
     }

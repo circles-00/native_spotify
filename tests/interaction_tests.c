@@ -1457,7 +1457,7 @@ static TEST_NOINLINE void test_picker_pixels(Canvas *canvas, float scale, const 
     CHECK((sample[step] & 0xffffff) == DARK_TEXT);
     CHECK((sample[2 * step] & 0xffffff) != DARK_TEXT);
     CHECK((sample[2 * step] & 0xff) > 160);
-    CHECK((sample[3 * step] & 0xff00) > (DARK_HOVER & 0xff00));
+    CHECK((sample[3 * step] & 0xffffff) == color_mix(DARK_HOVER, DARK_ACCENT, .13f));
 }
 
 static TEST_NOINLINE void test_label_alignment(void) {
@@ -1943,6 +1943,10 @@ static TEST_NOINLINE void test_rendering(void) {
         view.authenticated = state != 1 && state != 2;
         scene_layout(&scene, &view, (float)width, (float)height);
 
+        if (scene.login_screen) {
+            scene.focus = state == 2 ? HIT_CLIENT_ID : HIT_ACCOUNT;
+        }
+
         if (state == 30) {
             Rect save = scene.hits[HIT_PLAYLIST_EDIT].rect;
             Rect add = scene.hits[HIT_PLAYLIST_ADD_SONG].rect;
@@ -1992,6 +1996,12 @@ static TEST_NOINLINE void test_rendering(void) {
             CHECK((pixels[y * stride + x] & 0xffffff) == DARK_TILE);
         } else if (scene.login_screen) {
             CHECK((pixels[(unsigned)panel.y * stride + (unsigned)panel.x] & 0xffffff) == DARK_BODY);
+            if (state == 2) {
+                Rect field = scene.hits[HIT_CLIENT_ID].rect;
+                unsigned x = (unsigned)(field.x + field.w / 2);
+                CHECK((pixels[(unsigned)field.y * stride + x] & 0xffffff) == DARK_ACCENT);
+            }
+
             check_text_center(pixels, stride, scene.hits[HIT_ACCOUNT].rect, true);
             check_text_center(pixels, stride, (Rect){panel.x + 32, panel.y + 108, panel.w - 64, 40}, false);
         } else {
@@ -2247,7 +2257,7 @@ static TEST_NOINLINE void test_controller_and_raster(void) {
     CHECK(pixels[24 * 64 + 24] == 0xffffff);
     CHECK(pixels[8 * 64 + 8] == 0);
 
-    canvas_raster_ellipse(&surface, (Rect){10, 10, 20, 20}, false, 2, 0x1ed760);
+    canvas_raster_ellipse(&surface, (Rect){10, 10, 20, 20}, false, 2, DARK_ACCENT);
     CHECK(pixels[10 * 64 + 20] != 0);
 
     Point tri[3] = {{40, 40}, {56, 40}, {48, 56}};
@@ -3454,7 +3464,7 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     unsigned sample_y = (unsigned)(input_y + (input_h - 18.0f) * 0.5f + 1.0f);
     unsigned text_x = (unsigned)(search_rect.x + 39.0f);
     unsigned empty_x = (unsigned)(search_rect.x + search_rect.w - 48.0f);
-    CHECK((pixels[sample_y * stride + text_x] & 0xffffffu) == 0x305374u);
+    CHECK((pixels[sample_y * stride + text_x] & 0xffffffu) == DARK_TEXT_SELECTION);
     CHECK((pixels[sample_y * stride + empty_x] & 0xffffffu) == DARK_TILE);
 
     /* Empty search with select_all draws no highlight box at all. */

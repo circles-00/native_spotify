@@ -446,7 +446,7 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             canvas_cover(canvas, item->artwork, cover, 4, ICON_SONG);
             canvas_song_play(canvas, cover, 4, scene->hover[id], item_can_play(item));
 
-            // A green edge marks songs the listener queued themselves.
+            // An accent stripe marks songs the listener queued themselves.
             if (scene->panel_first + i < view->queue.queued) {
                 canvas->box(canvas->context, (Rect){rect.x + 10, cover.y + 4, 3, cover.h - 8}, 1.5f, DARK_ACCENT);
             }

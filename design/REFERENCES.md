@@ -53,4 +53,5 @@ is center-cropped and mapped directly into the rounded shape, without a second
 coincident clip. Cairo uses an antialiased fill path; the Windows DIB rasterizer
 integrates subpixel spans and intersects clip geometry before blending. Neither
 uses a hard-edged region for rounded artwork. Active sidebar/queue/player
-controls use Spotify green `#1ed760` without permanent rest timers.
+controls use lavender `#b89aff` with a lighter hover state `#d2bdff`.
+The deeper violet `#7c3aed` remains the brand color. Hover timers stop at rest.

@@ -264,7 +264,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     const char *image = other_profile ? view->viewed_profile.artwork
                         : profile     ? own_profile->artwork
                                       : view->details.item.artwork;
-    Color tint = profile ? 0x405852 : 0x354c57;
+    Color tint = profile ? DARK_ART_TINT : 0x413a59;
 
     artwork_color(image, &tint);
 
