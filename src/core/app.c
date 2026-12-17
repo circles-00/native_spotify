@@ -2020,23 +2020,6 @@ bool app_regenerate_home_suggestions(unsigned mask) {
     unsigned session = app_state.view.session_revision;
 
     if (authed) {
-        if (mask & HOME_CACHE_MIXES) {
-            memset(app_state.view.daily_mixes, 0, sizeof(app_state.view.daily_mixes));
-            app_state.view.daily_mix_count = 0;
-            memset(app_state.view.discover_mixes, 0, sizeof(app_state.view.discover_mixes));
-            app_state.view.discover_mix_count = 0;
-        }
-
-        if (mask & HOME_CACHE_PLAYLISTS) {
-            memset(app_state.view.suggested_playlists, 0, sizeof(app_state.view.suggested_playlists));
-            app_state.view.suggested_playlist_count = 0;
-        }
-
-        if (mask & HOME_CACHE_TRACKS) {
-            memset(app_state.view.recommended_tracks, 0, sizeof(app_state.view.recommended_tracks));
-            app_state.view.recommended_track_count = 0;
-        }
-
         snprintf(app_state.view.status, sizeof(app_state.view.status), "Regenerating Home suggestions…");
     }
 

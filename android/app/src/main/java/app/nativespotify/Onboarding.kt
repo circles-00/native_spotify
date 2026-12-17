@@ -30,12 +30,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,21 +69,33 @@ internal object Palette {
     val body = Color(BuildConfig.DARK_BODY)
     val chrome = Color(BuildConfig.DARK_CHROME)
     val tile = Color(BuildConfig.DARK_TILE)
+    val sheet = Color(BuildConfig.DARK_SHEET)
     val hover = Color(BuildConfig.DARK_HOVER)
     val selected = Color(BuildConfig.DARK_SELECTED)
+    val textSelection = Color(BuildConfig.DARK_TEXT_SELECTION)
     val border = Color(BuildConfig.DARK_BORDER)
+    val control = Color(BuildConfig.DARK_CONTROL)
+    val controlHover = Color(BuildConfig.DARK_CONTROL_HOVER)
     val outline = Color(BuildConfig.DARK_OUTLINE)
+    val track = Color(BuildConfig.DARK_TRACK)
     val text = Color(BuildConfig.DARK_TEXT)
     val muted = Color(BuildConfig.DARK_MUTED)
+    val disabled = Color(BuildConfig.DARK_DISABLED)
+    val error = Color(BuildConfig.DARK_ERROR)
     val accent = Color(BuildConfig.DARK_ACCENT)
     val accentHover = Color(BuildConfig.DARK_ACCENT_HOVER)
-    val track = Color(BuildConfig.DARK_TRACK)
-    val artTint = Color(BuildConfig.DARK_ART_TINT)
+    val accentTint = Color(BuildConfig.DARK_ACCENT_TINT)
+    val accentTintHover = Color(BuildConfig.DARK_ACCENT_TINT_HOVER)
     val brand = Color(BuildConfig.DARK_BRAND)
+    val brandHover = Color(BuildConfig.DARK_BRAND_HOVER)
     val progress = Color(BuildConfig.DARK_PROGRESS)
-    val error = Color(BuildConfig.DARK_ERROR)
-    val control = Color(BuildConfig.DARK_CONTROL)
-    val sheet = Color(BuildConfig.DARK_SHEET)
+    val artTint = Color(BuildConfig.DARK_ART_TINT)
+    val likedHeader = Color(BuildConfig.DARK_LIKED_HEADER)
+    val likedFrom = Color(BuildConfig.DARK_LIKED_FROM)
+    val likedTo = Color(BuildConfig.DARK_LIKED_TO)
+    val coverPlaylist = Color(BuildConfig.DARK_COVER_PLAYLIST)
+    val coverAlbum = Color(BuildConfig.DARK_COVER_ALBUM)
+    val coverNeutral = Color(BuildConfig.DARK_COVER_NEUTRAL)
 }
 
 /** Android's own UI font (Roboto, or the phone maker's system font). */
@@ -183,27 +200,81 @@ private fun LoadingBar() {
 }
 
 @Composable
-internal fun LoginScreen(connecting: Boolean, status: String, login: () -> Unit) {
+internal fun LoginScreen(
+    connecting: Boolean,
+    status: String,
+    savedClientId: String,
+    saveClientId: (String) -> Unit,
+    openDashboard: () -> Unit,
+    login: () -> Unit,
+) {
+    var draftClientId by remember(savedClientId) { mutableStateOf(savedClientId) }
+    val trimmed = draftClientId.trim()
+    val validClientId = trimmed.length == 32 && trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
     Box(Modifier.fillMaxSize().background(Palette.body).safeDrawingPadding().verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center) {
         Column(Modifier.padding(16.dp).widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(Brush.verticalGradient(listOf(Palette.tile, Palette.body)))
-            .padding(horizontal = 32.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            .padding(horizontal = 28.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BrandLogo(48.dp)
             Spacer(Modifier.height(8.dp))
             Text(BuildConfig.APP_NAME, style = style(21, bold = true))
-            Spacer(Modifier.height(24.dp))
-            Text("Log in to Spotify", Modifier.semantics { heading() }, style = style(32, bold = true))
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(20.dp))
+            Text("Log in to Spotify", Modifier.semantics { heading() }, style = style(30, bold = true))
+            Spacer(Modifier.height(10.dp))
             Text("Sign in to access your music and playlists.", style = style(14, color = Palette.muted))
-            Spacer(Modifier.height(28.dp))
-            PillButton(if (connecting) "Connecting…" else "Continue with Spotify", filled = true,
-                enabled = !connecting, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(), onClick = login)
+            Spacer(Modifier.height(20.dp))
+
+            OutlinedTextField(
+                value = draftClientId,
+                onValueChange = { value ->
+                    draftClientId = value
+                    val clean = value.trim()
+                    if (clean.length == 32 && clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                        saveClientId(clean)
+                    }
+                },
+                label = { Text("Spotify Client ID (32 hex characters)") },
+                singleLine = true,
+                enabled = !connecting,
+                modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Palette.accent,
+                    unfocusedBorderColor = Palette.outline,
+                    focusedLabelColor = Palette.accent,
+                    unfocusedLabelColor = Palette.muted,
+                    focusedTextColor = Palette.text,
+                    unfocusedTextColor = Palette.text,
+                ),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Redirect URI: http://127.0.0.1:43821/callback",
+                style = style(11, color = Palette.muted),
+            )
+            TextButton(onClick = openDashboard) {
+                Text("Open Spotify Developer Dashboard", color = Palette.accent)
+            }
+
             Spacer(Modifier.height(16.dp))
+            PillButton(
+                if (connecting) "Connecting…" else "Continue with Spotify",
+                filled = true,
+                enabled = !connecting && validClientId,
+                modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+                onClick = {
+                    if (trimmed != savedClientId) {
+                        saveClientId(trimmed)
+                    }
+                    login()
+                },
+            )
+            Spacer(Modifier.height(14.dp))
             Text("Your browser will open to Spotify.", style = style(12, color = Palette.muted))
 
             if (status.isNotBlank()) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(status, style = style(12, color = Palette.muted))
             }
         }
@@ -230,155 +301,4 @@ internal fun PillButton(label: String, filled: Boolean, modifier: Modifier = Mod
         contentAlignment = Alignment.Center) {
         Text(label, style = style(14, bold = true, color = foreground))
     }
-}
-
-private enum class StepMark { Done, Current, Pending }
-
-@Composable
-private fun StepRow(number: Int, title: String, mark: StepMark) {
-    val (fill, text) = when (mark) {
-        StepMark.Done -> Palette.accent to Color.Black
-        StepMark.Current -> Palette.text to Color.Black
-        StepMark.Pending -> Palette.control to Palette.muted
-    }
-    val state = when (mark) {
-        StepMark.Done -> "done"
-        StepMark.Current -> "current step"
-        StepMark.Pending -> "not started"
-    }
-
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {
-        contentDescription = "Step $number, $title, $state"
-    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-            if (mark == StepMark.Done) {
-                DesktopIcon(BuildConfig.ICON_CHECK, 16.dp, text)
-            } else {
-                Text("$number", style = style(13, bold = true, color = text))
-            }
-        }
-        Text(title, style = style(15, bold = mark != StepMark.Pending,
-            color = if (mark == StepMark.Pending) Palette.muted else Palette.text).copy(textAlign = TextAlign.Start))
-    }
-}
-
-/** Actions the setup screen asks the activity to perform; they need Android APIs or launchers. */
-internal class SetupActions(
-    val grantTermux: () -> Unit, val getTermux: () -> Unit, val openTermux: () -> Unit,
-    val copySetup: () -> Unit, val getKey: () -> Unit, val pasteKey: () -> Unit, val openSpotify: () -> Unit,
-)
-
-/**
- * First-time playback setup, on its own screen rather than mixed into Settings. It follows
- * the desktop "Play on this computer" panel: key first, then the engine, then pairing.
- */
-@Composable
-internal fun SetupScreen(setup: EngineSetup, hasKey: Boolean, actions: SetupActions, retry: () -> Unit,
-                         install: () -> Unit, pair: () -> Unit, forgetKey: () -> Unit, close: () -> Unit) {
-    val order = listOf(SetupStep.Termux, SetupStep.Install, SetupStep.Key, SetupStep.Pairing)
-    val current = when (setup.step) {
-        SetupStep.Installing -> SetupStep.Install
-        SetupStep.Checking, SetupStep.Failed -> null
-        else -> setup.step
-    }
-    val reached = current?.let { order.indexOf(it) } ?: -1
-
-    fun mark(step: SetupStep): StepMark = when {
-        setup.step == SetupStep.Ready -> StepMark.Done
-        current == step -> StepMark.Current
-        reached > order.indexOf(step) -> StepMark.Done
-        step == SetupStep.Key && hasKey && current != null -> StepMark.Done
-        else -> StepMark.Pending
-    }
-
-    Column(Modifier.fillMaxSize().background(Palette.body).safeDrawingPadding()
-        .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(48.dp).clip(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = "Close setup", onClick = close),
-                contentAlignment = Alignment.Center) {
-                DesktopIcon(BuildConfig.ICON_CLOSE, 18.dp, Palette.muted)
-            }
-        }
-
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.sheet).padding(24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(12.dp).clip(CircleShape).background(Palette.accent))
-                Text("Play on this phone", Modifier.semantics { heading() },
-                    style = style(20, bold = true).copy(textAlign = TextAlign.Start))
-            }
-            Spacer(Modifier.height(16.dp))
-
-            StepRow(1, "Allow Termux", mark(SetupStep.Termux))
-            StepRow(2, "Install the playback engine", mark(SetupStep.Install))
-            StepRow(3, "Add your Soloist key", mark(SetupStep.Key))
-            StepRow(4, "Pair with Spotify", mark(SetupStep.Pairing))
-            Spacer(Modifier.height(16.dp))
-
-            val message = setup.message.ifBlank { defaultMessage(setup.step) }
-            Text(message, style = style(14, color = if (setup.error) Palette.error else Palette.muted)
-                .copy(textAlign = TextAlign.Start))
-            Spacer(Modifier.height(20.dp))
-
-            val wide = Modifier.fillMaxWidth()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (setup.step) {
-                    SetupStep.Checking -> LoadingBar()
-                    SetupStep.Termux -> {
-                        if (setup.message.startsWith("Termux is not installed")) {
-                            PillButton("Get Termux", filled = true, modifier = wide, onClick = actions.getTermux)
-                        } else if (setup.message.startsWith("Grant")) {
-                            PillButton("Allow Termux access", filled = true, modifier = wide, onClick = actions.grantTermux)
-                        } else {
-                            PillButton("Try again", filled = true, modifier = wide, onClick = retry)
-                            PillButton("Open Termux", filled = false, modifier = wide, onClick = actions.openTermux)
-                        }
-                    }
-                    SetupStep.Install -> {
-                        PillButton("Install engine", filled = true, modifier = wide, onClick = install)
-                        PillButton("Copy setup command", filled = false, modifier = wide, onClick = actions.copySetup)
-                    }
-                    SetupStep.Installing -> {
-                        LoadingBar()
-                        PillButton("Open Termux", filled = false, modifier = wide, onClick = actions.openTermux)
-                    }
-                    SetupStep.Key -> {
-                        PillButton("Paste key", filled = true, modifier = wide, onClick = actions.pasteKey)
-                        PillButton("Get your key", filled = false, modifier = wide, onClick = actions.getKey)
-                    }
-                    SetupStep.Pairing -> {
-                        LoadingBar()
-                        PillButton("Open Spotify", filled = true, modifier = wide, onClick = actions.openSpotify)
-                    }
-                    SetupStep.Ready -> PillButton("Done", filled = true, modifier = wide, onClick = close)
-                    SetupStep.Failed -> {
-                        PillButton("Try again", filled = true, modifier = wide, onClick = retry)
-                        PillButton("Install engine", filled = false, modifier = wide, onClick = install)
-                        if (hasKey) PillButton("Pair again", filled = false, modifier = wide, onClick = pair)
-                    }
-                }
-            }
-
-            if (hasKey && setup.step != SetupStep.Checking) {
-                Spacer(Modifier.height(12.dp))
-                Box(wide.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = forgetKey),
-                    contentAlignment = Alignment.Center) {
-                    Text("Remove key", style = style(12, color = Palette.muted))
-                }
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-private fun defaultMessage(step: SetupStep): String = when (step) {
-    SetupStep.Checking -> "Checking the playback engine…"
-    SetupStep.Termux -> "Music plays through Termux on this phone. Allow this app to run commands in Termux."
-    SetupStep.Install, SetupStep.Installing -> installMessage("engine")
-    SetupStep.Key -> "Spotify plays music on this phone through Spotify Soloist, its official background " +
-        "player. Create your free Soloist key (Premium account), copy it, then press Paste key. You only do this once."
-    SetupStep.Pairing -> PAIRING_MESSAGE
-    SetupStep.Ready -> "Ready. Music now plays on this phone."
-    SetupStep.Failed -> "Setup could not finish."
 }

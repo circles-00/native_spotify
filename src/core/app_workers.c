@@ -232,6 +232,51 @@ bool app_signed_in(void) {
     return ok;
 }
 
+/* Returns a valid OAuth access token for hosted local playback, refreshing if expiring soon. */
+bool app_access_token(char *out, size_t capacity) {
+    if (!out || capacity < 2) {
+        return false;
+    }
+
+    out[0] = 0;
+
+    Spotify spotify = {0};
+
+    platform_lock();
+    snprintf(spotify.client_id, sizeof(spotify.client_id), "%s", app_state.view.settings.client_id);
+    platform_unlock();
+
+    if (!spotify.client_id[0]) {
+        return false;
+    }
+
+    platform_token_lock();
+    spotify.tokens = app_state.tokens;
+
+    bool ok = false;
+
+    if (spotify.tokens.refresh[0]) {
+        if (!spotify.tokens.access[0] || spotify.tokens.expires_at <= platform_seconds() + 60) {
+            if (spotify_ensure_token(&spotify)) {
+                app_state.tokens = spotify.tokens;
+            }
+        }
+
+        if (spotify.tokens.access[0]) {
+            size_t len = strlen(spotify.tokens.access);
+
+            if (len < capacity) {
+                memcpy(out, spotify.tokens.access, len + 1);
+                ok = true;
+            }
+        }
+    }
+
+    platform_token_unlock();
+    platform_wipe(&spotify.tokens, sizeof(spotify.tokens));
+    return ok;
+}
+
 void app_set_status(unsigned session, const char *message) {
     platform_lock();
 
@@ -633,8 +678,14 @@ static EngineCommand local_command(Spotify *spotify, const Playback *target, con
     EngineCommand result = ready ? engine_command(command, value) : ENGINE_COMMAND_UNAVAILABLE;
 
     if (result == ENGINE_COMMAND_UNCONFIRMED) {
-        snprintf(spotify->message, sizeof(spotify->message), "Soloist did not confirm the command.");
+        snprintf(spotify->message, sizeof(spotify->message),
+                 engine_uses_web_fallback() ? "Playback engine did not confirm the command."
+                                            : "Soloist did not confirm the command.");
     } else if (result == ENGINE_COMMAND_UNAVAILABLE) {
+        if (engine_uses_web_fallback()) {
+            return ENGINE_COMMAND_UNAVAILABLE;
+        }
+
         snprintf(spotify->message, sizeof(spotify->message), "Soloist could not run this playback command.");
         return ENGINE_COMMAND_REJECTED;
     }

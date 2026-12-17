@@ -9,9 +9,10 @@
 #define REDIRECT_URI "http://127.0.0.1:43821/callback"
 #define DEVICE_ID_CAPACITY 256
 #define AUTH_SCOPE                                                                                           \
-    "user-read-playback-state user-read-currently-playing user-modify-playback-state user-library-read "     \
-    "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public "      \
-    "user-read-recently-played user-follow-read user-follow-modify user-library-modify user-read-private"
+    "streaming user-read-playback-state user-read-currently-playing user-modify-playback-state "             \
+    "user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private "           \
+    "playlist-modify-public user-read-recently-played user-follow-read user-follow-modify "                  \
+    "user-library-modify user-read-private"
 
 typedef struct {
     char verifier[44];

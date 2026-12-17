@@ -82,9 +82,9 @@ cmake --build build --parallel
 ./build/native_spotify
 ```
 
-An X11 session or XWayland is required. Sign-in persistence needs an unlocked
-Secret Service provider, such as GNOME Keyring or a compatible KWallet setup.
-`libwebp-dev` is optional and enables WebP decoding when available.
+An X11 session or XWayland is required. Credentials are stored as owner-only
+(`0600`) files under `$XDG_CACHE_HOME/native-spotify/credentials`, so no keyring
+is required. `libwebp-dev` is optional and enables WebP decoding when available.
 
 Address/undefined behavior sanitizers:
 

@@ -309,6 +309,7 @@ bool app_rec_seed_search(const char *query, SearchFilter filter);
 bool app_rec_seed_open(const RecSeedItem *container);
 unsigned app_rec_seed_items(RecSeedItem *out, unsigned limit);
 bool app_set_client_id(const char *client_id);
+bool app_access_token(char *out, size_t capacity);
 void app_open_developer_dashboard(void);
 void app_open_setup_guide(void);
 void app_set_layout(float library_width, bool library_collapsed, float panel_width);

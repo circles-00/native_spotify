@@ -112,6 +112,10 @@ bool engine_has_local_playback(void) {
     return options.playback != NULL;
 }
 
+bool engine_uses_web_fallback(void) {
+    return options.no_key;
+}
+
 bool engine_starts_on_play(void) {
     return options.start_on_play;
 }
@@ -194,11 +198,13 @@ static void start(unsigned expected, const char *path, const char *const *argume
     platform_unlock();
 
     if (current && !started) {
-        publish(expected, ENGINE_FAILED, "Could not start Spotify Soloist.");
+        publish(expected, ENGINE_FAILED,
+                options.no_key ? "Could not start playback engine." : "Could not start Spotify Soloist.");
     }
 
     if (started) {
-        publish(expected, ENGINE_STARTING, "Starting Spotify Soloist…");
+        publish(expected, ENGINE_STARTING,
+                options.no_key ? "Starting playback engine…" : "Starting Spotify Soloist…");
     }
 }
 
@@ -207,6 +213,14 @@ static void run(void *argument) {
     char base[PLATFORM_PATH_CAPACITY];
     char key[ENGINE_KEY_CAPACITY] = {0};
     EnginePaths paths;
+
+    // A keyless hosted engine (Android WebView playback) authenticates with the OAuth token directly.
+    if (options.hosted && options.no_key) {
+        const char *arguments[] = {EXECUTABLE, "--device-name", options.device_name, NULL};
+        start(expected, EXECUTABLE, arguments);
+        finish();
+        return;
+    }
 
     if (!platform_secret_load(ENGINE_KEY_ACCOUNT, key, sizeof(key)) || !key[0]) {
         publish(expected, ENGINE_NEEDS_KEY, "");
@@ -373,11 +387,12 @@ void engine_device_seen(bool seen) {
     }
 
     if (!seen && current == ENGINE_READY) {
-        publish(expected, ENGINE_STARTING, "Reconnecting Spotify Soloist…");
+        publish(expected, ENGINE_STARTING,
+                options.no_key ? "Reconnecting playback engine…" : "Reconnecting Spotify Soloist…");
     }
 
     // Soloist only logs in after it is picked once from an official Spotify app.
-    if (!seen && current == ENGINE_STARTING && waited) {
+    if (!seen && current == ENGINE_STARTING && waited && !options.no_key) {
         char message[256];
         snprintf(message, sizeof(message),
                  "One-time step: open Spotify on your phone, tap the devices icon and choose “%s”. If it "

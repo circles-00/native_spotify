@@ -22,25 +22,38 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +115,54 @@ internal fun LazyListScope.rows(list: ListState, numbered: Boolean, actions: Son
     }
 }
 
+/** Desktop-matching skeleton row (src/ui/skeleton.h): cover block + two rounded text bars. */
+@Composable
+internal fun SkeletonRow(circle: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .clip(if (circle) CircleShape else RoundedCornerShape(4.dp))
+                .background(Palette.hover),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.fillMaxWidth(0.58f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(Palette.hover))
+            Box(Modifier.fillMaxWidth(0.36f).height(9.dp).clip(RoundedCornerShape(4.dp)).background(Palette.tile))
+        }
+    }
+}
+
+/** Desktop-matching horizontal row of skeleton shelf cards (src/ui/skeleton.h). */
+@Composable
+internal fun SkeletonShelfRow(circle: Boolean = false, count: Int = 4) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(count) {
+            Column(
+                Modifier
+                    .width(140.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.tile)
+                    .padding(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(120.dp)
+                        .clip(if (circle) CircleShape else RoundedCornerShape(6.dp))
+                        .background(Palette.hover),
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth(0.76f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(Palette.hover))
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth(0.54f).height(9.dp).clip(RoundedCornerShape(4.dp)).background(Palette.control))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun LoadingLine(visible: Boolean) {
     Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -152,11 +213,19 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     val wanted = if (section == LIBRARY_ALBUMS) BuildConfig.BROWSE_SAVED_ALBUMS else BuildConfig.BROWSE_FOLLOWED_ARTISTS
     val list = if (section == LIBRARY_PLAYLISTS) core.playlists else core.list
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted
+    var libraryQuery by rememberSaveable { mutableStateOf("") }
 
     // Playlists come with the session; albums and artists are browsed on demand.
     LaunchedEffect(section) {
         if (section != LIBRARY_PLAYLISTS) {
             Core.browse(wanted)
+        }
+    }
+
+    LaunchedEffect(libraryQuery, section) {
+        if (section == LIBRARY_PLAYLISTS) {
+            delay(150)
+            Core.libraryFilter(libraryQuery)
         }
     }
 
@@ -166,6 +235,32 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
 
     Column {
         Chips(options, selected) { setSection(listOf(LIBRARY_PLAYLISTS, LIBRARY_ALBUMS, LIBRARY_ARTISTS)[it]) }
+        if (section == LIBRARY_PLAYLISTS) {
+            OutlinedTextField(
+                value = libraryQuery,
+                onValueChange = { libraryQuery = it.take(80) },
+                placeholder = { Text("Filter your playlists") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.muted) },
+                trailingIcon = {
+                    if (libraryQuery.isNotEmpty()) {
+                        IconButton(onClick = { libraryQuery = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear filter", tint = Palette.muted)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Palette.tile,
+                    unfocusedContainerColor = Palette.tile,
+                    focusedBorderColor = Palette.accent,
+                    unfocusedBorderColor = Palette.border,
+                    focusedTextColor = Palette.text,
+                    unfocusedTextColor = Palette.text,
+                ),
+            )
+        }
         LoadingLine(!ready || list.loading)
 
         LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -184,7 +279,8 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
                 }
             }
 
-            if (!ready) {
+            if (!ready || (!list.loaded && list.loading && list.count == 0)) {
+                items(6) { SkeletonRow(circle = section == LIBRARY_ARTISTS) }
                 return@LazyColumn
             }
 
@@ -199,6 +295,10 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
             }
 
             rows(list, numbered = false, actions, open)
+
+            if (list.more && list.loading) {
+                items(3) { SkeletonRow(circle = section == LIBRARY_ARTISTS) }
+            }
         }
     }
 }
@@ -219,71 +319,194 @@ private fun PlayButton(enabled: Boolean, play: () -> Unit) {
     }
 }
 
-/** Sort menu and in-list filter for lists the core can arrange; the core applies both. */
+/** Clean Spotify-style full-width filter + sort bar for playlists and Liked Songs. */
 @Composable
-private fun Arrange(list: ListState) {
+private fun FilterSortBar(list: ListState) {
     var menu by remember { mutableStateOf(false) }
-    var filtering by rememberSaveable { mutableStateOf(list.filter.isNotEmpty()) }
-    var text by rememberSaveable { mutableStateOf(list.filter) }
+    var text by rememberSaveable(list.id, list.kind) { mutableStateOf(list.filter) }
 
     LaunchedEffect(text) {
-        delay(200)
+        delay(180)
         Core.filter(text)
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { filtering = !filtering }) {
-            Icon(Icons.Filled.FilterList, contentDescription = "Filter songs", tint = if (filtering) Palette.accent else Palette.muted)
-        }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(120) },
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            placeholder = { Text("Find in playlist", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.muted, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                if (text.isNotEmpty()) {
+                    IconButton(onClick = { text = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear filter", tint = Palette.muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+            shape = RoundedCornerShape(10.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Palette.tile,
+                unfocusedContainerColor = Palette.tile,
+                focusedBorderColor = Palette.accent,
+                unfocusedBorderColor = Palette.border,
+                focusedTextColor = Palette.text,
+                unfocusedTextColor = Palette.text,
+            ),
+        )
+
         Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort songs",
-                    tint = if (list.sort != BuildConfig.LIST_SORT_NONE) Palette.accent else Palette.muted)
+            val activeSort = list.sort != BuildConfig.LIST_SORT_NONE
+            Row(
+                Modifier
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (activeSort) Palette.selected else Palette.tile)
+                    .pressable(label = "Sort songs", onClick = { menu = true })
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Sort,
+                    contentDescription = null,
+                    tint = if (activeSort) Palette.accent else Palette.text,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    if (activeSort) {
+                        val name = sortLabels.firstOrNull { it.second == list.sort }?.first ?: "Sort"
+                        "$name ${if (list.descending) "↓" else "↑"}"
+                    } else {
+                        "Sort"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (activeSort) Palette.accent else Palette.text,
+                    maxLines = 1,
+                )
             }
             DropdownMenu(menu, { menu = false }, Modifier.background(Palette.sheet)) {
                 sortLabels.forEach { (label, value) ->
                     val active = list.sort == value
-                    DropdownMenuItem(text = { Text(if (active && value != BuildConfig.LIST_SORT_NONE) "$label ${if (list.descending) "↓" else "↑"}" else label,
-                        color = if (active) Palette.accent else Palette.text) }, onClick = {
-                        menu = false
-                        // Choosing the active sort again flips its direction, like the desktop column headers.
-                        Core.sort(value, active && value != BuildConfig.LIST_SORT_NONE && !list.descending)
-                    })
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (active && value != BuildConfig.LIST_SORT_NONE) "$label ${if (list.descending) "↓" else "↑"}" else label,
+                                color = if (active) Palette.accent else Palette.text,
+                            )
+                        },
+                        onClick = {
+                            menu = false
+                            Core.sort(value, active && value != BuildConfig.LIST_SORT_NONE && !list.descending)
+                        },
+                    )
                 }
             }
         }
-    }
-
-    if (filtering) {
-        OutlinedTextField(text, { text = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Find in this list") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            shape = RoundedCornerShape(8.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Palette.tile, unfocusedContainerColor = Palette.tile,
-                unfocusedBorderColor = Palette.tile))
     }
 }
 
 /**
  * Albums, playlists, Liked Songs, song radio and an artist's liked songs: a header, the play
- * and save controls, then the core's song list.
+ * and save controls, playlist editing for owned playlists, then the core's song list.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit) {
+internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit, onDeleted: () -> Unit = {}) {
     val state = rememberLazyListState()
     val list = core.list
     val details = core.details
     val album = list.kind == BuildConfig.BROWSE_ALBUM_TRACKS
     val playlist = list.kind == BuildConfig.BROWSE_PLAYLIST_TRACKS
     val liked = list.kind == BuildConfig.BROWSE_SAVED_TRACKS
+    val ownerId = details.item?.ownerId?.ifBlank { null }
+        ?: core.playlistsPage.items.find { it.id == list.id }?.ownerId
+    val ownedPlaylist = playlist && core.profile.id.isNotEmpty() && ownerId == core.profile.id && list.id.isNotEmpty()
+
+    var renameOpen by remember { mutableStateOf(false) }
+    var renameDraft by remember(list.id, list.title) { mutableStateOf(list.title) }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var addSongsOpen by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+
     FollowWindow(state, list, header = 1)
+
+    if (renameOpen) {
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            containerColor = Palette.sheet,
+            title = { Text("Rename playlist") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it.take(100) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Palette.accent,
+                        unfocusedBorderColor = Palette.border,
+                        focusedTextColor = Palette.text,
+                        unfocusedTextColor = Palette.text,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = renameDraft.trim()
+                        if (clean.isNotEmpty()) {
+                            Core.playlistUpdate(list.id, clean)
+                        }
+                        renameOpen = false
+                    },
+                ) { Text("Save", color = Palette.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) { Text("Cancel", color = Palette.muted) }
+            },
+        )
+    }
+
+    if (deleteOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteOpen = false },
+            containerColor = Palette.sheet,
+            title = { Text("Remove playlist?") },
+            text = { Text("“${list.title}” will be removed from your Spotify library.", color = Palette.muted) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        Core.playlistRemove(list.id)
+                        deleteOpen = false
+                        onDeleted()
+                    },
+                ) { Text("Remove", color = Palette.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteOpen = false }) { Text("Cancel", color = Palette.muted) }
+            },
+        )
+    }
+
+    if (addSongsOpen) {
+        AddSongsSheet(core, list.id, list.title) { addSongsOpen = false }
+    }
 
     LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val art = details.item?.artwork?.takeIf { album } ?: list.artwork
-                Cover(art, if (liked) Icons.Filled.Favorite else fallbackIcon(PLACEHOLDER_PLAYLIST), Modifier.size(220.dp),
-                    liked = liked && art.isBlank())
+                Cover(
+                    art,
+                    if (liked) Icons.Filled.Favorite else fallbackIcon(if (album) PLACEHOLDER_ALBUM else PLACEHOLDER_PLAYLIST),
+                    Modifier.size(220.dp),
+                    liked = liked && art.isBlank(),
+                    tint = if (album) Palette.coverAlbum else Palette.coverPlaylist,
+                )
                 Spacer(Modifier.height(16.dp))
                 Text(list.title.ifBlank { if (liked) "Liked Songs" else "" }, Modifier.fillMaxWidth().semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -297,19 +520,6 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
                 Spacer(Modifier.height(8.dp))
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if ((album || playlist) && details.savedKnown) {
-                        IconButton(onClick = Core::toggleSaved, enabled = !details.saving) {
-                            Icon(if (details.saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                contentDescription = if (details.saved) "Remove from Your Library" else "Save to Your Library",
-                                tint = if (details.saved) Palette.accent else Palette.muted)
-                        }
-                    }
-
-                    if (list.arrangeable) {
-                        Arrange(list)
-                    }
-
-                    Spacer(Modifier.weight(1f))
                     PlayButton(list.count > 0) {
                         // As on desktop: an unsorted playlist plays as a Spotify playlist, other lists as shown.
                         val arranged = list.sort != BuildConfig.LIST_SORT_NONE || list.filter.isNotEmpty()
@@ -320,9 +530,68 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
                             else -> Core.playList()
                         }
                     }
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(onClick = { Core.action(BuildConfig.ACTION_SHUFFLE) }, enabled = list.count > 0) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = if (core.playback.shuffle) "Shuffle on" else "Shuffle off",
+                            tint = if (core.playback.shuffle) Palette.accent else Palette.muted,
+                        )
+                    }
+
+                    if ((album || playlist) && details.savedKnown && !ownedPlaylist) {
+                        IconButton(onClick = Core::toggleSaved, enabled = !details.saving) {
+                            Icon(if (details.saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                contentDescription = if (details.saved) "Remove from Your Library" else "Save to Your Library",
+                                tint = if (details.saved) Palette.accent else Palette.muted)
+                        }
+                    }
+
+                    if (ownedPlaylist) {
+                        IconButton(onClick = { addSongsOpen = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = "Add songs", tint = Palette.accent)
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    if (ownedPlaylist) {
+                        Box {
+                            IconButton(onClick = { moreMenu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = Palette.muted)
+                            }
+                            DropdownMenu(moreMenu, { moreMenu = false }, Modifier.background(Palette.sheet)) {
+                                DropdownMenuItem(
+                                    text = { Text("Add songs", color = Palette.text) },
+                                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, tint = Palette.accent) },
+                                    onClick = { moreMenu = false; addSongsOpen = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rename playlist", color = Palette.text) },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = Palette.text) },
+                                    onClick = { moreMenu = false; renameDraft = list.title; renameOpen = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove playlist", color = Palette.error) },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = Palette.error) },
+                                    onClick = { moreMenu = false; deleteOpen = true },
+                                )
+                            }
+                        }
+                    }
                 }
+
+                if (list.arrangeable) {
+                    Spacer(Modifier.height(10.dp))
+                    FilterSortBar(list)
+                }
+
                 LoadingLine(list.loading)
             }
+        }
+
+        if (!list.loaded && list.loading && list.count == 0) {
+            items(6) { SkeletonRow() }
         }
 
         if (list.loaded && list.count == 0) {
@@ -330,6 +599,10 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
         }
 
         rows(list, numbered = album, actions, open)
+
+        if (list.more && list.loading) {
+            items(3) { SkeletonRow() }
+        }
 
         if (album && details.copyrights.isNotBlank()) {
             item {
@@ -440,6 +713,184 @@ internal fun ProfileScreen(core: CoreState, actions: SongActions, open: (Item) -
         if (list.kind == BuildConfig.BROWSE_PROFILE_PLAYLISTS) {
             if (list.loaded && !list.loading && list.count == 0) item { EmptyLine("No public playlists.") }
             rows(list, numbered = false, actions, open)
+        }
+    }
+}
+
+private const val SONG_ADD_PENDING = 1
+private const val SONG_ADD_DONE = 2
+private const val SONG_ADD_FAILED = 3
+
+/** Song picker for adding tracks to an owned playlist, using the core's search + write feedback. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AddSongsSheet(core: CoreState, playlistId: String, playlistTitle: String, dismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by rememberSaveable { mutableStateOf("") }
+    val browser = core.recSeedBrowser
+
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            delay(220)
+            Core.recSeedSearch(trimmed, BuildConfig.SEARCH_SONGS)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState, containerColor = Palette.sheet) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Add songs to $playlistTitle", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(100) },
+                placeholder = { Text("Search songs to add…") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.muted) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Palette.muted)
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Palette.accent,
+                    unfocusedBorderColor = Palette.border,
+                    focusedTextColor = Palette.text,
+                    unfocusedTextColor = Palette.text,
+                ),
+            )
+            LoadingLine(browser.loading)
+            Spacer(Modifier.height(8.dp))
+
+            LazyColumn(Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(browser.items.filter { it.kind == BuildConfig.ITEM_TRACK }, key = { "add:${it.id}" }) { track ->
+                    val status = core.additions.lastOrNull { it.playlistId == playlistId && it.trackId == track.id }?.state ?: 0
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Palette.tile)
+                            .pressable(onClick = {
+                                if (status != SONG_ADD_PENDING) {
+                                    Core.playlistAddTrack(playlistId, track.id)
+                                }
+                            })
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Cover(track.artwork, Icons.Filled.MusicNote, Modifier.size(40.dp), radius = 4.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                when (status) {
+                                    SONG_ADD_PENDING -> "Adding…"
+                                    SONG_ADD_DONE -> "Added"
+                                    SONG_ADD_FAILED -> "Failed — tap to retry"
+                                    else -> track.detail
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when (status) {
+                                    SONG_ADD_DONE -> Palette.accent
+                                    SONG_ADD_FAILED -> Palette.error
+                                    else -> Palette.muted
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            when (status) {
+                                SONG_ADD_DONE -> Icons.Filled.Check
+                                SONG_ADD_FAILED -> Icons.Filled.Refresh
+                                else -> Icons.Filled.Add
+                            },
+                            contentDescription = null,
+                            tint = when (status) {
+                                SONG_ADD_DONE -> Palette.accent
+                                SONG_ADD_FAILED -> Palette.error
+                                else -> Palette.text
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Playlist picker for adding any track to one of your owned playlists. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AddToPlaylistSheet(core: CoreState, track: Item, dismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val owned = remember(core.playlistsPage.items, core.profile.id) {
+        core.playlistsPage.items.filter { it.ownerId == core.profile.id && it.id.isNotEmpty() }
+    }
+
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState, containerColor = Palette.sheet) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Add “${track.title}” to playlist", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+
+            if (owned.isEmpty()) {
+                EmptyLine("No editable playlists found in your library.")
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().height(300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(owned, key = { "pick:${it.id}" }) { pl ->
+                        val status = core.additions.lastOrNull { it.playlistId == pl.id && it.trackId == track.id }?.state ?: 0
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Palette.tile)
+                                .pressable(onClick = {
+                                    if (status != SONG_ADD_PENDING) {
+                                        Core.playlistAddTrack(pl.id, track.id)
+                                    }
+                                })
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Cover(pl.artwork, fallbackIcon(pl), Modifier.size(40.dp), radius = 4.dp, tint = Palette.coverPlaylist)
+                            Column(Modifier.weight(1f)) {
+                                Text(pl.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when (status) {
+                                        SONG_ADD_PENDING -> "Adding…"
+                                        SONG_ADD_DONE -> "Added"
+                                        SONG_ADD_FAILED -> "Failed — tap to retry"
+                                        else -> "Playlist"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when (status) {
+                                        SONG_ADD_DONE -> Palette.accent
+                                        SONG_ADD_FAILED -> Palette.error
+                                        else -> Palette.muted
+                                    },
+                                )
+                            }
+                            Icon(
+                                when (status) {
+                                    SONG_ADD_DONE -> Icons.Filled.Check
+                                    SONG_ADD_FAILED -> Icons.Filled.Refresh
+                                    else -> Icons.Filled.Add
+                                },
+                                contentDescription = null,
+                                tint = when (status) {
+                                    SONG_ADD_DONE -> Palette.accent
+                                    SONG_ADD_FAILED -> Palette.error
+                                    else -> Palette.text
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

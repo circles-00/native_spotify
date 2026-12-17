@@ -18,6 +18,8 @@ internal object NativeCore {
 
     external fun start(directory: String): Boolean
     external fun connect()
+    external fun setClientId(clientId: String): Boolean
+    external fun accessToken(): ByteArray?
     external fun disconnect()
     external fun refresh()
     external fun search(query: String, filter: Int): Boolean
@@ -35,6 +37,23 @@ internal object NativeCore {
     external fun loadMore(): Boolean
     external fun viewport(first: Int)
     external fun libraryViewport(first: Int)
+    external fun libraryFilter(query: String)
+    external fun regenerateHome(mask: Int): Boolean
+    external fun openCustomMix(index: Int): Boolean
+    external fun removeCustomMix(id: String, title: String): Boolean
+    external fun customMixRemoveTrack(mixId: String, mixTitle: String, trackId: String): Boolean
+    external fun playlistUpdate(id: String, name: String, makePublic: Int): Boolean
+    external fun playlistRemove(id: String): Boolean
+    external fun playlistAddTrack(playlistId: String, trackId: String): Boolean
+    external fun playlistRemoveTrack(playlistId: String, trackId: String): Boolean
+    external fun recSeedSearch(query: String, filter: Int): Boolean
+    external fun recSeedOpen(itemJson: String): Boolean
+    external fun recGenerate(configJson: String): Boolean
+    external fun recPlayPreview(startIndex: Int): Boolean
+    external fun recRemovePreviewTrack(index: Int): Boolean
+    external fun recPinHome(title: String): Boolean
+    external fun recSavePlaylist(name: String): Boolean
+    external fun shazamSignature(pcm: ShortArray): String?
     external fun setSearchRadio(enabled: Boolean): Boolean
     external fun play(item: String): Boolean
     external fun playHistory(item: String): Boolean
@@ -150,12 +169,43 @@ internal data class CoreProfile(
     val id: String = "", val name: String = "", val artwork: String = "", val loaded: Boolean = false,
 )
 
+internal data class RecPreviewTrackInfo(
+    val id: String, val title: String, val detail: String, val artwork: String,
+    val durationMs: Int, val playable: Boolean, val explicit: Boolean, val liked: Boolean,
+)
+
+internal data class RecPreviewInfo(
+    val loading: Boolean = false, val ready: Boolean = false, val count: Int = 0, val uniqueArtists: Int = 0,
+    val savingPlaylist: Boolean = false, val pinnedHome: Boolean = false, val savedPlaylistId: String = "",
+    val savedPlaylistName: String = "", val error: String = "", val saveNotice: String = "",
+    val tracks: List<RecPreviewTrackInfo> = emptyList(),
+)
+
+internal data class RecSeedItemInfo(
+    val kind: Int, val id: String, val title: String, val detail: String, val artwork: String,
+    val releaseDate: String, val durationMs: Int, val playable: Boolean, val json: String,
+)
+
+internal data class RecSeedBrowserInfo(
+    val loading: Boolean = false, val drilled: Boolean = false, val containerTitle: String = "",
+    val containerId: String = "", val error: String = "", val items: List<RecSeedItemInfo> = emptyList(),
+)
+
+internal data class PlaylistAdditionInfo(val playlistId: String, val trackId: String, val state: Int)
+
 internal data class CoreState(
     val started: Boolean = false, val authenticated: Boolean = false, val connecting: Boolean = false,
-    val loadingIntro: Boolean = true, val status: String = "", val session: Int = 0, val searchRadio: Boolean = false,
+    val loadingIntro: Boolean = true, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false,
     val profile: CoreProfile = CoreProfile(), val savedTracks: Page = Page(), val savedAlbums: Page = Page(),
     val playlistsPage: Page = Page(), val recent: List<Item> = emptyList(), val recentLoaded: Boolean = false,
-    val recentPermissionRequired: Boolean = false, val list: ListState = ListState(),
+    val recentPermissionRequired: Boolean = false,
+    val dailyMixes: List<Item> = emptyList(), val discoverMixes: List<Item> = emptyList(),
+    val suggestedPlaylists: List<Item> = emptyList(), val recommendedTracks: List<Item> = emptyList(),
+    val customHome: List<Item> = emptyList(),
+    val recPreview: RecPreviewInfo = RecPreviewInfo(),
+    val recSeedBrowser: RecSeedBrowserInfo = RecSeedBrowserInfo(),
+    val additions: List<PlaylistAdditionInfo> = emptyList(),
+    val list: ListState = ListState(),
     val playlists: ListState = ListState(), val details: Details = Details(), val searchTop: Item? = null,
     val searchArtists: List<Item> = emptyList(), val searchAlbums: List<Item> = emptyList(),
     val searchPlaylists: List<Item> = emptyList(), val history: List<Item> = emptyList(),
@@ -172,7 +222,7 @@ internal fun itemFromJson(json: String): Item? = runCatching { JSONObject(json).
 
 /** An album or artist reference built from a song's fields, e.g. for "Go to artist". */
 internal fun itemStub(kind: Int, id: String, title: String, artwork: String): Item =
-    itemFromJson(JSONObject().put("kind", kind).put("id", id).put("title", title).put("artwork", artwork).toString())!!
+    itemFromJson(JSONObject().put("kind", kind).put("id", id).put("title", title).put("artwork", artwork).put("playable", true).toString())!!
 
 private fun JSONObject.item() = Item(
     optInt("kind"), optString("id"), optString("title"), optString("detail"), optString("guests"),
@@ -224,6 +274,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         connecting = root.optBoolean("connecting"),
         loadingIntro = root.optBoolean("loadingIntro"),
         status = root.optString("status"),
+        clientId = root.optString("clientId"),
         session = root.optInt("session"),
         searchRadio = root.optBoolean("searchRadio"),
         profile = CoreProfile(profile.optString("id"), profile.optString("name"), profile.optString("artwork"),
@@ -234,6 +285,50 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         recent = root.items("recent"),
         recentLoaded = root.optBoolean("recentLoaded"),
         recentPermissionRequired = root.optBoolean("recentPermissionRequired"),
+        dailyMixes = root.items("dailyMixes"),
+        discoverMixes = root.items("discoverMixes"),
+        suggestedPlaylists = root.items("suggestedPlaylists"),
+        recommendedTracks = root.items("recommendedTracks"),
+        customHome = root.items("customHome"),
+        recPreview = root.optJSONObject("recPreview")?.let { rp ->
+            RecPreviewInfo(
+                loading = rp.optBoolean("loading"),
+                ready = rp.optBoolean("ready"),
+                count = rp.optInt("count"),
+                uniqueArtists = rp.optInt("uniqueArtists"),
+                savingPlaylist = rp.optBoolean("savingPlaylist"),
+                pinnedHome = rp.optBoolean("pinnedHome"),
+                savedPlaylistId = rp.optString("savedPlaylistId"),
+                savedPlaylistName = rp.optString("savedPlaylistName"),
+                error = rp.optString("error"),
+                saveNotice = rp.optString("saveNotice"),
+                tracks = rp.optJSONArray("tracks").objects().map { t ->
+                    RecPreviewTrackInfo(
+                        t.optString("id"), t.optString("title"), t.optString("detail"), t.optString("artwork"),
+                        t.optInt("durationMs"), t.optBoolean("playable"), t.optBoolean("explicit"), t.optBoolean("liked"),
+                    )
+                },
+            )
+        } ?: RecPreviewInfo(),
+        recSeedBrowser = root.optJSONObject("recSeedBrowser")?.let { sb ->
+            RecSeedBrowserInfo(
+                loading = sb.optBoolean("loading"),
+                drilled = sb.optBoolean("drilled"),
+                containerTitle = sb.optString("containerTitle"),
+                containerId = sb.optString("containerId"),
+                error = sb.optString("error"),
+                items = sb.optJSONArray("items").objects().map { s ->
+                    RecSeedItemInfo(
+                        s.optInt("kind"), s.optString("id"), s.optString("title"), s.optString("detail"),
+                        s.optString("artwork"), s.optString("releaseDate"), s.optInt("durationMs"),
+                        s.optBoolean("playable"), s.toString(),
+                    )
+                },
+            )
+        } ?: RecSeedBrowserInfo(),
+        additions = root.optJSONArray("additions").objects().map { a ->
+            PlaylistAdditionInfo(a.optString("playlistId"), a.optString("trackId"), a.optInt("state"))
+        },
         list = root.optJSONObject("list")?.list() ?: ListState(),
         playlists = root.optJSONObject("playlists")?.list() ?: ListState(),
         details = Details(
@@ -317,14 +412,9 @@ internal object Core {
     private fun publish(next: CoreState) {
         val before = mutableState.value
         mutableState.value = next
-        val app = context ?: return
 
-        // The setup screen follows the core's view of Soloist once it runs.
-        if (next.engine != before.engine) {
-            when (next.engine) {
-                BuildConfig.ENGINE_READY -> Engine.sessionConfirmed(app)
-                BuildConfig.ENGINE_PAIRING -> Engine.sessionMissing(app, next.engineMessage)
-            }
+        if (next.engine != before.engine && next.engine == BuildConfig.ENGINE_READY) {
+            Engine.ready()
         }
     }
 
@@ -348,6 +438,7 @@ internal object Core {
     }
 
     fun connect() = send { NativeCore.connect() }
+    fun setClientId(clientId: String) = send { NativeCore.setClientId(clientId.trim()) }
     fun disconnect() {
         sleepTimer.cancel()
         send { NativeCore.disconnect() }
@@ -368,6 +459,27 @@ internal object Core {
     fun loadMore() = send { NativeCore.loadMore() }
     fun viewport(first: Int) = send { NativeCore.viewport(first) }
     fun libraryViewport(first: Int) = send { NativeCore.libraryViewport(first) }
+    fun libraryFilter(query: String) = send { NativeCore.libraryFilter(query) }
+    fun regenerateHome(mask: Int = 0x0F) = send { NativeCore.regenerateHome(mask) }
+    fun openCustomMix(index: Int) = send { NativeCore.openCustomMix(index) }
+    fun removeCustomMix(id: String, title: String) = send { NativeCore.removeCustomMix(id, title) }
+    fun customMixRemoveTrack(mixId: String, mixTitle: String, trackId: String) =
+        send { NativeCore.customMixRemoveTrack(mixId, mixTitle, trackId) }
+    fun playlistUpdate(id: String, name: String, makePublic: Int = -1) =
+        send { NativeCore.playlistUpdate(id, name, makePublic) }
+    fun playlistRemove(id: String) = send { NativeCore.playlistRemove(id) }
+    fun playlistAddTrack(playlistId: String, trackId: String) =
+        send { NativeCore.playlistAddTrack(playlistId, trackId) }
+    fun playlistRemoveTrack(playlistId: String, trackId: String) =
+        send { NativeCore.playlistRemoveTrack(playlistId, trackId) }
+    fun recSeedSearch(query: String, filter: Int = BuildConfig.SEARCH_ALL) =
+        send { NativeCore.recSeedSearch(query, filter) }
+    fun recSeedOpen(item: RecSeedItemInfo) = send { NativeCore.recSeedOpen(item.json) }
+    fun recGenerate(configJson: String) = send { NativeCore.recGenerate(configJson) }
+    fun recPlayPreview(startIndex: Int) = send { NativeCore.recPlayPreview(startIndex) }
+    fun recRemovePreviewTrack(index: Int) = send { NativeCore.recRemovePreviewTrack(index) }
+    fun recPinHome(title: String) = send { NativeCore.recPinHome(title) }
+    fun recSavePlaylist(name: String) = send { NativeCore.recSavePlaylist(name) }
     fun setSearchRadio(enabled: Boolean) = send { NativeCore.setSearchRadio(enabled) }
     fun play(item: Item) = send { NativeCore.play(item.json) }
     fun playHistory(item: Item) = send { NativeCore.playHistory(item.json) }

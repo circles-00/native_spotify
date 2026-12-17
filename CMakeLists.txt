@@ -18,6 +18,7 @@ add_library(core STATIC
   src/core/recommend.c
   src/core/player.c
   src/core/lyrics.c
+  src/core/shazam.c
   src/core/api.c
   src/core/artwork.c
   src/core/engine.c

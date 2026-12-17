@@ -5,39 +5,44 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.IBinder
-import java.net.InetAddress
-import java.net.ServerSocket
+import android.os.PowerManager
+import coil.imageLoader
+import coil.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * The Android side of the core's engine: the core decides when Soloist runs, this starts and
- * stops its Termux session. Only one session exists; its id comes from the core's adapter.
+ * The Android side of the core's engine: hosts the hidden WebView running the Spotify Web
+ * Playback SDK inside a Foreground Service so audio continues with the screen off.
  */
 internal object EngineHost {
-    @Volatile var transport: SoloistTransport? = null
+    @Volatile var transport: WebPlaybackTransport? = null
     @Volatile var running = false
         private set
     @Volatile private var current = 0
-    @Volatile private var pendingKey: String? = null
 
-    fun start(context: Context, id: Int, key: String): Boolean {
+    fun start(context: Context, id: Int): Boolean {
         current = id
-        pendingKey = key
         running = true
+        Engine.starting()
         val intent = Intent(context, PlaybackService::class.java).setAction(PlaybackService.START).putExtra("id", id)
 
         if (runCatching { context.startForegroundService(intent) }.isSuccess) {
@@ -45,16 +50,8 @@ internal object EngineHost {
         }
 
         running = false
-        pendingKey = null
+        Engine.failed("initialization_error", "Could not start background playback service.")
         return false
-    }
-
-    /** Hands the key to the service once; it goes to Termux on stdin and is not kept. */
-    fun takeKey(id: Int): String? {
-        if (!isCurrent(id)) return null
-        val key = pendingKey
-        pendingKey = null
-        return key
     }
 
     fun isCurrent(id: Int): Boolean = running && current == id
@@ -67,11 +64,10 @@ internal object EngineHost {
         running = false
         transport?.close()
         transport = null
-        Termux.run(context, "stop")
+        Engine.stopped()
         context.stopService(Intent(context, PlaybackService::class.java))
     }
 
-    /** The Termux session ended (or never started); the core decides whether to try again. */
     fun exited(id: Int, code: Int) {
         if (!isCurrent(id)) {
             return
@@ -88,23 +84,51 @@ class PlaybackService : Service() {
     companion object {
         const val START = "start"
         const val QUIT = "quit"
+        private const val PREV = "previous"
+        private const val TOGGLE = "toggle"
+        private const val NEXT = "next"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var media: MediaSession
-    private var keepalive: Job? = null
-    private var localConnection: Job? = null
-    private var localTransport: SoloistTransport? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var localTransport: WebPlaybackTransport? = null
+    private var sessionId = 0
+
+    private var artworkUrl = ""
+    private var artworkBitmap: Bitmap? = null
+    private var artworkJob: Job? = null
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                Core.action(BuildConfig.ACTION_PAUSE)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("playback", "Local playback", NotificationManager.IMPORTANCE_LOW))
-        media = MediaSession(this, BuildConfig.APP_NAME)
+            NotificationChannel("playback", "Local playback", NotificationManager.IMPORTANCE_LOW),
+        )
+        val powerManager = getSystemService(PowerManager::class.java)
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NativeSpotify:Playback")
+        wakeLock?.setReferenceCounted(false)
 
-        // System media controls send the same core actions as the app's buttons.
+        registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+
+        media = MediaSession(this, BuildConfig.APP_NAME)
+        media.setSessionActivity(
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
         media.setCallback(object : MediaSession.Callback() {
             override fun onPlay() = Core.action(BuildConfig.ACTION_PLAY)
             override fun onPause() = Core.action(BuildConfig.ACTION_PAUSE)
@@ -122,67 +146,128 @@ class PlaybackService : Service() {
             override fun onStop() = Core.action(BuildConfig.ACTION_PAUSE)
         })
         media.isActive = true
+
         scope.launch {
             Core.state.map { it.playback }.distinctUntilChanged().collect(::publish)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(1, notification(Core.state.value.playback))
+        startForeground(1, notification(Core.state.value.playback, artworkBitmap))
 
-        if (intent?.action == QUIT) {
-            Core.engineStop()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            QUIT -> {
+                Core.engineStop()
+                return START_NOT_STICKY
+            }
+            PREV -> {
+                Core.action(BuildConfig.ACTION_PREVIOUS)
+                return START_NOT_STICKY
+            }
+            TOGGLE -> {
+                Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK)
+                return START_NOT_STICKY
+            }
+            NEXT -> {
+                Core.action(BuildConfig.ACTION_NEXT)
+                return START_NOT_STICKY
+            }
         }
 
         val id = intent?.getIntExtra("id", 0) ?: 0
-        val key = EngineHost.takeKey(id)
 
-        if (intent?.action != START || key == null) {
+        if (intent?.action != START || !EngineHost.isCurrent(id)) {
             return START_NOT_STICKY
         }
 
-        val port = runCatching {
-            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-        }.getOrDefault(0)
-
-        if (!Termux.run(this, "start", key, port, id)) {
-            EngineHost.exited(id, -1)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        localConnection?.cancel()
+        sessionId = id
         localTransport?.close()
-        val transport = if (port != 0) SoloistTransport(port) else null
+
+        val transport = WebPlaybackTransport(
+            context = this,
+            onReady = {
+                Engine.ready()
+                Core.refresh()
+            },
+            onNotReady = {
+                if (EngineHost.isCurrent(id)) {
+                    Engine.starting()
+                }
+            },
+            onError = { kind, message ->
+                Engine.failed(kind, message)
+                if (kind == "initialization_error" || kind == "account_error" || kind == "authentication_error") {
+                    EngineHost.exited(id, -1)
+                    stopSelf()
+                }
+            },
+            onPlayingChanged = ::updatePlayingResources,
+        )
+
         localTransport = transport
         EngineHost.transport = transport
-        localConnection = transport?.let { connection ->
-            scope.launch {
-                while (EngineHost.transport === connection) {
-                    connection.connect()
-                    delay(750)
+        transport.start()
+        return START_NOT_STICKY
+    }
+
+    // Chromium WebView manages Android AudioFocus internally; requesting focus here would
+    // steal it from Chromium's AudioFocusDelegate and immediately pause playback.
+    private fun updatePlayingResources(playing: Boolean) {
+        if (playing) {
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(60 * 60 * 1000L)
+            }
+        } else {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }
+    }
+
+    private fun publish(playback: PlaybackInfo) {
+        if (playback.artwork != artworkUrl) {
+            artworkUrl = playback.artwork
+            artworkJob?.cancel()
+
+            if (artworkUrl.isBlank()) {
+                artworkBitmap = null
+            } else {
+                val targetUrl = artworkUrl
+                artworkJob = scope.launch {
+                    val result = runCatching {
+                        val request = ImageRequest.Builder(this@PlaybackService)
+                            .data(targetUrl)
+                            .size(512)
+                            .allowHardware(false)
+                            .build()
+                        (imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+                    }.getOrNull()
+
+                    if (targetUrl == artworkUrl && result != null) {
+                        artworkBitmap = result
+                        pushMediaAndNotification(Core.state.value.playback, result)
+                    }
                 }
             }
         }
 
-        // player.sh stops Soloist if the lease is not renewed, so a dead app never leaves it running.
-        keepalive?.cancel()
-        keepalive = scope.launch {
-            while (true) {
-                delay(25_000)
-                Termux.run(this@PlaybackService, "keepalive")
-            }
-        }
-        return START_NOT_STICKY
+        pushMediaAndNotification(playback, artworkBitmap)
     }
 
-    private fun publish(playback: PlaybackInfo) {
-        media.setMetadata(MediaMetadata.Builder()
+    private fun pushMediaAndNotification(playback: PlaybackInfo, art: Bitmap?) {
+        val meta = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, playback.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, playback.artist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, playback.album)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, playback.durationMs.toLong()).build())
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, playback.durationMs.toLong())
+
+        if (art != null) {
+            meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+            meta.putBitmap(MediaMetadata.METADATA_KEY_ART, art)
+        }
+
+        media.setMetadata(meta.build())
+
         val status = when {
             playback.changingTrack -> PlaybackState.STATE_BUFFERING
             playback.playing -> PlaybackState.STATE_PLAYING
@@ -192,27 +277,96 @@ class PlaybackService : Service() {
             PlaybackState.ACTION_STOP or (if (playback.canSeek) PlaybackState.ACTION_SEEK_TO else 0L) or
             (if (playback.canPrevious) PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0L) or
             (if (playback.canNext) PlaybackState.ACTION_SKIP_TO_NEXT else 0L)
-        media.setPlaybackState(PlaybackState.Builder().setActions(actions)
-            .setState(status, playback.position().toLong(),
-                if (status == PlaybackState.STATE_PLAYING && !playback.seeking) 1f else 0f).build())
+        media.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(actions)
+                .setState(
+                    status,
+                    playback.position().toLong(),
+                    if (status == PlaybackState.STATE_PLAYING && !playback.seeking) 1f else 0f,
+                )
+                .build(),
+        )
 
         if (EngineHost.running) {
-            getSystemService(NotificationManager::class.java).notify(1, notification(playback))
+            getSystemService(NotificationManager::class.java).notify(1, notification(playback, art))
         }
     }
 
-    private fun notification(playback: PlaybackInfo): Notification = Notification.Builder(this, "playback")
-        .setSmallIcon(android.R.drawable.ic_media_play)
-        .setContentTitle(playback.title.ifBlank { BuildConfig.APP_NAME })
-        .setContentText(playback.artist.ifBlank { "Playback engine" })
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-        .addAction(Notification.Action.Builder(null, "Quit", PendingIntent.getService(this, 1,
-            Intent(this, PlaybackService::class.java).setAction(QUIT), PendingIntent.FLAG_IMMUTABLE)).build())
-        .setStyle(Notification.MediaStyle().setMediaSession(media.sessionToken)).setOngoing(true).build()
+    private fun serviceAction(code: Int, action: String): PendingIntent = PendingIntent.getService(
+        this,
+        code,
+        Intent(this, PlaybackService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun notification(playback: PlaybackInfo, art: Bitmap?): Notification {
+        val builder = Notification.Builder(this, "playback")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(playback.title.ifBlank { BuildConfig.APP_NAME })
+            .setContentText(playback.artist.ifBlank { "In-app playback" })
+            .setSubText(playback.album.ifBlank { null })
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                    "Previous",
+                    serviceAction(2, PREV),
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(
+                        this,
+                        if (playback.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    ),
+                    if (playback.playing) "Pause" else "Play",
+                    serviceAction(3, TOGGLE),
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                    "Next",
+                    serviceAction(4, NEXT),
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(null, "Quit", serviceAction(1, QUIT)).build(),
+            )
+            .setStyle(
+                Notification.MediaStyle()
+                    .setMediaSession(media.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2),
+            )
+            .setOngoing(true)
+
+        if (art != null) {
+            builder.setLargeIcon(art)
+        }
+
+        return builder.build()
+    }
 
     override fun onDestroy() {
+        artworkJob?.cancel()
+        runCatching { unregisterReceiver(noisyReceiver) }
+        updatePlayingResources(false)
         localTransport?.close()
-        keepalive?.cancel()
+        localTransport = null
+
+        if (EngineHost.isCurrent(sessionId)) {
+            EngineHost.exited(sessionId, 0)
+        }
+
         scope.cancel()
         media.release()
         stopForeground(STOP_FOREGROUND_REMOVE)

@@ -32,8 +32,15 @@ android {
         manifestPlaceholders["appName"] = appName.removeSurrounding("\"")
         ndk { abiFilters.add("arm64-v8a") }
         coreEnums.forEach { names -> names.forEachIndexed { index, name -> buildConfigField("int", name, "$index") } }
-        listOf("BODY", "CHROME", "TILE", "HOVER", "SELECTED", "BORDER", "OUTLINE", "TRACK", "TEXT", "MUTED", "ACCENT", "ART_TINT",
-            "ACCENT_HOVER", "BRAND", "PROGRESS", "ERROR", "CONTROL", "SHEET", "LIKED_FROM", "LIKED_TO").forEach { role ->
+        listOf(
+            "BODY", "CHROME", "TILE", "SHEET", "HOVER", "SELECTED", "TEXT_SELECTION",
+            "BORDER", "CONTROL", "CONTROL_HOVER", "OUTLINE", "TRACK",
+            "TEXT", "MUTED", "DISABLED", "ERROR",
+            "ACCENT", "ACCENT_HOVER", "ACCENT_TINT", "ACCENT_TINT_HOVER",
+            "BRAND", "BRAND_HOVER", "PROGRESS",
+            "ART_TINT", "LIKED_HEADER", "LIKED_FROM", "LIKED_TO",
+            "COVER_PLAYLIST", "COVER_ALBUM", "COVER_NEUTRAL",
+        ).forEach { role ->
             val rgb = Regex("(?m)^#define DARK_$role 0x([0-9a-fA-F]{6})u$")
                 .find(palette)?.groupValues?.get(1) ?: error("Missing desktop palette role $role")
             buildConfigField("long", "DARK_$role", "0xFF${rgb}L")
@@ -55,7 +62,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    sourceSets["main"].assets.srcDir("../termux")
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 }
 

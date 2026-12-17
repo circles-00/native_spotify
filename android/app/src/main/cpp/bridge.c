@@ -10,6 +10,7 @@
 #include "core.h"
 #include "lyrics.h"
 #include "platform.h"
+#include "shazam.h"
 #include "yyjson.h"
 
 #include <jni.h>
@@ -75,10 +76,11 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_start(JNIEnv *env, 
     bool first = !started;
 
     if (first && android_set_data_dir(path) && platform_init()) {
-        // Soloist runs in Termux under its own name, installed by the setup screen. It starts with the
-        // session, like on the desktop, so it is ready by the time something is played.
+        // In-app Android playback uses a headless WebView running the Spotify Web Playback SDK,
+        // authenticated directly via the core's OAuth token (no Soloist key or Termux required).
         engine_set_options((EngineOptions){.device_name = "Native Spotify Phone",
                                            .hosted = true,
+                                           .no_key = true,
                                            .command = android_engine_command,
                                            .playback = android_engine_playback});
         app_initialize();
@@ -96,6 +98,37 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_connect(JNIEnv *env, jo
     (void)env;
     (void)self;
     app_action(ACTION_CONNECT);
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setClientId(JNIEnv *env, jobject self,
+                                                                         jstring client_id) {
+    (void)self;
+    char value[64];
+
+    if (!text(env, client_id, value, sizeof(value))) {
+        return JNI_FALSE;
+    }
+
+    return app_set_client_id(value) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_accessToken(JNIEnv *env, jobject self) {
+    (void)self;
+    char token[4096];
+
+    if (!app_access_token(token, sizeof(token))) {
+        return NULL;
+    }
+
+    jsize length = (jsize)strlen(token);
+    jbyteArray result = (*env)->NewByteArray(env, length);
+
+    if (result) {
+        (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)token);
+    }
+
+    platform_wipe(token, sizeof(token));
+    return result;
 }
 
 JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_disconnect(JNIEnv *env, jobject self) {
@@ -479,6 +512,314 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_libraryViewport(JNIEnv 
     app_library_viewport(first > 0 ? (unsigned)first : 0);
 }
 
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_libraryFilter(JNIEnv *env, jobject self,
+                                                                       jstring query) {
+    (void)self;
+    char value[128];
+
+    if (text(env, query, value, sizeof(value))) {
+        app_library_filter(value);
+    }
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_regenerateHome(JNIEnv *env, jobject self,
+                                                                            jint mask) {
+    (void)env;
+    (void)self;
+    return app_regenerate_home_suggestions((unsigned)mask) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_openCustomMix(JNIEnv *env, jobject self,
+                                                                           jint index) {
+    (void)env;
+    (void)self;
+    return index >= 0 && app_open_custom_mix((unsigned)index) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_removeCustomMix(JNIEnv *env, jobject self,
+                                                                             jstring id, jstring title) {
+    (void)self;
+    char mix_id[64];
+    char mix_title[128];
+
+    if (!text(env, id, mix_id, sizeof(mix_id)) || !text(env, title, mix_title, sizeof(mix_title))) {
+        return JNI_FALSE;
+    }
+
+    return app_remove_custom_mix_by_id(mix_id, mix_title) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_customMixRemoveTrack(JNIEnv *env, jobject self,
+                                                                                  jstring mix_id,
+                                                                                  jstring mix_title,
+                                                                                  jstring track_id) {
+    (void)self;
+    char id_buf[64];
+    char title_buf[128];
+    char track_buf[23];
+
+    if (!text(env, mix_id, id_buf, sizeof(id_buf)) || !text(env, mix_title, title_buf, sizeof(title_buf)) ||
+        !text(env, track_id, track_buf, sizeof(track_buf))) {
+        return JNI_FALSE;
+    }
+
+    return app_custom_mix_remove_track(id_buf, title_buf, track_buf) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistUpdate(JNIEnv *env, jobject self,
+                                                                            jstring id, jstring name,
+                                                                            jint make_public) {
+    (void)self;
+    char pid[23];
+    char pname[128];
+
+    if (!text(env, id, pid, sizeof(pid)) || !text(env, name, pname, sizeof(pname))) {
+        return JNI_FALSE;
+    }
+
+    return app_playlist_update(pid, pname, make_public) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistRemove(JNIEnv *env, jobject self,
+                                                                            jstring id) {
+    (void)self;
+    char pid[23];
+    return text(env, id, pid, sizeof(pid)) && app_playlist_remove(pid) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistAddTrack(JNIEnv *env, jobject self,
+                                                                              jstring playlist_id,
+                                                                              jstring track_id) {
+    (void)self;
+    char pid[23];
+    char tid[23];
+
+    if (!text(env, playlist_id, pid, sizeof(pid)) || !text(env, track_id, tid, sizeof(tid))) {
+        return JNI_FALSE;
+    }
+
+    return app_playlist_add_track(pid, tid) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistRemoveTrack(JNIEnv *env, jobject self,
+                                                                                 jstring playlist_id,
+                                                                                 jstring track_id) {
+    (void)self;
+    char pid[23];
+    char tid[23];
+
+    if (!text(env, playlist_id, pid, sizeof(pid)) || !text(env, track_id, tid, sizeof(tid))) {
+        return JNI_FALSE;
+    }
+
+    return app_playlist_remove_track(pid, tid) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSeedSearch(JNIEnv *env, jobject self,
+                                                                           jstring query, jint filter) {
+    (void)self;
+    char value[SEARCH_CAPACITY];
+
+    if (filter < SEARCH_ALL || filter > SEARCH_PLAYLISTS || !text(env, query, value, sizeof(value))) {
+        return JNI_FALSE;
+    }
+
+    return app_rec_seed_search(value, (SearchFilter)filter) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSeedOpen(JNIEnv *env, jobject self,
+                                                                         jstring json) {
+    (void)self;
+
+    if (!json) {
+        return JNI_FALSE;
+    }
+
+    const char *chars = (*env)->GetStringUTFChars(env, json, NULL);
+
+    if (!chars) {
+        return JNI_FALSE;
+    }
+
+    yyjson_doc *doc = yyjson_read(chars, strlen(chars), 0);
+    (*env)->ReleaseStringUTFChars(env, json, chars);
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    RecSeedItem item = {0};
+    int64_t kind = yyjson_get_sint(yyjson_obj_get(root, "kind"));
+    bool ok = yyjson_is_obj(root) && kind >= ITEM_TRACK && kind <= ITEM_ARTIST;
+
+    if (ok) {
+        item.kind = (ItemKind)kind;
+        copy_field(root, "id", item.id, sizeof(item.id));
+        copy_field(root, "title", item.title, sizeof(item.title));
+        copy_field(root, "detail", item.detail, sizeof(item.detail));
+        copy_field(root, "artwork", item.artwork, sizeof(item.artwork));
+        copy_field(root, "releaseDate", item.release_date, sizeof(item.release_date));
+        item.duration_ms = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "durationMs"));
+        item.playable = yyjson_get_bool(yyjson_obj_get(root, "playable"));
+        ok = spotify_id_valid(item.id);
+    }
+
+    yyjson_doc_free(doc);
+    return ok && app_rec_seed_open(&item) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recGenerate(JNIEnv *env, jobject self,
+                                                                         jstring json) {
+    (void)self;
+
+    if (!json) {
+        return JNI_FALSE;
+    }
+
+    const char *chars = (*env)->GetStringUTFChars(env, json, NULL);
+
+    if (!chars) {
+        return JNI_FALSE;
+    }
+
+    yyjson_doc *doc = yyjson_read(chars, strlen(chars), 0);
+    (*env)->ReleaseStringUTFChars(env, json, chars);
+    yyjson_val *root = yyjson_doc_get_root(doc);
+
+    if (!yyjson_is_obj(root)) {
+        yyjson_doc_free(doc);
+        return JNI_FALSE;
+    }
+
+    RecEngine engine;
+    int64_t preset = yyjson_get_sint(yyjson_obj_get(root, "preset"));
+
+    if (preset >= 0 && preset < REC_PRESET_COUNT) {
+        rec_engine_preset(&engine, (unsigned)preset);
+    } else {
+        rec_engine_default(&engine);
+    }
+
+    if (yyjson_obj_get(root, "discovery")) {
+        engine.discovery = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "discovery"));
+    }
+
+    if (yyjson_obj_get(root, "diversity")) {
+        engine.diversity = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "diversity"));
+    }
+
+    if (yyjson_obj_get(root, "trackLimit")) {
+        engine.track_limit = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "trackLimit"));
+    }
+
+    if (yyjson_obj_get(root, "popularity")) {
+        engine.popularity = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "popularity"));
+    }
+
+    if (yyjson_obj_get(root, "eraWeight")) {
+        engine.era_weight = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "eraWeight"));
+    }
+
+    if (yyjson_obj_get(root, "sources")) {
+        engine.sources = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "sources"));
+    }
+
+    if (yyjson_obj_get(root, "allowExplicit")) {
+        engine.allow_explicit = yyjson_get_bool(yyjson_obj_get(root, "allowExplicit"));
+    }
+
+    if (yyjson_obj_get(root, "skipRecent")) {
+        engine.skip_recent = yyjson_get_bool(yyjson_obj_get(root, "skipRecent"));
+    }
+
+    if (yyjson_obj_get(root, "preferUnheard")) {
+        engine.prefer_unheard = yyjson_get_bool(yyjson_obj_get(root, "preferUnheard"));
+    }
+
+    yyjson_val *seeds = yyjson_obj_get(root, "seeds");
+    size_t seed_count = yyjson_arr_size(seeds);
+    engine.seed_count = 0;
+
+    for (size_t i = 0; i < seed_count && engine.seed_count < REC_SEED_LIMIT; ++i) {
+        yyjson_val *seed_obj = yyjson_arr_get(seeds, i);
+        int64_t kind = yyjson_get_sint(yyjson_obj_get(seed_obj, "kind"));
+        const char *sid = yyjson_get_str(yyjson_obj_get(seed_obj, "id"));
+
+        if (!yyjson_is_obj(seed_obj) || !sid || !spotify_id_valid(sid) || kind < ITEM_TRACK ||
+            kind > ITEM_ARTIST) {
+            continue;
+        }
+
+        RecSeed *seed = &engine.seeds[engine.seed_count++];
+        *seed = (RecSeed){.kind = (ItemKind)kind};
+        copy_utf8(seed->id, sizeof(seed->id), sid);
+        copy_field(seed_obj, "title", seed->title, sizeof(seed->title));
+        copy_field(seed_obj, "detail", seed->detail, sizeof(seed->detail));
+        seed->year = (unsigned)yyjson_get_uint(yyjson_obj_get(seed_obj, "year"));
+    }
+
+    rec_engine_normalize(&engine);
+    yyjson_doc_free(doc);
+    return app_rec_generate(&engine) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recPlayPreview(JNIEnv *env, jobject self,
+                                                                            jint start_index) {
+    (void)env;
+    (void)self;
+    return start_index >= 0 && app_rec_play_preview((unsigned)start_index) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recRemovePreviewTrack(JNIEnv *env, jobject self,
+                                                                                   jint index) {
+    (void)env;
+    (void)self;
+    return index >= 0 && app_rec_remove_preview_track((unsigned)index) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recPinHome(JNIEnv *env, jobject self,
+                                                                        jstring title) {
+    (void)self;
+    char value[128];
+    return text(env, title, value, sizeof(value)) && app_rec_pin_home(value) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSavePlaylist(JNIEnv *env, jobject self,
+                                                                             jstring name) {
+    (void)self;
+    char value[128];
+    return text(env, name, value, sizeof(value)) && app_rec_save_playlist(value) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL Java_app_nativespotify_NativeCore_shazamSignature(JNIEnv *env, jobject self,
+                                                                            jshortArray pcm) {
+    (void)self;
+
+    if (!pcm) {
+        return NULL;
+    }
+
+    jsize count = (*env)->GetArrayLength(env, pcm);
+
+    if (count <= 0) {
+        return NULL;
+    }
+
+    jshort *samples = (*env)->GetShortArrayElements(env, pcm, NULL);
+
+    if (!samples) {
+        return NULL;
+    }
+
+    unsigned sample_ms = 0;
+    char *uri = shazam_signature_uri((const int16_t *)samples, (size_t)count, &sample_ms);
+    (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
+
+    if (!uri) {
+        return NULL;
+    }
+
+    jstring result = (*env)->NewStringUTF(env, uri);
+    free(uri);
+    return result;
+}
+
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setSearchRadio(JNIEnv *env, jobject self,
                                                                             jboolean enabled) {
     (void)env;
@@ -690,6 +1031,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_bool(doc, root, "connecting", view->connecting);
     yyjson_mut_obj_add_bool(doc, root, "loadingIntro", view->loading_intro);
     yyjson_mut_obj_add_str(doc, root, "status", view->status);
+    yyjson_mut_obj_add_str(doc, root, "clientId", view->settings.client_id);
     yyjson_mut_obj_add_uint(doc, root, "session", view->session_revision);
     yyjson_mut_obj_add_bool(doc, root, "searchRadio", view->settings.search_radio);
     add_profile(doc, root, &view->profile);
@@ -703,6 +1045,74 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     add_items(doc, root, "recent", view->recent, view->recent_count);
     yyjson_mut_obj_add_bool(doc, root, "recentLoaded", view->recent_loaded);
     yyjson_mut_obj_add_bool(doc, root, "recentPermissionRequired", view->recent_permission_required);
+    add_items(doc, root, "dailyMixes", view->daily_mixes, view->daily_mix_count);
+    add_items(doc, root, "discoverMixes", view->discover_mixes, view->discover_mix_count);
+    add_items(doc, root, "suggestedPlaylists", view->suggested_playlists, view->suggested_playlist_count);
+    add_items(doc, root, "recommendedTracks", view->recommended_tracks, view->recommended_track_count);
+    add_items(doc, root, "customHome", view->custom_home, view->custom_home_count);
+
+    yyjson_mut_val *rec_preview = yyjson_mut_obj_add_obj(doc, root, "recPreview");
+    yyjson_mut_obj_add_bool(doc, rec_preview, "loading", view->rec_preview.loading);
+    yyjson_mut_obj_add_bool(doc, rec_preview, "ready", view->rec_preview.ready);
+    yyjson_mut_obj_add_uint(doc, rec_preview, "count", view->rec_preview.count);
+    yyjson_mut_obj_add_uint(doc, rec_preview, "uniqueArtists", view->rec_preview.unique_artists);
+    yyjson_mut_obj_add_bool(doc, rec_preview, "savingPlaylist", view->rec_preview.saving_playlist);
+    yyjson_mut_obj_add_bool(doc, rec_preview, "pinnedHome", view->rec_preview.pinned_home);
+    yyjson_mut_obj_add_str(doc, rec_preview, "savedPlaylistId", view->rec_preview.saved_playlist_id);
+    yyjson_mut_obj_add_str(doc, rec_preview, "savedPlaylistName", view->rec_preview.saved_playlist_name);
+    yyjson_mut_obj_add_str(doc, rec_preview, "error", view->rec_preview.error);
+    yyjson_mut_obj_add_str(doc, rec_preview, "saveNotice", view->rec_preview.save_notice);
+
+    RecPreviewTrack preview_tracks[REC_RESULT_LIMIT];
+    unsigned preview_count = app_rec_preview_tracks(preview_tracks, REC_RESULT_LIMIT);
+    yyjson_mut_val *preview_arr = yyjson_mut_obj_add_arr(doc, rec_preview, "tracks");
+
+    for (unsigned i = 0; i < preview_count; ++i) {
+        yyjson_mut_val *t = yyjson_mut_arr_add_obj(doc, preview_arr);
+        yyjson_mut_obj_add_str(doc, t, "id", preview_tracks[i].id);
+        yyjson_mut_obj_add_str(doc, t, "title", preview_tracks[i].title);
+        yyjson_mut_obj_add_str(doc, t, "detail", preview_tracks[i].detail);
+        yyjson_mut_obj_add_str(doc, t, "artwork", preview_tracks[i].artwork);
+        yyjson_mut_obj_add_uint(doc, t, "durationMs", preview_tracks[i].duration_ms);
+        yyjson_mut_obj_add_bool(doc, t, "playable", preview_tracks[i].playable);
+        yyjson_mut_obj_add_bool(doc, t, "explicit", preview_tracks[i].explicit_content);
+        yyjson_mut_obj_add_bool(doc, t, "liked", preview_tracks[i].liked);
+    }
+
+    yyjson_mut_val *seed_browser = yyjson_mut_obj_add_obj(doc, root, "recSeedBrowser");
+    yyjson_mut_obj_add_bool(doc, seed_browser, "loading", view->rec_seed_browser.loading);
+    yyjson_mut_obj_add_bool(doc, seed_browser, "drilled", view->rec_seed_browser.drilled);
+    yyjson_mut_obj_add_str(doc, seed_browser, "containerTitle", view->rec_seed_browser.container_title);
+    yyjson_mut_obj_add_str(doc, seed_browser, "containerId", view->rec_seed_browser.container_id);
+    yyjson_mut_obj_add_str(doc, seed_browser, "error", view->rec_seed_browser.error);
+
+    RecSeedItem seed_items[REC_SEED_RESULTS_LIMIT];
+    unsigned seed_item_count = app_rec_seed_items(seed_items, REC_SEED_RESULTS_LIMIT);
+    yyjson_mut_val *seed_arr = yyjson_mut_obj_add_arr(doc, seed_browser, "items");
+
+    for (unsigned i = 0; i < seed_item_count; ++i) {
+        yyjson_mut_val *s = yyjson_mut_arr_add_obj(doc, seed_arr);
+        yyjson_mut_obj_add_int(doc, s, "kind", seed_items[i].kind);
+        yyjson_mut_obj_add_str(doc, s, "id", seed_items[i].id);
+        yyjson_mut_obj_add_str(doc, s, "title", seed_items[i].title);
+        yyjson_mut_obj_add_str(doc, s, "detail", seed_items[i].detail);
+        yyjson_mut_obj_add_str(doc, s, "artwork", seed_items[i].artwork);
+        yyjson_mut_obj_add_str(doc, s, "releaseDate", seed_items[i].release_date);
+        yyjson_mut_obj_add_uint(doc, s, "durationMs", seed_items[i].duration_ms);
+        yyjson_mut_obj_add_bool(doc, s, "playable", seed_items[i].playable);
+    }
+
+    yyjson_mut_val *additions_arr = yyjson_mut_obj_add_arr(doc, root, "additions");
+
+    for (unsigned i = 0; i < PLAYLIST_ADD_HISTORY; ++i) {
+        if (view->additions[i].state != SONG_ADD_IDLE && view->additions[i].playlist_id[0] &&
+            view->additions[i].track_id[0]) {
+            yyjson_mut_val *a = yyjson_mut_arr_add_obj(doc, additions_arr);
+            yyjson_mut_obj_add_str(doc, a, "playlistId", view->additions[i].playlist_id);
+            yyjson_mut_obj_add_str(doc, a, "trackId", view->additions[i].track_id);
+            yyjson_mut_obj_add_int(doc, a, "state", view->additions[i].state);
+        }
+    }
     add_list(doc, root, "list", &view->list);
     add_list(doc, root, "playlists", &view->playlists);
     add_details(doc, root, &view->details);

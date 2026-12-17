@@ -379,7 +379,7 @@ PlatformProcess *platform_process_start(const char *path, const char *const *arg
     }
 
     JNIEnv *env = android_env();
-    PlatformProcess *process = key && env ? calloc(1, sizeof(*process)) : NULL;
+    PlatformProcess *process = env ? calloc(1, sizeof(*process)) : NULL;
 
     if (!process) {
         return NULL;
@@ -392,9 +392,9 @@ PlatformProcess *platform_process_start(const char *path, const char *const *arg
     engine = process;
     pthread_mutex_unlock(&engine_lock);
 
-    jbyteArray secret = bytes(env, key);
+    jbyteArray secret = key ? bytes(env, key) : NULL;
     bool started =
-        secret && (*env)->CallStaticBooleanMethod(env, host, host_engine_start, process->id, secret);
+        (!key || secret) && (*env)->CallStaticBooleanMethod(env, host, host_engine_start, process->id, secret);
     started = !failed(env) && started;
     release_secret(env, secret);
 

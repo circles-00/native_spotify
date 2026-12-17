@@ -1921,14 +1921,25 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
     platform_lock();
 
     if (job->session == app_state.view.session_revision) {
-        app_state.view.daily_mix_count = mix_count;
-        memcpy(app_state.view.daily_mixes, mixes, mix_count * sizeof(*mixes));
-        app_state.view.discover_mix_count = discover_count;
-        memcpy(app_state.view.discover_mixes, discover, discover_count * sizeof(*discover));
-        app_state.view.suggested_playlist_count = playlist_count;
-        memcpy(app_state.view.suggested_playlists, playlists, playlist_count * sizeof(*playlists));
-        app_state.view.recommended_track_count = track_count;
-        memcpy(app_state.view.recommended_tracks, tracks, track_count * sizeof(*tracks));
+        if (mix_count > 0) {
+            app_state.view.daily_mix_count = mix_count;
+            memcpy(app_state.view.daily_mixes, mixes, mix_count * sizeof(*mixes));
+        }
+
+        if (discover_count > 0) {
+            app_state.view.discover_mix_count = discover_count;
+            memcpy(app_state.view.discover_mixes, discover, discover_count * sizeof(*discover));
+        }
+
+        if (playlist_count > 0) {
+            app_state.view.suggested_playlist_count = playlist_count;
+            memcpy(app_state.view.suggested_playlists, playlists, playlist_count * sizeof(*playlists));
+        }
+
+        if (track_count > 0) {
+            app_state.view.recommended_track_count = track_count;
+            memcpy(app_state.view.recommended_tracks, tracks, track_count * sizeof(*tracks));
+        }
 
         if (!strcmp(app_state.view.status, "Regenerating Home suggestions…")) {
             app_state.view.status[0] = 0;

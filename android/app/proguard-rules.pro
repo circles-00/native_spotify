@@ -14,3 +14,7 @@
     public static *** engineCommand(java.lang.String, int);
     public static *** enginePlayback(java.lang.String);
 }
+-keepattributes JavascriptInterface
+-keepclassmembers class app.nativespotify.WebPlaybackTransport$Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

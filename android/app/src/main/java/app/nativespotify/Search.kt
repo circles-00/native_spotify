@@ -101,7 +101,7 @@ private fun FilterPills(selected: Int, select: (Int) -> Unit) {
 
 @Composable
 private fun Placeholder(modifier: Modifier, round: Boolean = false) {
-    Box(modifier.clip(if (round) CircleShape else RoundedCornerShape(6.dp)).background(Palette.tile))
+    Box(modifier.clip(if (round) CircleShape else RoundedCornerShape(6.dp)).background(Palette.hover))
 }
 
 /** A search song row: artwork, title, explicit mark, first artist and duration, as on desktop. */

@@ -2,7 +2,9 @@
 
 - C17 shared core, with thin native OS frontends and platform-service adapters.
 - Windows is the primary platform; keep portable code free of OS/UI headers.
-- No browser UI/runtime, GTK, Qt or application OpenGL dependency.
+- No desktop browser UI/runtime, GTK, Qt or application OpenGL dependency.
+  Android uses Jetpack Compose for UI and a hidden Android WebView (Spotify Web
+  Playback SDK) inside a Foreground Service solely as its in-app audio backend.
 - Native does NOT mean classic-looking OS buttons/list boxes. The UI must follow
   Spotify's modern desktop look: see `design/REFERENCES.md`. Keep shared visuals
   and event-driven animations consistent on Windows and Linux. No permanent

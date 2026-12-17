@@ -118,11 +118,11 @@ internal object CoreHost {
         Core.requestSnapshot()
     }
 
-    /** Starts the Termux session that runs Soloist; the playback service reports when it ends. */
+    /** Starts the foreground WebView playback service; the service reports when it ends. */
     @JvmStatic
-    fun engineStart(id: Int, key: ByteArray): Boolean {
+    fun engineStart(id: Int, key: ByteArray?): Boolean {
         val app = context ?: return false
-        return EngineHost.start(app, id, key.decodeToString())
+        return EngineHost.start(app, id)
     }
 
     @JvmStatic

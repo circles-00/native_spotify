@@ -60,6 +60,7 @@ typedef enum {
 typedef struct {
     const char *device_name;
     bool hosted;
+    bool no_key;
     bool start_on_play;
     EngineCommand (*command)(const char *command, unsigned value);
     bool (*playback)(const char *device, Playback *out);
@@ -68,6 +69,7 @@ typedef struct {
 EngineCommand engine_command(const char *command, unsigned value);
 bool engine_playback(const char *device, Playback *out);
 bool engine_has_local_playback(void);
+bool engine_uses_web_fallback(void);
 void engine_set_options(EngineOptions options);
 const char *engine_device_name(void);
 bool engine_starts_on_play(void);

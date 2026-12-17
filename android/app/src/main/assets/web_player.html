@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Native Spotify Playback</title>
+</head>
+<body>
+<script>
+(function () {
+    "use strict";
+
+    var player = null;
+    var currentVolume = 100;
+    var tokenSeq = 0;
+    var tokenCallbacks = {};
+    var lastTrackUri = "";
+    var rampTimer = null;
+    var switchingTrack = false;
+
+    function cancelRamp() {
+        if (rampTimer !== null) {
+            clearInterval(rampTimer);
+            rampTimer = null;
+        }
+    }
+
+    function rampVolume(fromPct, toPct, durationMs, onDone) {
+        cancelRamp();
+        if (!player) {
+            if (onDone) onDone();
+            return;
+        }
+        var steps = Math.max(1, Math.round(durationMs / 16));
+        var step = 0;
+        rampTimer = setInterval(function () {
+            step++;
+            var t = Math.min(1, step / steps);
+            var val = fromPct + (toPct - fromPct) * t;
+            try { player.setVolume(Math.max(0, Math.min(1, val / 100.0))); } catch (e) {}
+            if (t >= 1) {
+                cancelRamp();
+                if (onDone) onDone();
+            }
+        }, 16);
+    }
+
+    window.__nsPrepareTrackSwitch = function () {
+        if (!player) {
+            return;
+        }
+        switchingTrack = true;
+        cancelRamp();
+        try { player.setVolume(0); } catch (e) {}
+        try { player.pause(); } catch (e) {}
+    };
+
+    function reportError(kind, message) {
+        if (window.AndroidBridge && window.AndroidBridge.onError) {
+            window.AndroidBridge.onError(String(kind || "playback_error"), String(message || ""));
+        }
+    }
+
+    window.__nsDeliverToken = function (id, token) {
+        var cb = tokenCallbacks[id];
+        delete tokenCallbacks[id];
+        if (!cb) {
+            return;
+        }
+        if (token) {
+            cb(token);
+        } else {
+            reportError("authentication_error", "Could not get Spotify access token.");
+        }
+    };
+
+    function serializeTrack(track) {
+        if (!track) {
+            return null;
+        }
+        var album = track.album || {};
+        var artists = Array.isArray(track.artists) ? track.artists.map(function (a) {
+            return { uri: a.uri || "", name: a.name || "" };
+        }) : [];
+        var images = Array.isArray(album.images) ? album.images.map(function (img) {
+            return { url: img.url || "", width: img.width || 0, height: img.height || 0 };
+        }) : [];
+        return {
+            uri: track.uri || "",
+            id: track.id || "",
+            type: track.type || "track",
+            name: track.name || "",
+            duration_ms: track.duration_ms || 0,
+            album: {
+                uri: album.uri || "",
+                name: album.name || "",
+                images: images
+            },
+            artists: artists
+        };
+    }
+
+    function serializeState(state) {
+        if (!state) {
+            return null;
+        }
+        var current = state.track_window ? serializeTrack(state.track_window.current_track) : null;
+        var disallows = state.disallows || {};
+        return {
+            paused: !!state.paused,
+            loading: !!state.loading,
+            position: typeof state.position === "number" ? state.position : 0,
+            duration: typeof state.duration === "number" ? state.duration : (current ? current.duration_ms : 0),
+            timestamp: typeof state.timestamp === "number" && state.timestamp > 0 ? state.timestamp : Date.now(),
+            shuffle: !!state.shuffle,
+            repeat_mode: typeof state.repeat_mode === "number" ? state.repeat_mode : 0,
+            volume: currentVolume,
+            context_uri: state.context && state.context.uri ? state.context.uri : "",
+            track: current,
+            disallows: {
+                seeking: !!disallows.seeking,
+                skipping_next: !!disallows.skipping_next,
+                skipping_prev: !!disallows.skipping_prev,
+                pausing: !!disallows.pausing,
+                resuming: !!disallows.resuming
+            }
+        };
+    }
+
+    window.__nsCommand = function (seq, cmd, value) {
+        if (!player) {
+            if (window.AndroidBridge) {
+                window.AndroidBridge.onCommandResult(seq, false);
+            }
+            return;
+        }
+
+        var promise = null;
+        try {
+            if (cmd === "play") {
+                if (typeof player.activateElement === "function") {
+                    player.activateElement();
+                }
+                if (switchingTrack) {
+                    switchingTrack = false;
+                    rampVolume(0, currentVolume, 80);
+                }
+                promise = player.resume();
+            } else if (cmd === "pause") {
+                promise = player.pause();
+            } else if (cmd === "next" || cmd === "previous") {
+                switchingTrack = true;
+                cancelRamp();
+                try { player.setVolume(0); } catch (e) {}
+                try { player.pause(); } catch (e) {}
+                promise = new Promise(function (resolve, reject) {
+                    setTimeout(function () {
+                        var p = cmd === "next" ? player.nextTrack() : player.previousTrack();
+                        Promise.resolve(p).then(function () {
+                            return new Promise(function (res) {
+                                setTimeout(function () {
+                                    Promise.resolve(player.resume()).then(res, res);
+                                }, 40);
+                            });
+                        }).then(resolve, reject);
+                    }, 55);
+                });
+            } else if (cmd === "seek") {
+                promise = player.seek(Number(value) || 0);
+            } else if (cmd === "volume") {
+                var pct = Math.max(0, Math.min(100, Number(value) || 0));
+                currentVolume = Math.round(pct);
+                promise = player.setVolume(pct / 100.0);
+            } else if (cmd === "activate") {
+                promise = typeof player.activateElement === "function" ? player.activateElement() : Promise.resolve();
+            } else if (cmd === "disconnect") {
+                player.disconnect();
+                promise = Promise.resolve();
+            } else {
+                if (window.AndroidBridge) {
+                    window.AndroidBridge.onCommandResult(seq, false);
+                }
+                return;
+            }
+        } catch (err) {
+            if (window.AndroidBridge) {
+                window.AndroidBridge.onCommandResult(seq, false);
+            }
+            return;
+        }
+
+        Promise.resolve(promise).then(function () {
+            if (window.AndroidBridge) {
+                window.AndroidBridge.onCommandResult(seq, true);
+            }
+        }, function () {
+            if (window.AndroidBridge) {
+                window.AndroidBridge.onCommandResult(seq, false);
+            }
+        });
+    };
+
+    window.onSpotifyWebPlaybackSDKReady = function () {
+        try {
+            player = new Spotify.Player({
+                name: "Native Spotify Phone",
+                getOAuthToken: function (cb) {
+                    var id = ++tokenSeq;
+                    tokenCallbacks[id] = cb;
+                    if (window.AndroidBridge && window.AndroidBridge.requestToken) {
+                        window.AndroidBridge.requestToken(id);
+                    } else {
+                        delete tokenCallbacks[id];
+                    }
+                },
+                volume: 1.0
+            });
+
+            player.addListener("ready", function (data) {
+                if (typeof player.activateElement === "function") {
+                    try { player.activateElement(); } catch (e) {}
+                }
+                if (window.AndroidBridge && window.AndroidBridge.onReady) {
+                    window.AndroidBridge.onReady(data && data.device_id ? String(data.device_id) : "");
+                }
+            });
+
+            player.addListener("not_ready", function (data) {
+                if (window.AndroidBridge && window.AndroidBridge.onNotReady) {
+                    window.AndroidBridge.onNotReady(data && data.device_id ? String(data.device_id) : "");
+                }
+            });
+
+            player.addListener("player_state_changed", function (state) {
+                var serialized = serializeState(state);
+                var nextUri = serialized && serialized.track ? serialized.track.uri : "";
+                if (nextUri && nextUri !== lastTrackUri) {
+                    lastTrackUri = nextUri;
+                    switchingTrack = true;
+                    cancelRamp();
+                    try { player.setVolume(0); } catch (e) {}
+                }
+                if (switchingTrack && serialized && !serialized.paused && !serialized.loading) {
+                    switchingTrack = false;
+                    rampVolume(0, currentVolume, 110);
+                }
+                if (window.AndroidBridge && window.AndroidBridge.onStateChanged) {
+                    window.AndroidBridge.onStateChanged(serialized ? JSON.stringify(serialized) : "");
+                }
+            });
+
+            player.addListener("initialization_error", function (e) {
+                reportError("initialization_error", e && e.message ? e.message : "Web Playback SDK initialization failed.");
+            });
+
+            player.addListener("authentication_error", function (e) {
+                reportError("authentication_error", e && e.message ? e.message : "Spotify authentication failed.");
+            });
+
+            player.addListener("account_error", function (e) {
+                reportError("account_error", e && e.message ? e.message : "Spotify Premium is required for in-app playback.");
+            });
+
+            player.addListener("playback_error", function (e) {
+                reportError("playback_error", e && e.message ? e.message : "Playback failed.");
+            });
+
+            player.connect().then(function (ok) {
+                if (!ok) {
+                    reportError("initialization_error", "Could not connect to Spotify Web Playback SDK.");
+                }
+            });
+        } catch (err) {
+            reportError("initialization_error", err && err.message ? err.message : "Web Playback SDK error.");
+        }
+    };
+})();
+</script>
+<script src="https://sdk.scdn.co/spotify-player.js" onerror="window.AndroidBridge && window.AndroidBridge.onError('network_error', 'Could not load Spotify Web Playback SDK.')"></script>
+</body>
+</html>
