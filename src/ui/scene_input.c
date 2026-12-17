@@ -180,7 +180,8 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         return;
     }
 
-    if ((target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) && !scene_resize_hit(target)) {
+    if (!scene->add_song_open && (target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) &&
+        !scene_resize_hit(target)) {
         HitId tracks[] = {HIT_SCROLL_MAIN, HIT_SCROLL_LIBRARY, HIT_SCROLL_PANEL};
 
         for (unsigned i = 0; i < 3; ++i) {
@@ -195,6 +196,7 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         }
     }
 
+    scene->keyboard_focus = false;
     scene->pressed = target;
     scene->pressed_song_art = scene_contains(scene_song_art(scene, target), x, y);
     scene->double_click =
@@ -629,8 +631,13 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         for (unsigned i = 1; i < HIT_COUNT; ++i) {
             int next = ((int)scene->focus + (shift ? -(int)i : (int)i) + HIT_COUNT) % HIT_COUNT;
 
+            if (scene->add_song_open && (next < HIT_ADD_SONG_CLOSE || next > HIT_ADD_SONG_ROW_LAST)) {
+                continue;
+            }
+
             if (scene->hits[next].enabled && (next < HIT_QUEUE_ROW_FIRST || next > HIT_QUEUE_ROW_LAST) &&
                 !scene_resize_hit((HitId)next)) {
+                scene->keyboard_focus = true;
                 scene->focus = (HitId)next;
                 scene->search_history_open =
                     next == HIT_SEARCH || next == HIT_SEARCH_CLEAR || next >= HIT_HISTORY_FIRST;

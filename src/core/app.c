@@ -832,6 +832,8 @@ void app_reset_session(void) {
     app_state.likes_ready = false;
     app_state.likes_scanning = false;
     memset(app_state.pending_likes, 0, sizeof(app_state.pending_likes));
+    memset(app_state.view.additions, 0, sizeof(app_state.view.additions));
+    app_state.view.addition_revision = 0;
     memset(app_state.like_status, 0, sizeof(app_state.like_status));
     app_state.like_status_next = 0;
     app_state.like_status_inflight = false;

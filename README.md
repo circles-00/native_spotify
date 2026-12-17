@@ -34,6 +34,8 @@ Windows setup**; usage varies with platform and workload, and Soloist runs separ
 - Build a Mixtape from songs you choose, adjust discovery and artist variety,
   then preview it, pin it to Home or save it as a Spotify playlist.
 - Filter your library, rename playlists you own and add or remove songs.
+  The desktop song picker shows which additions are pending or complete and
+  lets you retry a failed addition from the same row.
 - Play locally through [Spotify Soloist](https://developer.spotify.com/documentation/soloist),
   or transfer playback to another Spotify Connect device.
 - Queue controls, shuffle, repeat, seeking, volume and synced lyrics from [LRCLIB](https://lrclib.net/).

@@ -3662,6 +3662,21 @@ bool app_playlist_remove(const char *playlist_id) {
     return app_submit(job);
 }
 
+void app_finish_playlist_add(const Job *job, const char *error) {
+    platform_lock();
+    View *view = &app_state.view;
+    PlaylistAddition *addition = &view->additions[job->value % PLAYLIST_ADD_HISTORY];
+
+    if (job->session == view->session_revision && addition->revision == job->value &&
+        addition->state == SONG_ADD_PENDING) {
+        addition->state = error ? SONG_ADD_FAILED : SONG_ADD_DONE;
+        copy_utf8(view->status, sizeof(view->status), error ? error : "Added song to playlist.");
+    }
+
+    platform_unlock();
+    app_wake();
+}
+
 bool app_playlist_add_track(const char *playlist_id, const char *track_id) {
     if (!spotify_id_valid(playlist_id) || !spotify_id_valid(track_id)) {
         return false;
@@ -3672,14 +3687,45 @@ bool app_playlist_add_track(const char *playlist_id, const char *track_id) {
     copy_utf8(job.item.id, sizeof(job.item.id), track_id);
 
     platform_lock();
+    View *view = &app_state.view;
 
-    if (!app_state.view.authenticated) {
+    if (!view->authenticated) {
         platform_unlock();
         return false;
     }
 
+    for (unsigned i = 0; i < PLAYLIST_ADD_HISTORY; ++i) {
+        const PlaylistAddition *previous = &view->additions[i];
+
+        if (previous->state == SONG_ADD_PENDING && !strcmp(previous->playlist_id, playlist_id) &&
+            !strcmp(previous->track_id, track_id)) {
+            platform_unlock();
+            return false;
+        }
+    }
+
+    job.session = view->session_revision;
+    PlaylistAddition *addition = &view->additions[(view->addition_revision + 1) % PLAYLIST_ADD_HISTORY];
+
+    if (addition->state == SONG_ADD_PENDING) {
+        platform_unlock();
+        return false;
+    }
+
+    job.value = ++view->addition_revision;
+    addition->revision = job.value;
+    addition->state = SONG_ADD_PENDING;
+    copy_utf8(addition->playlist_id, sizeof(addition->playlist_id), playlist_id);
+    copy_utf8(addition->track_id, sizeof(addition->track_id), track_id);
     platform_unlock();
-    return app_submit(job);
+
+    if (!app_submit(job)) {
+        app_finish_playlist_add(&job, "Couldn’t add the song. Try again.");
+        return false;
+    }
+
+    app_wake();
+    return true;
 }
 
 bool app_playlist_remove_track(const char *playlist_id, const char *track_id) {
@@ -3756,20 +3802,8 @@ static void handle_playlist_remove(Spotify *spotify, const Job *job) {
 
 static void handle_playlist_add_track(Spotify *spotify, const Job *job) {
     bool ok = spotify_add_playlist_track(spotify, job->browse.id, job->item.id);
-
-    platform_lock();
-
-    if (job->session == app_state.view.session_revision) {
-        if (ok) {
-            copy_utf8(app_state.view.status, sizeof(app_state.view.status), "Added song to playlist.");
-        } else {
-            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
-                      spotify->message[0] ? spotify->message : "Could not add song to playlist.");
-        }
-    }
-
-    platform_unlock();
-    app_wake();
+    const char *error = spotify->message[0] ? spotify->message : "Could not add song to playlist.";
+    app_finish_playlist_add(job, ok ? NULL : error);
 
     if (ok) {
         refresh_playlist_views(spotify, job->session, job->browse.id);

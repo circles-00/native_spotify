@@ -1394,6 +1394,93 @@ static void playlist_picker_dialog(const Scene *scene, const View *view, Canvas 
     }
 }
 
+static void picker_action(Canvas *canvas, Rect button, Color background, bool active, bool pressed,
+                          SongAddState state, bool enabled) {
+    bool picked = state == SONG_ADD_DONE;
+    Color border = 0x77818e;
+    Color fill = background;
+    Color ink = DARK_TEXT;
+
+    if (picked) {
+        border = active ? DARK_ACCENT_HOVER : DARK_ACCENT;
+        fill = color_mix(background, DARK_ACCENT, pressed ? .23f : active ? .13f : .06f);
+        ink = DARK_ACCENT_HOVER;
+    } else if (!enabled) {
+        border = DARK_CONTROL;
+        ink = state == SONG_ADD_PENDING ? DARK_MUTED : DARK_DISABLED;
+    } else if (active) {
+        fill = pressed ? 0xc4cbd4 : DARK_TEXT;
+        border = fill;
+        ink = DARK_BODY;
+    }
+
+    canvas->box(canvas->context, button, button.h / 2, border);
+
+    if (fill != border) {
+        Rect inside = {button.x + 1, button.y + 1, button.w - 2, button.h - 2};
+        canvas->box(canvas->context, inside, inside.h / 2, fill);
+    }
+
+    if (state == SONG_ADD_PENDING || state == SONG_ADD_FAILED) {
+        const char *caption = state == SONG_ADD_PENDING ? "Adding…" : "Retry";
+        canvas->text(canvas->context, caption, button, 12, TEXT_CENTER | TEXT_BOLD | TEXT_VCENTER, ink);
+        return;
+    }
+
+    float inset = picked ? 10 : 17;
+    Rect icon = {button.x + inset, button.y + 8, 14, 14};
+    Rect label = {icon.x + 18, button.y, button.w - inset - 22, button.h};
+    canvas_icon(canvas, picked ? ICON_CHECK : ICON_PLUS, icon, ink);
+    canvas->text(canvas->context, picked ? "Added" : "Add", label, 12, TEXT_BOLD | TEXT_VCENTER, ink);
+}
+
+void scene_draw_picker_row(const Scene *scene, Canvas *canvas, HitId id, const RecSeedItem *item,
+                           SongAddState state) {
+    Hit hit = scene->hits[id];
+    Rect row = hit.rect;
+    bool focused = scene->keyboard_focus && scene->focus == id;
+    bool active = hit.enabled && (scene->keyboard_focus ? focused : scene->hot == id);
+    bool pressed = scene->pressed == id && scene->hot == id;
+    float hover = hit.enabled && !scene->keyboard_focus ? scene->hover[id] : 0;
+    Color background = color_mix(DARK_TILE, DARK_HOVER, focused ? 1 : hover);
+
+    if (pressed) {
+        background = DARK_SELECTED;
+    }
+
+    if (background != DARK_TILE) {
+        canvas->box(canvas->context, row, 8, background);
+    }
+
+    float middle = row.y + row.h / 2;
+    float side = row.h - 12;
+    Rect art = {row.x + 8, middle - side / 2, side, side};
+    Icon fallback = item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST
+                    : item->kind == ITEM_ALBUM  ? ICON_ALBUM
+                                                : ICON_SONG;
+    canvas_cover(canvas, item->artwork, art, 5, fallback);
+
+    bool song = item->kind == ITEM_TRACK;
+    float action_width = song ? 80 : 20;
+    Rect action = {row.x + row.w - 10 - action_width, middle - 15, action_width, 30};
+    float left = art.x + side + 12;
+    float width = action.x - left - 12;
+    Rect title = {left, item->detail[0] ? middle - 19 : middle - 10, width, 20};
+    canvas->text(canvas->context, item->title, title, 14, TEXT_VCENTER, DARK_TEXT);
+
+    if (item->detail[0]) {
+        Rect detail = {left, middle + 1, width, 18};
+        canvas->text(canvas->context, item->detail, detail, 12, TEXT_VCENTER, DARK_MUTED);
+    }
+
+    if (song) {
+        picker_action(canvas, action, background, active, pressed, state, hit.enabled);
+    } else {
+        canvas_icon(canvas, ICON_CHEVRON_RIGHT, (Rect){action.x + 2, middle - 8, 16, 16},
+                    active ? DARK_TEXT : DARK_MUTED);
+    }
+}
+
 static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
     if (!scene->add_song_open) {
         return;
@@ -1422,22 +1509,6 @@ static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
     scene_draw_input_text(scene, canvas, (Rect){search.x + 34, search.y, search.w - 46, search.h},
                           scene->add_song_query, "Search for a song", HIT_ADD_SONG_SEARCH, focused);
 
-    RecSeedItem items[7];
-    unsigned count = 0;
-
-    if (scene->add_song_query[0]) {
-        count = app_rec_seed_items(items, 7);
-    } else {
-        for (unsigned i = 0; i < view->recent_count && count < 7; ++i) {
-            items[count].kind = ITEM_TRACK;
-            copy_utf8(items[count].id, sizeof(items[count].id), view->recent[i].id);
-            copy_utf8(items[count].title, sizeof(items[count].title), view->recent[i].title);
-            copy_utf8(items[count].detail, sizeof(items[count].detail), view->recent[i].detail);
-            copy_utf8(items[count].artwork, sizeof(items[count].artwork), view->recent[i].artwork);
-            ++count;
-        }
-    }
-
     if (scene->add_song_due || (scene->add_song_query[0] && view->rec_seed_browser.loading)) {
         for (unsigned i = 0; i < 4; ++i) {
             skeleton_row(canvas, scene->hits[HIT_ADD_SONG_ROW_FIRST + i].rect, 8, 36, 54);
@@ -1446,7 +1517,7 @@ static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
         return;
     }
 
-    if (!count || (scene->add_song_query[0] && view->rec_seed_browser.error[0])) {
+    if (!scene->add_song_count) {
         const char *message = !scene->add_song_query[0]         ? "Search for a song to add to this playlist."
                               : view->rec_seed_browser.error[0] ? view->rec_seed_browser.error
                                                                 : "No songs found. Try another search.";
@@ -1454,23 +1525,9 @@ static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
         return;
     }
 
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned i = 0; i < scene->add_song_count; ++i) {
         HitId id = (HitId)(HIT_ADD_SONG_ROW_FIRST + i);
-        Rect r = scene->hits[id].rect;
-        float hover = scene->hover[id];
-
-        if (hover > 0.01f) {
-            canvas->box(canvas->context, r, 8, color_mix(DARK_TILE, DARK_HOVER, hover));
-        }
-
-        Rect art = {r.x + 8, r.y + 6, 36, 36};
-        canvas_cover(canvas, items[i].artwork, art, 5, ICON_SONG);
-        text(canvas, items[i].title, (Rect){r.x + 54, r.y + 6, r.w - 134, 18}, 13, false, WHITE);
-        text(canvas, items[i].detail, (Rect){r.x + 54, r.y + 25, r.w - 134, 16}, 12, false, MUTED);
-
-        Rect btn = {r.x + r.w - 68, r.y + 10, 60, 28};
-        canvas->box(canvas->context, btn, 14, color_mix(DARK_CHROME, DARK_BRAND, hover));
-        canvas->text(canvas->context, "Add", btn, 11.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+        scene_draw_picker_row(scene, canvas, id, &scene->add_song_items[i], scene->add_song_states[i]);
     }
 }
 

@@ -311,6 +311,7 @@ typedef struct {
     Hit hits[HIT_COUNT];
     float hover[HIT_COUNT];
     HitId hot, focus, dragging, pressed;
+    bool keyboard_focus;
     bool home, setup_popup, pending_browse, select_all, animating, intro_screen, login_screen;
     BrowseKind section;
     SearchFilter search_filter;
@@ -350,6 +351,10 @@ typedef struct {
     InputState add_song_input;
     uint64_t add_song_due;
     Rect add_song_panel;
+    unsigned add_song_revision;
+    RecSeedItem add_song_items[7];
+    SongAddState add_song_states[7];
+    unsigned add_song_count;
     char client_id[SEARCH_CAPACITY];
     char builder_search[SEARCH_CAPACITY];
     SearchFilter builder_search_filter;

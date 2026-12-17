@@ -1063,6 +1063,7 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_PLAYLIST_ADD_SONG:
         if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
             scene->add_song_open = true;
+            scene->add_song_revision = view->addition_revision;
             copy_utf8(scene->add_song_playlist_id, sizeof(scene->add_song_playlist_id),
                       view->list.request.id);
             copy_utf8(scene->add_song_playlist_title, sizeof(scene->add_song_playlist_title),
@@ -1154,15 +1155,9 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         if (id >= HIT_ADD_SONG_ROW_FIRST && id <= HIT_ADD_SONG_ROW_LAST) {
             unsigned idx = (unsigned)(id - HIT_ADD_SONG_ROW_FIRST);
 
-            if (scene->add_song_query[0]) {
-                RecSeedItem items[7];
-                unsigned count = app_rec_seed_items(items, 7);
-
-                if (idx < count && spotify_id_valid(items[idx].id)) {
-                    app_playlist_add_track(scene->add_song_playlist_id, items[idx].id);
-                }
-            } else if (idx < view->recent_count && spotify_id_valid(view->recent[idx].id)) {
-                app_playlist_add_track(scene->add_song_playlist_id, view->recent[idx].id);
+            if (scene->add_song_open && scene->hits[id].enabled && idx < scene->add_song_count &&
+                !scene->add_song_due && (!scene->add_song_query[0] || !view->rec_seed_browser.loading)) {
+                app_playlist_add_track(scene->add_song_playlist_id, scene->add_song_items[idx].id);
             }
 
             return;

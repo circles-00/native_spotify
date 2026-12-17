@@ -42,6 +42,7 @@ static View *controller_snapshot(UiController *controller) {
 
 void ui_controller_init(UiController *controller, uint64_t now) {
     scene_init(&controller->scene);
+    controller->pointer_inside = false;
     controller->snapshot = NULL;
     controller->list_revision = 0;
     controller->last_home = controller->scene.home;
@@ -91,6 +92,23 @@ UiCursor ui_controller_cursor(const UiController *controller) {
     return UI_CURSOR_ARROW;
 }
 
+static void remember_pointer(UiController *controller, float x, float y) {
+    controller->pointer_inside = true;
+    controller->pointer_x = x;
+    controller->pointer_y = y;
+    controller->scene.keyboard_focus = false;
+}
+
+// Scrolling and asynchronous results can move targets under a stationary pointer.
+static void refresh_hover(UiController *controller) {
+    Scene *scene = &controller->scene;
+
+    if (controller->pointer_inside && !scene->keyboard_focus && scene->dragging == HIT_NONE) {
+        HitId target = scene_hit(scene, controller->pointer_x, controller->pointer_y);
+        scene_hover(scene, target, scene->last_ms);
+    }
+}
+
 void ui_controller_layout(UiController *controller, float width, float height) {
     View *view = controller_snapshot(controller);
 
@@ -105,6 +123,8 @@ void ui_controller_layout(UiController *controller, float width, float height) {
         app_snapshot_into(view);
         scene_layout(&controller->scene, view, width, height);
     }
+
+    refresh_hover(controller);
 }
 
 void ui_controller_draw(UiController *controller, float width, float height, Canvas *canvas) {
@@ -127,6 +147,7 @@ void ui_controller_draw(UiController *controller, float width, float height, Can
         scene_layout(&controller->scene, view, width, height);
     }
 
+    refresh_hover(controller);
     scene_draw(&controller->scene, view, canvas);
     bool view_changed =
         controller->list_revision != view->list.revision || controller->last_home != controller->scene.home;
@@ -149,6 +170,7 @@ void ui_controller_scroll(UiController *controller, float x, float y, int direct
 
 void ui_controller_wheel(UiController *controller, float x, float y, float notches, unsigned lines, bool page,
                          uint64_t now) {
+    remember_pointer(controller, x, y);
     View *view = controller_snapshot(controller);
 
     if (!view) {
@@ -174,7 +196,8 @@ bool ui_controller_motion(UiController *controller, float x, float y, uint64_t n
     Scene *scene = &controller->scene;
     HitId target = scene_hit(scene, x, y);
     bool hot_changed = scene->hot != target;
-    bool changed = hot_changed || scene->dragging != HIT_NONE;
+    bool changed = hot_changed || scene->dragging != HIT_NONE || scene->keyboard_focus;
+    remember_pointer(controller, x, y);
 
     if (scene->dragging != HIT_NONE) {
         scene_pointer_motion(scene, x, y);
@@ -190,10 +213,12 @@ bool ui_controller_motion(UiController *controller, float x, float y, uint64_t n
 }
 
 void ui_controller_leave(UiController *controller, uint64_t now) {
+    controller->pointer_inside = false;
     scene_hover(&controller->scene, HIT_NONE, now);
 }
 
 bool ui_controller_press(UiController *controller, float x, float y, uint64_t now) {
+    remember_pointer(controller, x, y);
     View *view = controller_snapshot(controller);
 
     if (!view) {
@@ -205,6 +230,7 @@ bool ui_controller_press(UiController *controller, float x, float y, uint64_t no
 }
 
 void ui_controller_release(UiController *controller, float x, float y, uint64_t now) {
+    remember_pointer(controller, x, y);
     View *view = controller_snapshot(controller);
 
     if (!view) {

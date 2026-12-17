@@ -18,6 +18,9 @@ typedef struct {
     View *snapshot;
     unsigned list_revision;
     bool last_home;
+    bool pointer_inside;
+    float pointer_x;
+    float pointer_y;
 } UiController;
 
 void ui_controller_init(UiController *controller, uint64_t now);

@@ -601,6 +601,59 @@ static void layout_main_list(Scene *scene, const View *view) {
     app_viewport(scene->first_row);
 }
 
+static SongAddState song_add_state(const Scene *scene, const View *view, const char *track_id) {
+    for (unsigned i = 0; i < PLAYLIST_ADD_HISTORY; ++i) {
+        unsigned revision = view->addition_revision - i;
+        const PlaylistAddition *addition = &view->additions[revision % PLAYLIST_ADD_HISTORY];
+
+        if (addition->revision == revision && !strcmp(addition->playlist_id, scene->add_song_playlist_id) &&
+            !strcmp(addition->track_id, track_id)) {
+            if (addition->state == SONG_ADD_PENDING || revision > scene->add_song_revision) {
+                return addition->state;
+            }
+
+            break;
+        }
+    }
+
+    return SONG_ADD_IDLE;
+}
+
+static void layout_song_picker(Scene *scene, const View *view, Rect panel) {
+    bool searching = scene->add_song_query[0] != 0;
+    bool pending = scene->add_song_due || (searching && view->rec_seed_browser.loading);
+    scene->add_song_count = 0;
+
+    if (!pending && searching && !view->rec_seed_browser.error[0]) {
+        scene->add_song_count = app_rec_seed_items(scene->add_song_items, 7);
+    } else if (!pending && !searching) {
+        for (unsigned i = 0; i < view->recent_count && scene->add_song_count < 7; ++i) {
+            const CatalogItem *track = &view->recent[i];
+            if (!spotify_id_valid(track->id)) {
+                continue;
+            }
+
+            RecSeedItem *item = &scene->add_song_items[scene->add_song_count++];
+            item->kind = ITEM_TRACK;
+            copy_utf8(item->id, sizeof(item->id), track->id);
+            copy_utf8(item->title, sizeof(item->title), track->title);
+            copy_utf8(item->detail, sizeof(item->detail), track->detail);
+            copy_utf8(item->artwork, sizeof(item->artwork), track->artwork);
+        }
+    }
+
+    unsigned rows = pending ? 4 : scene->add_song_count;
+
+    for (unsigned i = 0; i < rows; ++i) {
+        Rect row = {panel.x + 14, panel.y + 114 + i * 52, panel.w - 28, 48};
+        SongAddState state =
+            pending ? SONG_ADD_IDLE : song_add_state(scene, view, scene->add_song_items[i].id);
+        scene->add_song_states[i] = state;
+        hit(scene, (HitId)(HIT_ADD_SONG_ROW_FIRST + i), row,
+            !pending && state != SONG_ADD_PENDING && state != SONG_ADD_DONE);
+    }
+}
+
 static void layout_popups(Scene *scene, const View *view, float width, float height) {
     if (scene->setup_popup) {
         Rect panel = {width / 2 - 230, height / 2 - 170, 460, 340};
@@ -639,23 +692,7 @@ static void layout_popups(Scene *scene, const View *view, float width, float hei
         hit(scene, HIT_ADD_SONG_CLOSE, (Rect){panel.x + panel.w - 40, panel.y + 16, 26, 26}, true);
         hit(scene, HIT_ADD_SONG_SEARCH, (Rect){panel.x + 20, panel.y + 64, panel.w - 40, 36}, true);
 
-        unsigned res_count =
-            scene->add_song_query[0] ? view->rec_seed_browser.count : view->recent_count;
-
-        bool pending = scene->add_song_due || (scene->add_song_query[0] && view->rec_seed_browser.loading);
-
-        if (pending) {
-            res_count = 4;
-        } else if (scene->add_song_query[0] && view->rec_seed_browser.error[0]) {
-            res_count = 0;
-        } else if (res_count > 7) {
-            res_count = 7;
-        }
-
-        for (unsigned i = 0; i < res_count; ++i) {
-            hit(scene, (HitId)(HIT_ADD_SONG_ROW_FIRST + i),
-                (Rect){panel.x + 14, panel.y + 114 + (float)i * 52.0f, panel.w - 28, 48}, !pending);
-        }
+        layout_song_picker(scene, view, panel);
     }
 
     if (scene->menu.open) {

@@ -3,6 +3,8 @@
 
 #include "scene.h"
 
+void scene_draw_picker_row(const Scene *scene, Canvas *canvas, HitId id, const RecSeedItem *item,
+                           SongAddState state);
 void scene_layout_notice(Scene *scene, float measured);
 float scene_player_text_limit(const Scene *scene, bool has_like);
 Rect scene_player_like_rect(const Scene *scene, float text_width);

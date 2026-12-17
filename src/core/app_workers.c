@@ -1119,6 +1119,11 @@ static void run_job(Worker *worker, Job *job) {
             return;
         }
 
+        if (job->action == ACTION_PLAYLIST_ADD_TRACK) {
+            app_finish_playlist_add(job, "Connect your Spotify account first.");
+            return;
+        }
+
         if (job->action == ACTION_TOGGLE_LIKE) {
             app_finish_song_like(job, "Connect your Spotify account first.");
             return;

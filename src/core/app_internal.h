@@ -203,6 +203,7 @@ bool app_song_liked(const char *id);
 void app_remember_like_locked(const char *id, bool liked);
 void app_request_like_status(const View *view);
 void app_finish_like_status(const Job *job, const bool *liked);
+void app_finish_playlist_add(const Job *job, const char *error);
 void app_finish_song_like(const Job *job, const char *error);
 void app_scan_likes(void);
 void app_record_playlist_used_locked(const char *id);

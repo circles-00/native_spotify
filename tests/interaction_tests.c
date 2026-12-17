@@ -7,6 +7,7 @@
 #include "ui/controller.h"
 #include "ui/dark_palette.h"
 #include "ui/scene.h"
+#include "ui/scene_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -758,10 +759,7 @@ static TEST_NOINLINE void test_song_radio_and_art_play(void) {
     platform_unlock();
 }
 
-static TEST_NOINLINE void test_like_status_before_scan(void) {
-    CatalogItem song = {.kind = ITEM_TRACK, .id = "0000000000000000000021", .title = "Liked", .playable = true};
-    Worker *worker = &app_state.workers[LANE_STATE];
-
+static void wait_for_worker(Worker *worker) {
     for (unsigned i = 0; i < 200; ++i) {
         platform_lock();
         bool idle = !worker->running;
@@ -773,7 +771,14 @@ static TEST_NOINLINE void test_like_status_before_scan(void) {
 
         platform_sleep(5);
     }
+}
 
+static TEST_NOINLINE void test_like_status_before_scan(void) {
+    CatalogItem song = {
+        .kind = ITEM_TRACK, .id = "0000000000000000000021", .title = "Liked", .playable = true};
+    Worker *worker = &app_state.workers[LANE_STATE];
+
+    wait_for_worker(worker);
     platform_lock();
     CHECK(!worker->running);
     app_state.view.authenticated = true;
@@ -1411,6 +1416,50 @@ static void check_text_center(const uint32_t *pixels, unsigned stride, Rect rect
     CHECK(abs((int)(top + bottom + 1) - (int)(rect.y * 2 + rect.h)) <= 2);
 }
 
+static TEST_NOINLINE void test_picker_pixels(Canvas *canvas, float scale, const uint32_t *pixels,
+                                             unsigned stride) {
+    Scene scene;
+    scene_init(&scene);
+    RecSeedItem song = {.kind = ITEM_TRACK, .title = "Twilight", .detail = "bôa"};
+    HitId id = HIT_BUILDER_RESULT_FIRST;
+    canvas->box(canvas->context, (Rect){0, 0, 510, 256}, 0, DARK_TILE);
+
+    for (unsigned state = 0; state < 4; ++state) {
+        Rect row = {20, 7 + state * 64, 470, 50};
+        scene.hits[id] = (Hit){row, true};
+        scene.hot = state ? id : HIT_NONE;
+        scene.hover[id] = state ? 1 : 0;
+        scene.pressed = state == 2 ? id : HIT_NONE;
+        scene_draw_picker_row(&scene, canvas, id, &song, state == 3 ? SONG_ADD_DONE : SONG_ADD_IDLE);
+    }
+
+#ifdef _WIN32
+    GdiFlush();
+#else
+    LinuxCanvas *backend = canvas->context;
+    cairo_surface_t *surface = cairo_get_target(backend->paint);
+    cairo_surface_flush(surface);
+    const char *directory = getenv("NATIVE_RENDER_OUTPUT");
+
+    if (directory) {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/native-picker-%u.png", directory, (unsigned)(scale * 100));
+        CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
+    }
+#endif
+
+    // Sample the flat part of each pill, outside the icon and label.
+    unsigned x = (unsigned)(406 * scale);
+    unsigned y = (unsigned)(32 * scale);
+    unsigned step = (unsigned)(64 * scale) * stride;
+    const uint32_t *sample = pixels + y * stride + x;
+    CHECK((sample[0] & 0xffffff) == DARK_TILE);
+    CHECK((sample[step] & 0xffffff) == DARK_TEXT);
+    CHECK((sample[2 * step] & 0xffffff) != DARK_TEXT);
+    CHECK((sample[2 * step] & 0xff) > 160);
+    CHECK((sample[3 * step] & 0xff00) > (DARK_HOVER & 0xff00));
+}
+
 static TEST_NOINLINE void test_label_alignment(void) {
     static const float scales[] = {1, 1.25f, 1.5f, 2};
     static const unsigned heights[] = {24, 32, 40, 48, 56, 64};
@@ -1424,8 +1473,8 @@ static TEST_NOINLINE void test_label_alignment(void) {
 #endif
 
     for (unsigned scale = 0; scale < sizeof(scales) / sizeof(scales[0]); ++scale) {
-        unsigned width = (unsigned)(400 * scales[scale]);
-        unsigned height = (unsigned)(96 * scales[scale]);
+        unsigned width = (unsigned)(510 * scales[scale]);
+        unsigned height = (unsigned)(256 * scales[scale]);
         Canvas canvas;
 
 #ifdef _WIN32
@@ -1473,6 +1522,8 @@ static TEST_NOINLINE void test_label_alignment(void) {
                                      rect.h * scales[scale]},
                               true);
         }
+
+        test_picker_pixels(&canvas, scales[scale], pixels, stride);
 
 #ifdef _WIN32
         windows_canvas_destroy(&backend);
@@ -1683,7 +1734,7 @@ static TEST_NOINLINE void test_rendering(void) {
                  i + 1);
     }
 
-    for (unsigned state = 0; state < 31; ++state) {
+    for (unsigned state = 0; state < 32; ++state) {
         unsigned width = state == 9                                               ? 1600
                          : state == 2 || state == 5 || state == 10 || state == 11 ? 960
                                                                                   : 1280;
@@ -1860,6 +1911,34 @@ static TEST_NOINLINE void test_rendering(void) {
             view.list.loaded = true;
         }
 
+        if (state == 31) {
+            scene.add_song_open = true;
+            scene.add_song_query[0] = 0;
+            scene.hot = HIT_ADD_SONG_ROW_FIRST + 3;
+            scene.hover[scene.hot] = 1;
+            copy_utf8(scene.add_song_playlist_id, sizeof(scene.add_song_playlist_id),
+                      "0123456789abcdefghijkl");
+            copy_utf8(scene.add_song_playlist_title, sizeof(scene.add_song_playlist_title),
+                      "Evening rotation");
+            view.recent_count = 4;
+            view.addition_revision = 3;
+            const SongAddState states[] = {SONG_ADD_PENDING, SONG_ADD_DONE, SONG_ADD_FAILED};
+
+            for (unsigned i = 0; i < view.recent_count; ++i) {
+                CatalogItem *song = &view.recent[i];
+                snprintf(song->id, sizeof(song->id), "%022u", i + 1);
+
+                if (i < 3) {
+                    PlaylistAddition *addition = &view.additions[i + 1];
+                    addition->revision = i + 1;
+                    addition->state = states[i];
+                    copy_utf8(addition->playlist_id, sizeof(addition->playlist_id),
+                              scene.add_song_playlist_id);
+                    copy_utf8(addition->track_id, sizeof(addition->track_id), song->id);
+                }
+            }
+        }
+
         view.loading_intro = state == 21;
         view.authenticated = state != 1 && state != 2;
         scene_layout(&scene, &view, (float)width, (float)height);
@@ -1973,7 +2052,7 @@ static TEST_NOINLINE void test_rendering(void) {
                 "native-resized-panels-fixture.png",  "native-mixtape-fixture.png",
                 "native-mixtape-loading.png",         "native-mixtape-advanced.png",
                 "native-add-song-loading.png",        "native-add-song-empty.png",
-                "native-narrow-playlist.png"};
+                "native-narrow-playlist.png",         "native-add-song-feedback.png"};
             snprintf(path, sizeof(path), "%s/%s", directory, names[state]);
             CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
         }
@@ -2454,7 +2533,10 @@ static TEST_NOINLINE void test_recent_search_popup(void) {
 
     scene.home = false;
     Worker *worker = &app_state.workers[LANE_CONTENT];
+    // The sidebar test may still be finishing a queue refresh on this lane.
+    wait_for_worker(worker);
     platform_lock();
+    CHECK(!worker->running && worker->count == 0);
     worker->running = true;
     platform_unlock();
     Rect top_home = scene.hits[HIT_TOP_HOME].rect;
@@ -2526,6 +2608,73 @@ static TEST_NOINLINE void test_artist_likes(void) {
 
     platform_lock();
     app_state.likes = NULL;
+    worker->running = false;
+    worker->count = 0;
+    platform_unlock();
+    app_reset_session();
+}
+
+static TEST_NOINLINE void test_playlist_add_feedback(void) {
+    Worker *worker = &app_state.workers[LANE_CONTENT];
+    const CatalogItem song = {.kind = ITEM_TRACK, .id = "0000000000000000000011", .title = "Twilight"};
+
+    platform_lock();
+    worker->running = true;
+    app_state.view.authenticated = true;
+    app_state.view.recent_count = 1;
+    app_state.view.recent[0] = song;
+    platform_unlock();
+
+    UiController controller;
+    ui_controller_init(&controller, 0);
+    ui_controller_layout(&controller, 1280, 800);
+    Scene *scene = &controller.scene;
+    scene->home = false;
+    scene->section = BROWSE_PLAYLIST_TRACKS;
+    scene->add_song_open = true;
+    copy_utf8(scene->add_song_playlist_id, sizeof(scene->add_song_playlist_id), "0123456789abcdefghijkl");
+    ui_controller_layout(&controller, 1280, 800);
+
+    HitId row = HIT_ADD_SONG_ROW_FIRST;
+    Rect rect = scene->hits[row].rect;
+    CHECK(scene->hits[row].enabled);
+    scene->focus = HIT_ADD_SONG_SEARCH;
+    CHECK(scene_key(scene, controller.snapshot, KEY_TAB, false));
+    CHECK(scene->keyboard_focus && scene->focus == row);
+    CHECK(scene_key(scene, controller.snapshot, KEY_TAB, false));
+    CHECK(scene->focus == HIT_ADD_SONG_CLOSE);
+    CHECK(scene_key(scene, controller.snapshot, KEY_TAB, true));
+    CHECK(scene->focus == row);
+
+    ui_controller_motion(&controller, rect.x + 20, rect.y + 20, 10, NULL);
+    CHECK(!scene->keyboard_focus && scene->hot == row);
+    unsigned before = worker->count;
+    scene_activate(scene, controller.snapshot, row);
+    CHECK(!app_playlist_add_track(scene->add_song_playlist_id, song.id));
+    CHECK(worker->count == before + 1);
+
+    Job first = worker->jobs[(worker->head + before) % LANE_CAPACITY];
+    ui_controller_layout(&controller, 1280, 800);
+    CHECK(scene->add_song_states[0] == SONG_ADD_PENDING);
+    CHECK(!scene->hits[row].enabled && scene->hot != row);
+
+    app_finish_playlist_add(&first, "Write failed");
+    ui_controller_layout(&controller, 1280, 800);
+    CHECK(scene->add_song_states[0] == SONG_ADD_FAILED);
+    CHECK(scene->hits[row].enabled && scene->hot == row);
+
+    scene_activate(scene, controller.snapshot, row);
+    CHECK(worker->count == before + 2);
+    Job retry = worker->jobs[(worker->head + before + 1) % LANE_CAPACITY];
+    app_finish_playlist_add(&retry, NULL);
+    app_finish_playlist_add(&first, "Stale response");
+    ui_controller_layout(&controller, 1280, 800);
+    CHECK(scene->add_song_states[0] == SONG_ADD_DONE);
+    CHECK(!scene->hits[row].enabled);
+    CHECK(!strcmp(controller.snapshot->status, "Added song to playlist."));
+    ui_controller_destroy(&controller);
+
+    platform_lock();
     worker->running = false;
     worker->count = 0;
     platform_unlock();
@@ -3415,7 +3564,7 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     CHECK(view != NULL);
 
     view->authenticated = true;
-    view->recent_count = 2;
+    view->recent_count = 3;
     view->recent[0] = (CatalogItem){.kind = ITEM_TRACK,
                                     .id = "seedtrack0000000000001",
                                     .title = "Track One",
@@ -3426,6 +3575,9 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
                                     .title = "Track Two",
                                     .detail = "Artist Two",
                                     .playable = true};
+
+    view->recent[2] =
+        (CatalogItem){.kind = ITEM_TRACK, .id = "seedtrack0000000000003", .title = "Track Three"};
 
     scene_layout(&scene, view, 1280, 800);
 
@@ -3453,12 +3605,45 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     CHECK(scene.hits[HIT_BUILDER_TAB_ALBUMS].enabled);
     CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].enabled);
 
-    /* Clicking a song row in the Seed Browser adds it to Selected Seeds. */
-    scene_activate(&scene, view, HIT_BUILDER_RESULT_FIRST);
+    Rect result = scene.hits[HIT_BUILDER_RESULT_FIRST].rect;
+    float button_x = result.x + result.w - 50;
+    float button_y = result.y + result.h / 2;
+    CHECK(scene_hit(&scene, button_x, button_y) == HIT_BUILDER_RESULT_FIRST);
+    scene_press(&scene, view, button_x, button_y, 100);
+    CHECK(scene.pressed == HIT_BUILDER_RESULT_FIRST);
+    scene_release(&scene, view, button_x, button_y);
     scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].rect.y == result.y);
+    CHECK(scene.pressed == HIT_NONE);
     CHECK(scene.builder_draft.seed_count == 1);
     CHECK(rec_engine_has_seed(&scene.builder_draft, "seedtrack0000000000001"));
     CHECK(scene.hits[HIT_BUILDER_REMOVE_SEED_FIRST].enabled);
+
+    scene_activate(&scene, view, HIT_BUILDER_RESULT_FIRST + 1);
+    scene_layout(&scene, view, 1280, 800);
+    scene_activate(&scene, view, HIT_BUILDER_RESULT_FIRST + 2);
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.builder_draft.seed_count == 3);
+    CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].rect.y == result.y);
+
+    scene_activate(&scene, view, HIT_BUILDER_RESULT_FIRST + 2);
+    scene_layout(&scene, view, 1280, 800);
+    scene_activate(&scene, view, HIT_BUILDER_RESULT_FIRST + 1);
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.builder_draft.seed_count == 1);
+    CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].rect.y == result.y);
+
+    for (unsigned i = 1; i < REC_SEED_LIMIT; ++i) {
+        CatalogItem extra = {.kind = ITEM_TRACK};
+        snprintf(extra.id, sizeof(extra.id), "%022u", i);
+        CHECK(rec_engine_toggle_seed(&scene.builder_draft, &extra));
+    }
+
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.hits[HIT_BUILDER_RESULT_FIRST].enabled);
+    CHECK(!scene.hits[HIT_BUILDER_RESULT_FIRST + 1].enabled);
+    scene.builder_draft.seed_count = 1;
+    scene_layout(&scene, view, 1280, 800);
 
     /* Clicking the selected seed chip removes it cleanly. */
     scene_activate(&scene, view, HIT_BUILDER_REMOVE_SEED_FIRST);
@@ -3606,6 +3791,7 @@ int main(void) {
     test_wheel_settings();
     test_artist_likes();
     test_optimistic_likes();
+    test_playlist_add_feedback();
     test_like_status_before_scan();
     test_playlist_sort_filter_and_play();
     test_devices_panel_and_badge();

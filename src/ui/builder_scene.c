@@ -145,6 +145,12 @@ typedef struct {
     unsigned browser_rows;
 } LabMetrics;
 
+static float selected_songs_height(unsigned count) {
+    unsigned rows = (count + 1) / 2;
+
+    return 64 + (rows ? rows : 1) * 42;
+}
+
 static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned browser_count) {
     LabMetrics m;
     memset(&m, 0, sizeof(m));
@@ -176,15 +182,9 @@ static LabMetrics compute_metrics(const Scene *scene, const View *view, unsigned
         m.right_x = start_x;
     }
 
-    /* Card 1: Selected songs Tray. */
+    // Reserve one chip row so the first selection does not move the results under the pointer.
     m.y_seeds = 90.0f;
-
-    if (scene->builder_draft.seed_count == 0) {
-        m.h_seeds = 86.0f;
-    } else {
-        unsigned rows = (scene->builder_draft.seed_count + 1) / 2;
-        m.h_seeds = 54.0f + (float)rows * 42.0f + 10.0f;
-    }
+    m.h_seeds = selected_songs_height(scene->builder_draft.seed_count);
 
     /* Card 2: Seed Search & Browser. */
     m.y_browser = m.y_seeds + m.h_seeds + 18.0f;
@@ -265,8 +265,13 @@ void builder_scene_layout(Scene *scene, const View *view) {
 
     for (unsigned i = 0; i < m.browser_rows && i < BUILDER_RESULT_SLOTS; ++i) {
         Rect row = {m.left_x + 12.0f, rows_top + (float)i * 54.0f, m.left_w - 24.0f, 50.0f};
-        set_hit(scene, (HitId)(HIT_BUILDER_RESULT_FIRST + i), row,
-                !scene->builder_search_due && !view->rec_seed_browser.loading);
+        bool available = i < item_count && !scene->builder_search_due && !view->rec_seed_browser.loading;
+
+        if (available && items[i].kind == ITEM_TRACK && scene->builder_draft.seed_count >= REC_SEED_LIMIT) {
+            available = rec_engine_has_seed(&scene->builder_draft, items[i].id);
+        }
+
+        set_hit(scene, (HitId)(HIT_BUILDER_RESULT_FIRST + i), row, available);
     }
 
     /* Tuning Sliders, collapsible Advanced controls, & Generate button. */
@@ -409,8 +414,9 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     /* Card 1: Selected songs Tray. */
     Rect seeds_card = {m.left_x, y0 + m.y_seeds, m.left_w, m.h_seeds};
     canvas->box(canvas->context, seeds_card, 12.0f, DARK_TILE);
-    label(canvas, "Selected songs", (Rect){seeds_card.x + 18.0f, seeds_card.y + 16.0f, 180.0f, 20.0f}, 14,
-          true, DARK_TEXT);
+    const char *selection = draft->seed_count >= REC_SEED_LIMIT ? "Song limit reached" : "Selected songs";
+    label(canvas, selection, (Rect){seeds_card.x + 18.0f, seeds_card.y + 16.0f, 180.0f, 20.0f}, 14, true,
+          DARK_TEXT);
 
     char count_badge[16];
     snprintf(count_badge, sizeof(count_badge), "%u / %u", draft->seed_count, REC_SEED_LIMIT);
@@ -422,7 +428,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     if (draft->seed_count == 0) {
         label(canvas, "Add songs from the list below.",
-              (Rect){seeds_card.x + 18.0f, seeds_card.y + 48.0f, seeds_card.w - 36.0f, 20.0f}, 12.5f, false,
+              (Rect){seeds_card.x + 18.0f, seeds_card.y + 56.0f, seeds_card.w - 36.0f, 20.0f}, 12.5f, false,
               DARK_MUTED);
     } else {
         for (unsigned i = 0; i < draft->seed_count && i < REC_SEED_LIMIT; ++i) {
@@ -512,58 +518,8 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             }
 
             const RecSeedItem *item = &items[i];
-            bool is_track = item->kind == ITEM_TRACK;
-            bool picked = is_track && rec_engine_has_seed(draft, item->id);
-            float hover = scene->hover[rid];
-
-            if (picked || hover > 0.01f) {
-                Color bg = picked ? color_mix(BUILDER_PURPLE_TINT, BUILDER_PURPLE_TINT_HOVER, hover)
-                                  : color_mix(DARK_TILE, DARK_HOVER, hover);
-                canvas->box(canvas->context, row, 8.0f, bg);
-            }
-
-            Rect art = {row.x + 8.0f, row.y + 6.0f, 38.0f, 38.0f};
-
-            Icon fallback = item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST
-                            : item->kind == ITEM_ALBUM  ? ICON_ALBUM
-                                                        : ICON_SONG;
-            canvas_cover(canvas, item->artwork, art, 6, fallback);
-
-            float text_x = row.x + 56.0f;
-            float text_w = row.w - (is_track ? 146.0f : 94.0f);
-
-            if (text_w < 80.0f) {
-                text_w = 80.0f;
-            }
-
-            label(canvas, item->title, (Rect){text_x, row.y + 7.0f, text_w, 18.0f}, 13, false, DARK_TEXT);
-            label(canvas, item->detail, (Rect){text_x, row.y + 27.0f, text_w, 16.0f}, 12, false, DARK_MUTED);
-
-            if (is_track) {
-                Rect btn = {row.x + row.w - 86.0f, row.y + 11.0f, 76.0f, 28.0f};
-
-                if (picked) {
-                    Color pill_bg = color_mix(DARK_BRAND, 0xd63649u, hover);
-                    canvas->box(canvas->context, btn, 14.0f, pill_bg);
-
-                    if (hover > 0.2f) {
-                        canvas_icon(canvas, ICON_CLOSE,
-                                    (Rect){btn.x + (btn.w - 12.0f) * 0.5f, btn.y + 8.0f, 12.0f, 12.0f},
-                                    DARK_TEXT);
-                    } else {
-                        canvas->text(canvas->context, "Added", btn, 11.5f,
-                                     TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
-                    }
-                } else {
-                    canvas->box(canvas->context, btn, 14.0f, color_mix(DARK_CHROME, DARK_BORDER, hover));
-                    canvas->text(canvas->context, "Add", btn, 11.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                                 DARK_TEXT);
-                }
-            } else {
-                canvas_icon(canvas, ICON_CHEVRON_RIGHT,
-                            (Rect){row.x + row.w - 28.0f, row.y + 17.0f, 16.0f, 16.0f},
-                            color_mix(DARK_MUTED, DARK_TEXT, hover));
-            }
+            bool picked = item->kind == ITEM_TRACK && rec_engine_has_seed(draft, item->id);
+            scene_draw_picker_row(scene, canvas, rid, item, picked ? SONG_ADD_DONE : SONG_ADD_IDLE);
         }
     }
 
@@ -944,6 +900,10 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
     }
 
     if (id >= HIT_BUILDER_RESULT_FIRST && id <= HIT_BUILDER_RESULT_LAST) {
+        if (!scene->hits[id].enabled || scene->builder_search_due || view->rec_seed_browser.loading) {
+            return false;
+        }
+
         unsigned idx = (unsigned)(id - HIT_BUILDER_RESULT_FIRST);
         RecSeedItem items[BUILDER_RESULT_SLOTS];
         unsigned count = collect_browser_items(scene, view, items, BUILDER_RESULT_SLOTS);
@@ -959,7 +919,19 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
                 snprintf(seed.title, sizeof(seed.title), "%s", picked->title);
                 snprintf(seed.detail, sizeof(seed.detail), "%s", picked->detail);
                 snprintf(seed.release_date, sizeof(seed.release_date), "%s", picked->release_date);
-                rec_engine_toggle_seed(&scene->builder_draft, &seed);
+                float before = selected_songs_height(scene->builder_draft.seed_count);
+
+                if (rec_engine_toggle_seed(&scene->builder_draft, &seed)) {
+                    // Keep the clicked song in place as chip rows appear or disappear.
+                    float delta = selected_songs_height(scene->builder_draft.seed_count) - before;
+
+                    if (delta != 0) {
+                        LabMetrics metrics = compute_metrics(scene, view, count);
+                        float offset = scene->main_scroll.offset + delta;
+                        scroll_layout(&scene->main_scroll, metrics.total_height, scene->content.h);
+                        scroll_to(&scene->main_scroll, offset, 0, false);
+                    }
+                }
             }
         }
 

@@ -100,6 +100,18 @@ typedef struct {
     char client_id[33];
 } AppSettings;
 
+// Keep recent completions alongside queued additions so the picker can follow a song across searches.
+#define PLAYLIST_ADD_HISTORY 24
+
+typedef enum { SONG_ADD_IDLE, SONG_ADD_PENDING, SONG_ADD_DONE, SONG_ADD_FAILED } SongAddState;
+
+typedef struct {
+    char playlist_id[23];
+    char track_id[23];
+    unsigned revision;
+    SongAddState state;
+} PlaylistAddition;
+
 #define REC_SEED_RESULTS_LIMIT 50
 
 typedef struct {
@@ -213,6 +225,8 @@ typedef struct {
     unsigned custom_home_count;
     RecPreview rec_preview;
     RecSeedBrowser rec_seed_browser;
+    PlaylistAddition additions[PLAYLIST_ADD_HISTORY];
+    unsigned addition_revision;
 } View;
 
 typedef void (*AppWake)(void);
