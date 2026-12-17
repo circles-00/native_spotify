@@ -874,6 +874,11 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     bool was_login = scene->login_screen;
     scene->intro_screen = view->loading_intro;
+    scene->play_preparing = view->playback_preparing;
+
+    if (!scene->play_preparing) {
+        scene->play_spin = 0.0f;
+    }
 
     if (view->playlists.loading) {
         scene->refreshing = true;
@@ -1049,7 +1054,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     hit(scene, HIT_REFRESH, (Rect){rail - 35, 59, 27, 24}, !scene->library_collapsed);
     hit(scene, HIT_PREVIOUS, (Rect){width / 2 - 52, height - 60, 28, 28},
         playback_can_command(&view->playback, "previous"));
-    hit(scene, HIT_PLAY, (Rect){width / 2 - 16, height - 62, 32, 32}, true);
+    hit(scene, HIT_PLAY, (Rect){width / 2 - 16, height - 62, 32, 32}, !view->playback_preparing);
     hit(scene, HIT_SHUFFLE, (Rect){width / 2 - 87, height - 60, 28, 28},
         view->playback.has_device && !view->playback.restricted);
     hit(scene, HIT_REPEAT, (Rect){width / 2 + 60, height - 60, 28, 28},
@@ -1171,9 +1176,23 @@ bool scene_tick(Scene *scene, uint64_t now) {
         }
     }
 
+    bool play_moving = false;
+
+    if (scene->play_preparing) {
+        const float two_pi = 6.2831853f;
+        float next = scene->play_spin + ((float)elapsed / 1000.0f) * 6.0f;
+
+        while (next >= two_pi) {
+            next -= two_pi;
+        }
+
+        scene->play_spin = next;
+        play_moving = true;
+    }
+
     bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
-                  scene->add_song_due != 0 || scene->builder_loading || refresh_moving || main_moving ||
-                  library_moving || panel_moving || history_moving;
+                  scene->add_song_due != 0 || scene->builder_loading || refresh_moving || play_moving ||
+                  main_moving || library_moving || panel_moving || history_moving;
 
     if (library_moving) {
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);

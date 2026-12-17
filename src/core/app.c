@@ -787,6 +787,7 @@ void app_reset_session(void) {
     app_state.volume_due_ms = 0;
     app_state.volume_sent_ms = 0;
     app_state.has_deferred = false;
+    app_state.view.playback_preparing = false;
     devices_reset(&app_state.view.devices);
     ++app_state.view.devices_revision;
     memset(&app_state.view.queue, 0, sizeof(app_state.view.queue));
@@ -1239,7 +1240,7 @@ void app_action(Action action) {
         job.session = app_state.view.session_revision;
         app_state.deferred = job;
         app_state.has_deferred = true;
-        snprintf(app_state.view.status, sizeof(app_state.view.status), "Getting playback ready…");
+        app_state.view.playback_preparing = true;
     }
 
     platform_unlock();
@@ -1602,11 +1603,9 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
     if (!local && !remote && preparing) {
         app_state.deferred = job;
         app_state.has_deferred = true;
+        app_state.view.playback_preparing = true;
         app_optimistic(&job);
         app_state.view.playback.playing = false;
-        snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
-                 app_state.view.engine_message[0] ? app_state.view.engine_message
-                                                  : "Getting playback ready…");
     }
 
     platform_unlock();
@@ -1938,7 +1937,7 @@ bool app_transfer_here(void) {
     if (waiting) {
         app_state.deferred = job;
         app_state.has_deferred = true;
-        snprintf(app_state.view.status, sizeof(app_state.view.status), "Getting playback ready…");
+        app_state.view.playback_preparing = true;
     }
 
     if (!ready && !waiting) {
@@ -2122,6 +2121,7 @@ void app_engine_stop(void) {
     app_state.view.engine_device_id[0] = 0;
     app_state.view.changing_track = false;
     app_state.has_deferred = false;
+    app_state.view.playback_preparing = false;
     platform_unlock();
 
     app_wake();

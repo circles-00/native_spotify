@@ -309,6 +309,7 @@ static void session_started(Spotify *spotify, unsigned session) {
             deferred_job = app_state.deferred;
             deferred_job.session = session;
             app_state.has_deferred = false;
+            app_state.view.playback_preparing = false;
         }
     }
 
@@ -1241,6 +1242,7 @@ static void engine_changed(EngineState state, const char *message) {
 
     if (resume) {
         app_state.has_deferred = false;
+        app_state.view.playback_preparing = false;
         app_state.view.status[0] = 0;
         job.session = app_state.view.session_revision;
 
@@ -1257,6 +1259,7 @@ static void engine_changed(EngineState state, const char *message) {
     // Playback was waiting on Soloist but it needs the listener: show the setup panel.
     if ((state == ENGINE_FAILED || state == ENGINE_NEEDS_KEY) && app_state.has_deferred) {
         app_state.has_deferred = false;
+        app_state.view.playback_preparing = false;
         app_state.view.status[0] = 0;
         ++app_state.view.setup_revision;
     }

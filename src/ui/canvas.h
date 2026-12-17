@@ -98,6 +98,7 @@ static inline bool canvas_artwork(Canvas *canvas, const char *url, Rect bounds, 
 Color color_mix(Color from, Color to, float amount);
 void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color);
 void canvas_refresh_icon(Canvas *canvas, Rect rect, float angle, Color color);
+void canvas_spinner(Canvas *canvas, Rect rect, float angle, Color color);
 void canvas_cover(Canvas *canvas, const char *url, Rect rect, float radius, Icon fallback);
 void canvas_brand_logo(Canvas *canvas, Rect rect);
 void canvas_brand_icon_pixels(unsigned size, uint32_t *argb);

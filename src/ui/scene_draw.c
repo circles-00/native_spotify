@@ -993,8 +993,16 @@ static void player(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     button(scene, canvas, HIT_PREVIOUS, NULL, ICON_PREVIOUS, false, DARK_CHROME, 18, true);
-    button(scene, canvas, HIT_PLAY, NULL, view->playback.playing ? ICON_PAUSE : ICON_PLAY, true, DARK_CHROME,
-           18, false);
+
+    if (view->playback_preparing) {
+        Rect play_r = scene->hits[HIT_PLAY].rect;
+        canvas->box(canvas->context, play_r, play_r.h * 0.5f, WHITE);
+        canvas_spinner(canvas, (Rect){play_r.x + 7, play_r.y + 7, 18, 18}, scene->play_spin, DARK_BODY);
+    } else {
+        button(scene, canvas, HIT_PLAY, NULL, view->playback.playing ? ICON_PAUSE : ICON_PLAY, true,
+               DARK_CHROME, 18, false);
+    }
+
     button(scene, canvas, HIT_NEXT, NULL, ICON_NEXT, false, DARK_CHROME, 18, true);
     button(scene, canvas, HIT_MUTE, NULL, scene->draft.volume == 0 && scene->hits[HIT_MUTE].enabled ? ICON_MUTE : ICON_VOLUME,
            false, DARK_CHROME, 17, true);

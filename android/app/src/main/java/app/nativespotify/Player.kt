@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -425,14 +426,23 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                         Core.action(BuildConfig.ACTION_PREVIOUS)
                     }
                     Box(Modifier.size(68.dp).clip(CircleShape).background(Palette.text)
-                        .clickable(role = Role.Button) { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) }
+                        .clickable(enabled = !core.playbackPreparing, role = Role.Button) { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) }
                         .semantics { contentDescription = when {
+                            core.playbackPreparing -> "Preparing playback"
                             playback.changingTrack -> "Switching track"
                             playback.playing -> "Pause"
                             else -> "Play"
                         } },
                         contentAlignment = Alignment.Center) {
-                        DesktopIcon(if (playback.playing) BuildConfig.ICON_PAUSE else BuildConfig.ICON_PLAY, 28.dp, Color.Black)
+                        if (core.playbackPreparing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                color = Color.Black,
+                                strokeWidth = 2.8.dp,
+                            )
+                        } else {
+                            DesktopIcon(if (playback.playing) BuildConfig.ICON_PAUSE else BuildConfig.ICON_PLAY, 28.dp, Color.Black)
+                        }
                     }
                     IconControl(BuildConfig.ICON_NEXT, "Next", 30.dp, Palette.text, enabled = hasTrack && playback.canNext) {
                         Core.action(BuildConfig.ACTION_NEXT)

@@ -104,6 +104,18 @@ void canvas_refresh_icon(Canvas *canvas, Rect rect, float angle, Color color) {
     path(canvas, rect, head, 3, false, false, color);
 }
 
+void canvas_spinner(Canvas *canvas, Rect rect, float angle, Color color) {
+    Point arc[20];
+    const float sweep = 4.4f;
+
+    for (unsigned i = 0; i < 20; ++i) {
+        float a = angle + sweep * ((float)i / 19.0f);
+        arc[i] = (Point){12.0f + cosf(a) * 8.0f, 12.0f + sinf(a) * 8.0f};
+    }
+
+    path(canvas, rect, arc, 20, false, false, color);
+}
+
 void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
     float weight = stroke_weight(rect);
 

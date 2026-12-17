@@ -367,6 +367,8 @@ typedef struct {
     bool builder_loading;
     bool refreshing;
     float refresh_spin;
+    bool play_preparing;
+    float play_spin;
     bool client_id_synced;
     float input_click_x;
     bool input_click_pending;

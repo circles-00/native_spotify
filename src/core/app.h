@@ -191,6 +191,7 @@ typedef struct {
     unsigned session_revision;
     unsigned playback_revision;
     bool changing_track;
+    bool playback_preparing;
     bool seeking;
     unsigned devices_revision;
     bool authenticated;

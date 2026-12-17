@@ -569,6 +569,7 @@ class MainActivity : ComponentActivity() {
                             image = playback.artwork,
                             nextTrack = core.queue.items.firstOrNull(),
                             playing = playback.playing,
+                            preparing = core.playbackPreparing,
                             liked = playback.liked,
                             canLike = playback.item() != null,
                             progress = if (playback.durationMs > 0) position.toFloat() / playback.durationMs else 0f,

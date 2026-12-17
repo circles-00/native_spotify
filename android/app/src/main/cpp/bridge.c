@@ -1030,6 +1030,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_bool(doc, root, "authenticated", view->authenticated);
     yyjson_mut_obj_add_bool(doc, root, "connecting", view->connecting);
     yyjson_mut_obj_add_bool(doc, root, "loadingIntro", view->loading_intro);
+    yyjson_mut_obj_add_bool(doc, root, "playbackPreparing", view->playback_preparing);
     yyjson_mut_obj_add_str(doc, root, "status", view->status);
     yyjson_mut_obj_add_str(doc, root, "clientId", view->settings.client_id);
     yyjson_mut_obj_add_uint(doc, root, "session", view->session_revision);

@@ -195,7 +195,7 @@ internal data class PlaylistAdditionInfo(val playlistId: String, val trackId: St
 
 internal data class CoreState(
     val started: Boolean = false, val authenticated: Boolean = false, val connecting: Boolean = false,
-    val loadingIntro: Boolean = true, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false,
+    val loadingIntro: Boolean = true, val playbackPreparing: Boolean = false, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false,
     val profile: CoreProfile = CoreProfile(), val savedTracks: Page = Page(), val savedAlbums: Page = Page(),
     val playlistsPage: Page = Page(), val recent: List<Item> = emptyList(), val recentLoaded: Boolean = false,
     val recentPermissionRequired: Boolean = false,
@@ -273,6 +273,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         authenticated = root.optBoolean("authenticated"),
         connecting = root.optBoolean("connecting"),
         loadingIntro = root.optBoolean("loadingIntro"),
+        playbackPreparing = root.optBoolean("playbackPreparing"),
         status = root.optString("status"),
         clientId = root.optString("clientId"),
         session = root.optInt("session"),

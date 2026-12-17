@@ -56,7 +56,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -466,6 +468,7 @@ internal fun MiniPlayer(
     image: String,
     nextTrack: Item?,
     playing: Boolean,
+    preparing: Boolean,
     liked: Boolean,
     canLike: Boolean,
     progress: Float,
@@ -683,11 +686,25 @@ internal fun MiniPlayer(
                 Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = toggle)
-                    .semantics { contentDescription = if (playing) "Pause" else "Play" },
+                    .clickable(enabled = !preparing, role = Role.Button, onClick = toggle)
+                    .semantics {
+                        contentDescription = when {
+                            preparing -> "Preparing playback"
+                            playing -> "Pause"
+                            else -> "Play"
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                DesktopIcon(if (playing) BuildConfig.ICON_PAUSE else BuildConfig.ICON_PLAY, 26.dp, Palette.text)
+                if (preparing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Palette.text,
+                        strokeWidth = 2.4.dp,
+                    )
+                } else {
+                    DesktopIcon(if (playing) BuildConfig.ICON_PAUSE else BuildConfig.ICON_PLAY, 26.dp, Palette.text)
+                }
             }
         }
 
