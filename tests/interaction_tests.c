@@ -1392,7 +1392,7 @@ static void check_text_center(const uint32_t *pixels, unsigned stride, Rect rect
     for (unsigned y = (unsigned)rect.y + 6; y < (unsigned)(rect.y + rect.h) - 6; ++y) {
         for (unsigned x = (unsigned)rect.x + 24; x < (unsigned)(rect.x + rect.w) - 24; ++x) {
             uint32_t pixel = pixels[y * stride + x] & 0xffffff;
-            bool ink = dark ? pixel < 0x404040 : pixel > 0xeeeeee;
+            bool ink = dark ? pixel < 0x404040 : pixel > 0xd0d0d0;
             if (!ink) {
                 continue;
             }
@@ -3150,7 +3150,7 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
     for (unsigned i = 0; i < 64 * 64; ++i) {
         uint32_t rgb = icon_pixels[i] & 0xffffffu;
 
-        if (rgb == 0x7c3aedu && (icon_pixels[i] >> 24) == 255) {
+        if (rgb == DARK_BRAND && (icon_pixels[i] >> 24) == 255) {
             has_purple = true;
         }
 

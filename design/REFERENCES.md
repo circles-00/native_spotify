@@ -58,15 +58,16 @@ uses a hard-edged region for rounded artwork.
 
 Desktop and Android share the sRGB colors in [dark_palette.h](../src/ui/dark_palette.h).
 Following [Material’s dark theme guidance](https://m2.material.io/design/color/dark-theme.html),
-raised surfaces get lighter. We chose low-chroma violet neutrals to leave room for
-cover art and stronger lavender controls. The surface steps use approximate
-[OKLCH lightness](https://www.w3.org/TR/css-color-4/#ok-lab) values of 25.5% for
-the page, 29.5% for navigation and playback, 34.5% for cards, 36.5% for sheets
-and 40.5% for hover. These values are design choices.
+the base canvas sits near Material’s `#121212` luminance (`#121118`) and raised
+surfaces step lighter in perceptually uniform [OKLCH lightness](https://www.w3.org/TR/css-color-4/#ok-lab):
+18.2% for the page, 20.8% for navigation and playback, 23.8% for cards, 25.8%
+for sheets and 28.4% for hover, all with a low-chroma violet undertone (hue
+296°). Primary text uses soft off-white `#e2e1e7` (OKLCH L ≈ 91.2%) rather than
+pure white to reduce dark-mode halation and eye strain.
 
-Use lavender `#c9aeff` on dark surfaces and `#ddd3ff` for emphasis. Use dark
-icons on lavender fills. Deep violet `#7c3aed` carries near-white text on primary
-buttons. Its hover color stays dark enough to preserve label contrast.
+Use amethyst `#ae8cf2` on dark surfaces and `#c6acff` for emphasis, with dark
+icons on accent fills. Deep royal violet `#6c33c0` carries `#e2e1e7` text on
+primary buttons, with `#7842cf` on hover preserving ≥ 4.5∶1 label contrast.
 
 The interaction suite checks selected opaque pairs using WCAG 2.2 relative
 luminance, with [4.5∶1 for normal text](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
