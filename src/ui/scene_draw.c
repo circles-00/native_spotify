@@ -582,8 +582,8 @@ static void sidebar(Scene *scene, const View *view, Canvas *canvas) {
         return;
     }
 
-    if (view->playlists.loading) {
-        for (unsigned i = 0; i < 4; ++i) {
+    if (view->playlists.loading || (!view->playlists.loaded && !scene->library_filter[0])) {
+        for (unsigned i = 0; i < 6; ++i) {
             Rect row = {11, scene->library_rows.y + i * LIBRARY_ROW_HEIGHT, bounds.w - 22,
                         LIBRARY_ROW_HEIGHT};
             skeleton_row(canvas, row, 7, 39, 56);

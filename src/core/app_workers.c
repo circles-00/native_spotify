@@ -296,7 +296,7 @@ static void session_started(Spotify *spotify, unsigned session) {
     if (current) {
         app_state.view.authenticated = true;
         app_state.view.connecting = false;
-        app_state.view.loading_intro = true;
+        app_state.view.loading_intro = false;
         app_state.startup_home_done = false;
         app_state.startup_library_done = false;
         app_state.view.status[0] = 0;

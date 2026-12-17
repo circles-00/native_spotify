@@ -190,6 +190,24 @@ internal fun homeShortcuts(playlists: List<Item>): List<Shortcut> {
 }
 
 @Composable
+private fun QuickTileSkeleton(modifier: Modifier) {
+    Row(
+        modifier.height(56.dp).clip(RoundedCornerShape(6.dp)).background(Palette.tile),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(56.dp).background(Palette.hover))
+        Box(
+            Modifier
+                .padding(horizontal = 10.dp)
+                .fillMaxWidth(0.68f)
+                .height(13.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Palette.hover),
+        )
+    }
+}
+
+@Composable
 private fun QuickTile(shortcut: Shortcut, modifier: Modifier, select: () -> Unit) {
     val title = when (shortcut) {
         Shortcut.LikedSongs -> "Liked Songs"
@@ -304,20 +322,33 @@ internal fun HomeScreen(
     }
 
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(shortcuts.chunked(2)) { row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { shortcut ->
-                    QuickTile(shortcut, Modifier.weight(1f)) {
-                        when (shortcut) {
-                            Shortcut.LikedSongs -> openLiked()
-                            is Shortcut.Open -> open(shortcut.item)
-                            is Shortcut.Tab -> openTab(shortcut.tab)
+        if (!core.playlistsPage.loaded && core.playlistsPage.items.isEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickTile(Shortcut.LikedSongs, Modifier.weight(1f), openLiked)
+                    QuickTileSkeleton(Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickTileSkeleton(Modifier.weight(1f))
+                    QuickTileSkeleton(Modifier.weight(1f))
+                }
+            }
+        } else {
+            items(shortcuts.chunked(2)) { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { shortcut ->
+                        QuickTile(shortcut, Modifier.weight(1f)) {
+                            when (shortcut) {
+                                Shortcut.LikedSongs -> openLiked()
+                                is Shortcut.Open -> open(shortcut.item)
+                                is Shortcut.Tab -> openTab(shortcut.tab)
+                            }
                         }
                     }
-                }
 
-                if (row.size == 1) {
-                    Spacer(Modifier.weight(1f))
+                    if (row.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }

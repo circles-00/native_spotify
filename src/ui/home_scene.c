@@ -12,6 +12,41 @@ static void place(Scene *scene, HitId id, Rect rect) {
         (Hit){rect, rect.y + rect.h > scene->content.y && rect.y < scene->content.y + scene->content.h};
 }
 
+static bool shelf_loading(const View *view, unsigned shelf) {
+    if (shelf == 5) {
+        return !view->recent_loaded && !view->recent_permission_required;
+    }
+
+    if (shelf == 6) {
+        return !view->library_loaded[2];
+    }
+
+    if (shelf == 7) {
+        return !view->library_loaded[1];
+    }
+
+    return false;
+}
+
+static unsigned home_shelf_columns(float width) {
+    unsigned shelf_columns = (unsigned)((width + 16) / 146);
+
+    if (shelf_columns < 2) {
+        shelf_columns = 2;
+    }
+
+    if (shelf_columns > HOME_SHELF_COLUMNS) {
+        shelf_columns = HOME_SHELF_COLUMNS;
+    }
+
+    return shelf_columns;
+}
+
+static float home_card_width(float width, unsigned shelf_columns) {
+    float card = (width + 16) / shelf_columns;
+    return card > 212 ? 212 : card;
+}
+
 static unsigned quick_count(const View *view) {
     unsigned playlists = view->library[2].count;
 
@@ -29,28 +64,17 @@ void home_scene_layout(Scene *scene, const View *view) {
     unsigned count = quick_count(view);
     float tile = (width - (columns - 1) * 10) / columns;
     float shelf_y = 60 + ((count + columns - 1) / columns) * 64 + 18;
-    unsigned shelf_columns = (unsigned)((width + 16) / 146);
-
-    if (shelf_columns < 2) {
-        shelf_columns = 2;
-    }
-
-    if (shelf_columns > HOME_SHELF_COLUMNS) {
-        shelf_columns = HOME_SHELF_COLUMNS;
-    }
+    unsigned shelf_columns = home_shelf_columns(width);
 
     // Align outer artwork edges with the shortcuts. The 8 px hover padding sits outside the artwork.
-    float card = (width + 16) / shelf_columns;
-
-    if (card > 212) {
-        card = 212;
-    }
+    float card = home_card_width(width, shelf_columns);
 
     float headings[HOME_SHELF_COUNT];
 
     for (unsigned shelf = 0; shelf < HOME_SHELF_COUNT; ++shelf) {
         bool optional = shelf <= 4;
         bool has_items = scene_home_item(view, shelf * HOME_SHELF_COLUMNS) != NULL;
+        bool loading = !has_items && shelf_loading(view, shelf);
 
         if (optional && !has_items) {
             headings[shelf] = -10000.0f;
@@ -58,7 +82,7 @@ void home_scene_layout(Scene *scene, const View *view) {
         }
 
         headings[shelf] = shelf_y;
-        shelf_y += has_items ? card + 103 : 60;
+        shelf_y += (has_items || loading) ? card + 103 : 60;
     }
 
     scene->home_extent = shelf_y;
@@ -133,6 +157,15 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
         Rect rect = scene->hits[id].rect;
         const CatalogItem *item = scene_home_quick_item(view, i);
+
+        if (i > 0 && !item && !view->library_loaded[2]) {
+            canvas->box(canvas->context, rect, 8, DARK_TILE);
+            canvas->box(canvas->context, (Rect){rect.x, rect.y, 56, 56}, 8, DARK_HOVER);
+            canvas->box(canvas->context, (Rect){rect.x + 68, rect.y + 21, (rect.w - 86) * 0.62f, 13}, 6,
+                        DARK_HOVER);
+            continue;
+        }
+
         canvas->box(canvas->context, rect, 8, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
         canvas_cover(canvas, item ? item->artwork : NULL, (Rect){rect.x, rect.y, 56, 56}, 8,
                      item ? ICON_PLAYLIST : icons[i < 4 ? i : 2]);
@@ -157,6 +190,9 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                                                   "Your playlists will appear here.",
                                                   "Save albums to find them here."};
 
+    unsigned shelf_columns = home_shelf_columns(width);
+    float card = home_card_width(width, shelf_columns);
+
     for (unsigned shelf = 0; shelf < HOME_SHELF_COUNT; ++shelf) {
         float top = scene->home_headings[shelf];
 
@@ -167,7 +203,25 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         label(canvas, titles[shelf], (Rect){x, top, width - 82, 24}, 20, TEXT_BOLD, DARK_TEXT);
 
         if (!scene_home_item(view, shelf * HOME_SHELF_COLUMNS)) {
-            label(canvas, empty[shelf], (Rect){x, top + 24, width, 23}, 12, 0, DARK_MUTED);
+            if (shelf_loading(view, shelf)) {
+                float art = card - 16;
+
+                for (unsigned i = 0; i < shelf_columns; ++i) {
+                    Rect rect = {x - 8 + i * card, top + 28, card, card + 46};
+
+                    if (rect.y + rect.h <= bounds.y || rect.y >= bounds.y + bounds.h) {
+                        continue;
+                    }
+
+                    canvas->box(canvas->context, (Rect){rect.x + 8, rect.y + 8, art, art}, 8, DARK_TILE);
+                    canvas->box(canvas->context, (Rect){rect.x + 8, rect.y + art + 18, art * 0.72f, 12}, 6,
+                                DARK_TILE);
+                    canvas->box(canvas->context, (Rect){rect.x + 8, rect.y + art + 36, art * 0.48f, 10}, 5,
+                                DARK_HOVER);
+                }
+            } else {
+                label(canvas, empty[shelf], (Rect){x, top + 24, width, 23}, 12, 0, DARK_MUTED);
+            }
         }
     }
 
