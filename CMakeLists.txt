@@ -65,6 +65,9 @@ add_custom_command(
 add_library(presentation STATIC
   src/ui/controller.c
   src/ui/scene.c
+  src/ui/scene_geometry.c
+  src/ui/scene_lists.c
+  src/ui/scene_layout.c
   src/ui/scene_actions.c
   src/ui/scene_controls.c
   src/ui/scene_dialogs.c
