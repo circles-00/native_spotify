@@ -82,6 +82,8 @@ add_library(presentation STATIC
   src/ui/collection_scene.c
   src/ui/settings_scene.c
   src/ui/builder_scene.c
+  src/ui/builder_layout.c
+  src/ui/builder_draw.c
   src/ui/scroll.c
   src/ui/icons.c
   src/ui/canvas_raster.c
