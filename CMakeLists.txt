@@ -25,6 +25,12 @@ add_library(core STATIC
   src/core/artwork.c
   src/core/engine.c
   src/core/app.c
+  src/core/app_settings.c
+  src/core/app_restore.c
+  src/core/app_commands.c
+  src/core/app_poll.c
+  src/core/app_items.c
+  src/core/app_view.c
   src/core/app_content.c
   src/core/app_queue.c
   src/core/app_workers.c
