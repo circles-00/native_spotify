@@ -1,24 +1,7 @@
-#define COBJMACROS
-
 #include "win32_window_internal.h"
-#include "app.h"
-#include "app_name.h"
-#include "canvas.h"
-#include "controller.h"
 #include "dark_palette.h"
-#include "mini_player.h"
-#include "platform.h"
-#include "ui.h"
-#include "win32_canvas.h"
-#include "win32_media.h"
 
-#include <windows.h>
 #include <windowsx.h>
-#include <dwmapi.h>
-#include <shobjidl.h>
-#include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
 
 WindowState *win32_window_state(void) {
     static WindowState state = {.dpi = 96, .scene_scale = 1.0f};
@@ -26,19 +9,19 @@ WindowState *win32_window_state(void) {
 }
 
 int win32_scale(float value) {
-    WindowState *main_window = win32_window_state();
+    const WindowState *main_window = win32_window_state();
 
     return (int)(value * main_window->dpi / 96 + .5f);
 }
 
 float win32_logical(int value) {
-    WindowState *main_window = win32_window_state();
+    const WindowState *main_window = win32_window_state();
 
     return (float)value / main_window->scene_scale;
 }
 
 static Rect caption_rect(CaptionButton button) {
-    WindowState *main_window = win32_window_state();
+    const WindowState *main_window = win32_window_state();
 
     Rect header = main_window->controller.scene.header;
     return (Rect){header.w - (CAPTION_CLOSE - button + 1) * CAPTION_BUTTON_WIDTH,
@@ -46,7 +29,7 @@ static Rect caption_rect(CaptionButton button) {
 }
 
 CaptionButton win32_caption_hit(float x, float y) {
-    WindowState *main_window = win32_window_state();
+    const WindowState *main_window = win32_window_state();
 
     if (!main_window->lyrics_fullscreen) {
         for (CaptionButton button = CAPTION_MINIMIZE; button <= CAPTION_CLOSE; ++button) {
@@ -65,7 +48,7 @@ int win32_top_frame(UINT window_dpi) {
 }
 
 LRESULT win32_frame_hit(HWND hwnd, LPARAM position) {
-    WindowState *main_window = win32_window_state();
+    const WindowState *main_window = win32_window_state();
 
     if (main_window->lyrics_fullscreen) {
         return HTCLIENT;
@@ -97,13 +80,14 @@ LRESULT win32_frame_hit(HWND hwnd, LPARAM position) {
     const Scene *scene = &main_window->controller.scene;
     float x = win32_logical(point.x), y = win32_logical(point.y);
 
-    if (!scene_contains(scene->header, x, y) || win32_caption_hit(x, y) || scene->menu.open || scene->setup_popup) {
+    if (!scene_contains(scene->header, x, y) || win32_caption_hit(x, y) || scene->menu.open ||
+        scene->setup_popup) {
         return HTCLIENT;
     }
 
     const HitId controls[] = {HIT_MIX_BUILDER, HIT_LIBRARY_COLLAPSE, HIT_REFRESH, HIT_PLAYLISTS, HIT_ALBUMS,
-                              HIT_ARTISTS, HIT_TRACKS, HIT_BACK, HIT_FORWARD, HIT_TOP_HOME, HIT_SEARCH,
-                              HIT_PLAYING_ON, HIT_FRIENDS, HIT_PROFILE};
+                              HIT_ARTISTS,     HIT_TRACKS,           HIT_BACK,    HIT_FORWARD,   HIT_TOP_HOME,
+                              HIT_SEARCH,      HIT_PLAYING_ON,       HIT_FRIENDS, HIT_PROFILE};
 
     for (unsigned i = 0; i < ARRAYSIZE(controls); ++i) {
         if (scene_contains(scene->hits[controls[i]].rect, x, y)) {
@@ -115,7 +99,7 @@ LRESULT win32_frame_hit(HWND hwnd, LPARAM position) {
 }
 
 static void draw_caption(HWND hwnd, Canvas *canvas) {
-    WindowState *main_window = win32_window_state();
+    const WindowState *main_window = win32_window_state();
 
     if (main_window->lyrics_fullscreen) {
         return;
@@ -126,7 +110,8 @@ static void draw_caption(HWND hwnd, Canvas *canvas) {
     for (CaptionButton button = CAPTION_MINIMIZE; button <= CAPTION_CLOSE; ++button) {
         Rect rect = caption_rect(button);
 
-        if (main_window->caption_hover == button && (!main_window->caption_pressed || main_window->caption_pressed == button)) {
+        if (main_window->caption_hover == button &&
+            (!main_window->caption_pressed || main_window->caption_pressed == button)) {
             Color fill = button == CAPTION_CLOSE ? (main_window->caption_pressed ? 0xb61723 : 0xc42b36)
                                                  : (main_window->caption_pressed ? DARK_CONTROL : DARK_HOVER);
             canvas->box(context, rect, 6, fill);
@@ -139,7 +124,8 @@ static void draw_caption(HWND hwnd, Canvas *canvas) {
             canvas->box(context, (Rect){x - 5, y, 10, 1}, 0, ink);
         } else if (button == CAPTION_MAXIMIZE) {
             if (IsZoomed(hwnd)) {
-                Point back[] = {{x - 2, y - 4}, {x - 2, y - 6}, {x + 6, y - 6}, {x + 6, y + 2}, {x + 4, y + 2}};
+                Point back[] = {
+                    {x - 2, y - 4}, {x - 2, y - 6}, {x + 6, y - 6}, {x + 6, y + 2}, {x + 4, y + 2}};
                 Point front[] = {{x - 5, y - 3}, {x + 3, y - 3}, {x + 3, y + 5}, {x - 5, y + 5}};
                 canvas->path(context, back, ARRAYSIZE(back), false, false, 1, ink);
                 canvas->path(context, front, ARRAYSIZE(front), true, false, 1, ink);
@@ -156,12 +142,16 @@ static void draw_caption(HWND hwnd, Canvas *canvas) {
     }
 }
 
+static float client_scale(RECT client, UINT dpi) {
+    return scene_view_scale((float)client.right, (float)client.bottom, (float)dpi / 96);
+}
+
 void win32_layout(void) {
     WindowState *main_window = win32_window_state();
 
     RECT client;
     GetClientRect(main_window->window, &client);
-    main_window->scene_scale = scene_view_scale((float)client.right, (float)client.bottom, (float)main_window->dpi / 96);
+    main_window->scene_scale = client_scale(client, main_window->dpi);
     ui_controller_layout(&main_window->controller, win32_logical(client.right), win32_logical(client.bottom));
 }
 
@@ -228,16 +218,20 @@ void win32_paint(HWND hwnd) {
 
     Canvas canvas;
     main_window->backend.native_text = true;
-    main_window->scene_scale = scene_view_scale((float)client.right, (float)client.bottom, (float)main_window->dpi / 96);
-    windows_canvas_begin(&main_window->backend, &main_window->paint_buffer, main_window->scene_scale, &canvas);
+    main_window->scene_scale = client_scale(client, main_window->dpi);
+    windows_canvas_begin(&main_window->backend, &main_window->paint_buffer, main_window->scene_scale,
+                         &canvas);
 
-    if (main_window->controller.scene.animating && !ui_controller_tick(&main_window->controller, GetTickCount64()) && main_window->timer_active) {
+    if (main_window->controller.scene.animating &&
+        !ui_controller_tick(&main_window->controller, GetTickCount64()) && main_window->timer_active) {
         KillTimer(hwnd, 1);
         main_window->timer_active = false;
     }
 
-    ui_controller_draw(&main_window->controller, win32_logical(client.right), win32_logical(client.bottom), &canvas);
+    ui_controller_draw(&main_window->controller, win32_logical(client.right), win32_logical(client.bottom),
+                       &canvas);
     draw_caption(hwnd, &canvas);
-    main_window->painted = BitBlt(screen, 0, 0, client.right, client.bottom, main_window->paint_buffer.dc, 0, 0, SRCCOPY) != 0;
+    main_window->painted =
+        BitBlt(screen, 0, 0, client.right, client.bottom, main_window->paint_buffer.dc, 0, 0, SRCCOPY) != 0;
     EndPaint(hwnd, &state);
 }

@@ -1,24 +1,8 @@
-#define COBJMACROS
-
 #include "win32_window_internal.h"
-#include "app.h"
 #include "app_name.h"
-#include "canvas.h"
-#include "controller.h"
-#include "dark_palette.h"
 #include "mini_player.h"
-#include "platform.h"
-#include "ui.h"
-#include "win32_canvas.h"
-#include "win32_media.h"
 
-#include <windows.h>
 #include <windowsx.h>
-#include <dwmapi.h>
-#include <shobjidl.h>
-#include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
 
 static MiniPlayer mini;
 static WindowsCanvas mini_backend;
@@ -190,8 +174,7 @@ LRESULT CALLBACK win32_mini_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         InvalidateRect(hwnd, NULL, FALSE);
         return 0;
     case WM_LBUTTONUP: {
-        bool close =
-            mini_player_release(&mini, GET_X_LPARAM(lparam) / factor, GET_Y_LPARAM(lparam) / factor);
+        bool close = mini_player_release(&mini, GET_X_LPARAM(lparam) / factor, GET_Y_LPARAM(lparam) / factor);
         ReleaseCapture();
 
         if (close) {
@@ -212,7 +195,8 @@ LRESULT CALLBACK win32_mini_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
     case WM_KEYDOWN: {
         SceneKey key;
 
-        if (win32_mapped_key(wparam, &key) && ((key != KEY_ENTER && key != KEY_SPACE) || !(lparam & (1L << 30)))) {
+        if (win32_mapped_key(wparam, &key) &&
+            ((key != KEY_ENTER && key != KEY_SPACE) || !(lparam & (1L << 30)))) {
             if (mini_player_key(&mini, key, GetKeyState(VK_SHIFT) < 0)) {
                 win32_close_mini();
             } else {
@@ -263,9 +247,10 @@ void win32_sync_mini_window(void) {
     GetMonitorInfoW(MonitorFromWindow(main_window->window, MONITOR_DEFAULTTONEAREST), &monitor);
     int width = win32_scale(MINI_WIDTH);
     int height = win32_scale(MINI_HEIGHT);
-    main_window->mini_window = CreateWindowExW(
-        extended, MINI_CLASS, L"" NATIVE_APP_NAME, style, monitor.rcWork.right - width - win32_scale(20),
-        monitor.rcWork.bottom - height - win32_scale(20), width, height, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    main_window->mini_window = CreateWindowExW(extended, MINI_CLASS, L"" NATIVE_APP_NAME, style,
+                                               monitor.rcWork.right - width - win32_scale(20),
+                                               monitor.rcWork.bottom - height - win32_scale(20), width,
+                                               height, NULL, NULL, GetModuleHandleW(NULL), NULL);
 
     if (!main_window->mini_window) {
         mini_player_destroy(&mini);

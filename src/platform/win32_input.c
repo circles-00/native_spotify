@@ -1,24 +1,8 @@
-#define COBJMACROS
-
 #include "win32_window_internal.h"
 #include "app.h"
-#include "app_name.h"
-#include "canvas.h"
-#include "controller.h"
-#include "dark_palette.h"
-#include "mini_player.h"
-#include "platform.h"
 #include "ui.h"
-#include "win32_canvas.h"
-#include "win32_media.h"
 
-#include <windows.h>
 #include <windowsx.h>
-#include <dwmapi.h>
-#include <shobjidl.h>
-#include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
 
 static bool tracking;
 static wchar_t pending_surrogate;
@@ -41,10 +25,12 @@ void win32_animate(void) {
             if (GetWindowPlacement(main_window->window, &windowed_placement) &&
                 GetMonitorInfoW(MonitorFromWindow(main_window->window, MONITOR_DEFAULTTONEAREST), &monitor)) {
                 windowed_style = GetWindowLongPtrW(main_window->window, GWL_STYLE);
-                SetWindowLongPtrW(main_window->window, GWL_STYLE, windowed_style & ~(LONG_PTR)WS_OVERLAPPEDWINDOW);
+                SetWindowLongPtrW(main_window->window, GWL_STYLE,
+                                  windowed_style & ~(LONG_PTR)WS_OVERLAPPEDWINDOW);
                 RECT bounds = monitor.rcMonitor;
-                SetWindowPos(main_window->window, HWND_TOP, bounds.left, bounds.top, bounds.right - bounds.left,
-                             bounds.bottom - bounds.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+                SetWindowPos(main_window->window, HWND_TOP, bounds.left, bounds.top,
+                             bounds.right - bounds.left, bounds.bottom - bounds.top,
+                             SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
             } else {
                 windowed_style = 0;
             }
@@ -64,10 +50,15 @@ void win32_animate(void) {
     InvalidateRect(main_window->window, NULL, FALSE);
 }
 
+static void refresh_layout(void) {
+    win32_layout();
+    win32_animate();
+}
+
 static void apply_cursor(void) {
     WindowState *main_window = win32_window_state();
 
-    UiCursor cursor = ui_controller_cursor(&main_window->controller);
+    const UiCursor cursor = ui_controller_cursor(&main_window->controller);
     LPCWSTR resource = cursor == UI_CURSOR_IBEAM    ? IDC_IBEAM
                        : cursor == UI_CURSOR_HAND   ? IDC_HAND
                        : cursor == UI_CURSOR_RESIZE ? IDC_SIZEWE
@@ -245,13 +236,15 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         bool cursor_changed = false;
-        bool changed = ui_controller_motion(&main_window->controller, x, y, GetTickCount64(), &cursor_changed);
+        bool changed =
+            ui_controller_motion(&main_window->controller, x, y, GetTickCount64(), &cursor_changed);
 
         if (cursor_changed) {
             apply_cursor();
         }
 
-        if (changed || (main_window->controller.scene.animating && GetTickCount64() >= main_window->controller.scene.last_ms + 14)) {
+        if (changed || (main_window->controller.scene.animating &&
+                        GetTickCount64() >= main_window->controller.scene.last_ms + 14)) {
             win32_animate();
         }
 
@@ -268,12 +261,12 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_RBUTTONDOWN:
         ui_controller_context_press(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)),
                                     win32_logical(GET_Y_LPARAM(lparam)));
-        win32_layout();
-        win32_animate();
+        refresh_layout();
         return 0;
 
     case WM_LBUTTONDOWN:
-        main_window->caption_pressed = win32_caption_hit(win32_logical(GET_X_LPARAM(lparam)), win32_logical(GET_Y_LPARAM(lparam)));
+        main_window->caption_pressed =
+            win32_caption_hit(win32_logical(GET_X_LPARAM(lparam)), win32_logical(GET_Y_LPARAM(lparam)));
 
         if (main_window->caption_pressed) {
             main_window->caption_hover = main_window->caption_pressed;
@@ -282,8 +275,8 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
 
-        ui_controller_press(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)), win32_logical(GET_Y_LPARAM(lparam)),
-                            GetTickCount64());
+        ui_controller_press(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)),
+                            win32_logical(GET_Y_LPARAM(lparam)), GetTickCount64());
         SetFocus(hwnd);
         SetCapture(hwnd);
         win32_animate();
@@ -293,23 +286,24 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         if (main_window->caption_pressed) {
             CaptionButton pressed = main_window->caption_pressed;
             main_window->caption_pressed = CAPTION_NONE;
-            main_window->caption_hover = win32_caption_hit(win32_logical(GET_X_LPARAM(lparam)), win32_logical(GET_Y_LPARAM(lparam)));
+            main_window->caption_hover =
+                win32_caption_hit(win32_logical(GET_X_LPARAM(lparam)), win32_logical(GET_Y_LPARAM(lparam)));
             ReleaseCapture();
             InvalidateRect(hwnd, NULL, FALSE);
 
             if (pressed == main_window->caption_hover) {
-                const WPARAM commands[] = {0, SC_MINIMIZE, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, SC_CLOSE};
+                const WPARAM commands[] = {0, SC_MINIMIZE, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE,
+                                           SC_CLOSE};
                 PostMessageW(hwnd, WM_SYSCOMMAND, commands[pressed], 0);
             }
 
             return 0;
         }
 
-        ui_controller_release(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)), win32_logical(GET_Y_LPARAM(lparam)),
-                              GetTickCount64());
+        ui_controller_release(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)),
+                              win32_logical(GET_Y_LPARAM(lparam)), GetTickCount64());
         ReleaseCapture();
-        win32_layout();
-        win32_animate();
+        refresh_layout();
         return 0;
 
     case WM_CAPTURECHANGED:
@@ -343,8 +337,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
 
             if (shortcut == UI_SHORTCUT_PASTE_SEARCH) {
                 paste_search(hwnd);
-                win32_layout();
-                win32_animate();
+                refresh_layout();
                 return 0;
             }
 
@@ -354,16 +347,14 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
                 if (ui_controller_copy(&main_window->controller, selected, sizeof(selected),
                                        shortcut == UI_SHORTCUT_CUT_SEARCH)) {
                     copy_search(hwnd, selected);
-                    win32_layout();
-                    win32_animate();
+                    refresh_layout();
                 }
 
                 return 0;
             }
 
             if (shortcut == UI_SHORTCUT_HANDLED) {
-                win32_layout();
-                win32_animate();
+                refresh_layout();
                 return 0;
             }
         }
@@ -378,8 +369,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
 
         if (win32_mapped_key(wparam, &mapped)) {
             ui_controller_key_mods(&main_window->controller, mapped, shift, ctrl, GetTickCount64());
-            win32_layout();
-            win32_animate();
+            refresh_layout();
         }
 
         return 0;

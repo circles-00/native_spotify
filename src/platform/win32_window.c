@@ -4,21 +4,14 @@
 #include "app.h"
 #include "app_name.h"
 #include "canvas.h"
-#include "controller.h"
-#include "dark_palette.h"
-#include "mini_player.h"
-#include "platform.h"
 #include "ui.h"
-#include "win32_canvas.h"
 #include "win32_media.h"
 
-#include <windows.h>
 #include <windowsx.h>
 #include <dwmapi.h>
 #include <shobjidl.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wchar.h>
 
 static LONG wake_pending;
 
@@ -57,7 +50,7 @@ static HICON make_thumb_icon(Icon icon) {
         WindowsCanvas renderer = {0};
         Canvas canvas;
         windows_canvas_begin(&renderer, &buffer, 1.0f, &canvas);
-        canvas_icon(&canvas, icon, (Rect){0, 0, (float)width, (float)height}, 0xffffffffu);
+        canvas_icon(&canvas, icon, (Rect){0, 0, (float)width, (float)height}, UINT32_MAX);
 
         for (size_t i = 0; i < count; ++i) {
             uint32_t alpha = pixels[i] & 0xff;
@@ -123,14 +116,22 @@ static void update_thumb_buttons(void) {
     }
 
     if (!thumb_added) {
-        thumb_added = SUCCEEDED(ITaskbarList3_ThumbBarAddButtons(taskbar, main_window->window, THUMB_NEXT, buttons));
+        thumb_added =
+            SUCCEEDED(ITaskbarList3_ThumbBarAddButtons(taskbar, main_window->window, THUMB_NEXT, buttons));
 
         if (thumb_added) {
             thumb_state = state;
         }
-    } else if (state != thumb_state &&
-               SUCCEEDED(ITaskbarList3_ThumbBarUpdateButtons(taskbar, main_window->window, THUMB_NEXT, buttons))) {
+    } else if (state != thumb_state && SUCCEEDED(ITaskbarList3_ThumbBarUpdateButtons(
+                                           taskbar, main_window->window, THUMB_NEXT, buttons))) {
         thumb_state = state;
+    }
+}
+
+static void release_taskbar(void) {
+    if (taskbar) {
+        ITaskbarList3_Release(taskbar);
+        taskbar = NULL;
     }
 }
 
@@ -153,18 +154,14 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
     if (taskbar_created && message == taskbar_created) {
         thumb_added = false;
 
-        if (taskbar) {
-            ITaskbarList3_Release(taskbar);
-            taskbar = NULL;
-        }
+        release_taskbar();
 
         if (SUCCEEDED(CoCreateInstance(&CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER, &IID_ITaskbarList3,
                                        (void **)&taskbar))) {
             if (SUCCEEDED(ITaskbarList3_HrInit(taskbar))) {
                 update_thumb_buttons();
             } else {
-                ITaskbarList3_Release(taskbar);
-                taskbar = NULL;
+                release_taskbar();
             }
         }
 
@@ -311,8 +308,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
     case WM_GETMINMAXINFO: {
         RECT minimum = {0, 0, win32_scale(960), win32_scale(640)};
         AdjustWindowRectExForDpi(&minimum, WS_OVERLAPPEDWINDOW, FALSE, 0, main_window->dpi);
-        ((MINMAXINFO *)lparam)->ptMinTrackSize =
-            (POINT){minimum.right - minimum.left, minimum.bottom};
+        ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){minimum.right - minimum.left, minimum.bottom};
         return 0;
     }
 
@@ -334,10 +330,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
 
         win32_media_stop();
 
-        if (taskbar) {
-            ITaskbarList3_Release(taskbar);
-            taskbar = NULL;
-        }
+        release_taskbar();
 
         for (unsigned i = 0; i < THUMB_PAUSE_ICON; ++i) {
             if (thumb_icons[i]) {
@@ -402,8 +395,9 @@ int ui_run(bool smoke_test) {
         return 1;
     }
 
-    main_window->window = CreateWindowExW(0, type.lpszClassName, L"" NATIVE_APP_NAME, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                             CW_USEDEFAULT, win32_scale(1280), win32_scale(840), NULL, NULL, instance, NULL);
+    main_window->window =
+        CreateWindowExW(0, type.lpszClassName, L"" NATIVE_APP_NAME, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+                        CW_USEDEFAULT, win32_scale(1280), win32_scale(840), NULL, NULL, instance, NULL);
 
     if (!main_window->window) {
         return 1;
