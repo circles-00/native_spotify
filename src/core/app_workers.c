@@ -28,6 +28,11 @@ Lane app_lane_for(Action action) {
         return LANE_STATE;
     case ACTION_LYRICS:
         return LANE_LYRICS;
+    case ACTION_FRIENDS_LOGIN:
+    case ACTION_FRIENDS_FETCH:
+    case ACTION_FRIENDS_UNSUBSCRIBE:
+    case ACTION_FRIENDS_LOGOUT:
+        return LANE_FRIENDS;
     default:
         return LANE_CONTENT;
     }
@@ -66,9 +71,9 @@ static bool supersedes(Action queued, Action incoming) {
            (incoming == ACTION_HOME || incoming == ACTION_QUEUE_PANEL || incoming == ACTION_SEEK ||
             incoming == ACTION_VOLUME || incoming == ACTION_SYNC || incoming == ACTION_DEVICES ||
             incoming == ACTION_MORE || incoming == ACTION_QUEUE || incoming == ACTION_LYRICS ||
-            incoming == ACTION_PLAYBACK_FOLLOWUP || incoming == ACTION_SYNC_WEB ||
-            incoming == ACTION_REC_BUILD || incoming == ACTION_REC_SEED_SEARCH ||
-            incoming == ACTION_REC_SEED_OPEN);
+            incoming == ACTION_FRIENDS_FETCH || incoming == ACTION_PLAYBACK_FOLLOWUP ||
+            incoming == ACTION_SYNC_WEB || incoming == ACTION_REC_BUILD ||
+            incoming == ACTION_REC_SEED_SEARCH || incoming == ACTION_REC_SEED_OPEN);
 }
 
 static void run_job(Worker *worker, Job *job);
@@ -1161,9 +1166,99 @@ static void run_lyrics(const Job *job) {
     platform_unlock();
 }
 
+static void run_friends(const Job *job) {
+    if (job->action == ACTION_FRIENDS_UNSUBSCRIBE) {
+        friends_unsubscribe();
+        return;
+    }
+
+    if (job->action == ACTION_FRIENDS_LOGOUT) {
+        friends_logout();
+
+        platform_lock();
+        app_state.view.friends = (Friends){
+            .state = friends_available() ? FRIENDS_NEEDS_LOGIN : FRIENDS_ERROR,
+            .revision = app_state.view.friends.revision + 1,
+        };
+        app_state.next_friends_ms = 0;
+        platform_unlock();
+        return;
+    }
+
+    if (job->action == ACTION_FRIENDS_LOGIN) {
+        char error[160] = {0};
+        bool cancelled = false;
+
+        if (!friends_login(error, sizeof(error), &cancelled)) {
+            platform_lock();
+            app_state.view.friends.connected = false;
+
+            if (cancelled) {
+                app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+                app_state.view.friends.error[0] = '\0';
+            } else {
+                app_state.view.friends.state = FRIENDS_ERROR;
+                copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error),
+                          error[0] ? error : "Could not connect Listening Activity.");
+            }
+
+            ++app_state.view.friends.revision;
+            platform_unlock();
+            return;
+        }
+    }
+
+    Friends *fetched = calloc(1, sizeof(*fetched));
+
+    if (!fetched) {
+        platform_lock();
+        app_state.view.friends.state = FRIENDS_ERROR;
+        snprintf(app_state.view.friends.error, sizeof(app_state.view.friends.error),
+                 "Out of memory loading Friend Activity.");
+        ++app_state.view.friends.revision;
+        platform_unlock();
+        return;
+    }
+
+    platform_lock();
+    fetched->revision = app_state.view.friends.revision;
+    platform_unlock();
+
+    bool needs_login = false;
+    bool ok = friends_fetch(fetched, &needs_login);
+
+    platform_lock();
+
+    if (ok) {
+        app_state.view.friends = *fetched;
+        app_state.next_friends_ms = platform_milliseconds() + 60000;
+    } else if (needs_login) {
+        app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+        app_state.view.friends.connected = false;
+        app_state.view.friends.count = 0;
+        copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error), fetched->error);
+        ++app_state.view.friends.revision;
+        app_state.next_friends_ms = 0;
+    } else {
+        app_state.view.friends.state = FRIENDS_ERROR;
+        copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error), fetched->error);
+        ++app_state.view.friends.revision;
+        app_state.next_friends_ms = platform_milliseconds() + 60000;
+    }
+
+    platform_unlock();
+    free(fetched);
+}
+
 static void run_job(Worker *worker, Job *job) {
     if (job->action == ACTION_LYRICS) {
         run_lyrics(job);
+        return;
+    }
+
+    if (job->action == ACTION_FRIENDS_LOGIN || job->action == ACTION_FRIENDS_FETCH ||
+        job->action == ACTION_FRIENDS_UNSUBSCRIBE || job->action == ACTION_FRIENDS_LOGOUT) {
+        run_friends(job);
         return;
     }
 

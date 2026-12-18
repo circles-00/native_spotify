@@ -4,6 +4,7 @@ project(native_spotify VERSION 0.20.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 option(ENABLE_SANITIZERS "Enable address/undefined sanitizers" OFF)
+option(ENABLE_FRIENDS_BRIDGE "Enable librespot Rust FFI Friend Activity bridge" ON)
 
 add_library(yyjson STATIC vendor/yyjson/yyjson.c)
 target_include_directories(yyjson PUBLIC vendor/yyjson)
@@ -18,6 +19,7 @@ add_library(core STATIC
   src/core/recommend.c
   src/core/player.c
   src/core/lyrics.c
+  src/core/friends.c
   src/core/shazam.c
   src/core/api.c
   src/core/artwork.c
@@ -89,6 +91,27 @@ if(WIN32)
   target_sources(core PRIVATE src/platform/win32_system.c src/platform/win32_image.c src/platform/win32_engine.c)
   target_compile_definitions(core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0a00)
   target_link_libraries(core PUBLIC winhttp bcrypt advapi32 shell32 ws2_32 ole32 windowscodecs uuid)
+
+  if(ENABLE_FRIENDS_BRIDGE)
+    set(FRIENDS_BRIDGE_WIN_GNU_LIB
+        "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/x86_64-pc-windows-gnu/release/libfriends_bridge.a")
+    set(FRIENDS_BRIDGE_WIN_MSVC_LIB
+        "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/release/friends_bridge.lib")
+
+    if(EXISTS "${FRIENDS_BRIDGE_WIN_GNU_LIB}")
+      target_compile_definitions(core PRIVATE HAVE_FRIENDS_BRIDGE=1)
+      target_link_libraries(core PUBLIC
+        "${FRIENDS_BRIDGE_WIN_GNU_LIB}"
+        unwind crypt32 secur32 ncrypt ntdll userenv iphlpapi powrprof psapi pdh netapi32 oleaut32 propsys
+      )
+    elseif(EXISTS "${FRIENDS_BRIDGE_WIN_MSVC_LIB}")
+      target_compile_definitions(core PRIVATE HAVE_FRIENDS_BRIDGE=1)
+      target_link_libraries(core PUBLIC
+        "${FRIENDS_BRIDGE_WIN_MSVC_LIB}"
+        crypt32 secur32 ncrypt ntdll userenv iphlpapi powrprof psapi pdh netapi32 oleaut32 propsys
+      )
+    endif()
+  endif()
   set(NATIVE_UI src/platform/win32_window.c src/platform/win32_canvas.c src/platform/win32_media.c)
   set(NATIVE_RC "${CMAKE_CURRENT_BINARY_DIR}/native_spotify.rc")
   file(WRITE "${NATIVE_RC}" "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/native_spotify.ico\"\n")
@@ -113,7 +136,9 @@ if(WIN32)
   target_link_libraries(native_spotify PRIVATE presentation gdi32 user32 msimg32 dwmapi)
 
   if(ZIG_EXECUTABLE)
-    target_link_options(native_spotify PRIVATE -Wl,--subsystem,windows)
+    target_link_options(native_spotify PRIVATE -Wl,--subsystem,windows -Wl,--stack,8388608)
+  elseif(MSVC)
+    target_link_options(native_spotify PRIVATE /STACK:8388608)
   endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
@@ -135,6 +160,28 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(core PUBLIC PkgConfig::WEBP)
   endif()
 
+  if(ENABLE_FRIENDS_BRIDGE)
+    find_program(CARGO_EXECUTABLE NAMES cargo)
+    set(FRIENDS_BRIDGE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/Cargo.toml")
+    set(FRIENDS_BRIDGE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/debug/libfriends_bridge.a")
+
+    if(CARGO_EXECUTABLE AND EXISTS "${FRIENDS_BRIDGE_MANIFEST}")
+      add_custom_command(
+        OUTPUT "${FRIENDS_BRIDGE_LIB}"
+        COMMAND "${CARGO_EXECUTABLE}" build --offline --manifest-path "${FRIENDS_BRIDGE_MANIFEST}"
+        DEPENDS
+          "${FRIENDS_BRIDGE_MANIFEST}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/src/lib.rs"
+        COMMENT "Building Rust librespot friends_bridge static library"
+        VERBATIM
+      )
+      add_custom_target(friends_bridge_build DEPENDS "${FRIENDS_BRIDGE_LIB}")
+      add_dependencies(core friends_bridge_build)
+      target_compile_definitions(core PRIVATE HAVE_FRIENDS_BRIDGE=1)
+      target_link_libraries(core PUBLIC "${FRIENDS_BRIDGE_LIB}" ${CMAKE_DL_LIBS} m)
+    endif()
+  endif()
+
   set(NATIVE_UI src/platform/linux_window.c src/platform/linux_canvas.c src/platform/linux_media.c)
   add_executable(native_spotify src/main.c ${NATIVE_UI})
   target_link_libraries(native_spotify PRIVATE presentation PkgConfig::UI)
@@ -143,7 +190,7 @@ else()
 endif()
 
 install(TARGETS native_spotify RUNTIME DESTINATION .)
-install(FILES README.md LICENSE DESTINATION .)
+install(FILES README.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES vendor/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE)
 install(FILES assets/Inter-LICENSE.txt DESTINATION licenses RENAME Inter-LICENSE.txt)
 install(DIRECTORY docs DESTINATION .)

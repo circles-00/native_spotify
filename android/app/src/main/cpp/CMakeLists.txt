@@ -14,6 +14,7 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/recommend.c
     ${repo}/src/core/player.c
     ${repo}/src/core/lyrics.c
+    ${repo}/src/core/friends.c
     ${repo}/src/core/shazam.c
     ${repo}/src/core/api.c
     ${repo}/src/core/artwork.c
@@ -35,3 +36,9 @@ target_compile_options(native_spotify_android PRIVATE -ffunction-sections -fdata
 target_link_options(native_spotify_android PRIVATE -Wl,--gc-sections)
 set_target_properties(native_spotify_android PROPERTIES C_VISIBILITY_PRESET hidden)
 target_link_libraries(native_spotify_android PRIVATE m)
+
+set(FRIENDS_BRIDGE_LIB "${repo}/rust/friends_bridge/target/aarch64-linux-android/release/libfriends_bridge.a")
+if(EXISTS "${FRIENDS_BRIDGE_LIB}")
+    target_compile_definitions(native_spotify_android PRIVATE HAVE_FRIENDS_BRIDGE=1)
+    target_link_libraries(native_spotify_android PRIVATE "${FRIENDS_BRIDGE_LIB}" dl)
+endif()

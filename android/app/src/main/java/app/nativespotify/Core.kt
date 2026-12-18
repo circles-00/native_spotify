@@ -67,6 +67,12 @@ internal object NativeCore {
     external fun queueViewport(first: Int)
     external fun queueVisible(visible: Boolean)
     external fun lyricsVisible(visible: Boolean)
+    external fun friendsVisible(visible: Boolean)
+    external fun friendsLogin()
+    external fun friendsCancelLogin()
+    external fun friendsRefresh()
+    external fun friendsLogout()
+    external fun friendsPlay(index: Int): Boolean
     external fun playCollection(): Boolean
     external fun playList(): Boolean
     external fun playPopular(index: Int): Boolean
@@ -161,6 +167,76 @@ internal data class LyricLine(val timeMs: Int, val text: String)
 internal data class LyricsInfo(val state: Int = 0, val uri: String = "", val active: Int = -1, val text: String = "",
                                val lines: List<LyricLine> = emptyList())
 
+internal data class FriendActivityInfo(
+    val timestampMs: Long = 0L,
+    val isPlaying: Boolean = false,
+    val age: String = "",
+    val userName: String = "",
+    val userUri: String = "",
+    val userId: String = "",
+    val userImage: String = "",
+    val trackId: String = "",
+    val trackName: String = "",
+    val artistId: String = "",
+    val artistName: String = "",
+    val albumId: String = "",
+    val albumName: String = "",
+    val contextKind: Int = 0,
+    val contextId: String = "",
+    val contextName: String = "",
+    val trackImage: String = "",
+) {
+    fun trackItem(): Item? {
+        if (trackId.isEmpty()) {
+            return null
+        }
+
+        val json = JSONObject()
+            .put("kind", BuildConfig.ITEM_TRACK)
+            .put("id", trackId)
+            .put("title", trackName)
+            .put("detail", artistName)
+            .put("artistId", artistId)
+            .put("albumId", albumId)
+            .put("albumTitle", albumName)
+            .put("artwork", trackImage)
+            .put("playable", true)
+            .toString()
+
+        return itemFromJson(json)
+    }
+
+    fun artistItem(): Item? =
+        artistId.takeIf { it.isNotEmpty() }?.let { itemStub(BuildConfig.ITEM_ARTIST, it, artistName, "") }
+
+    fun albumItem(): Item? =
+        albumId.takeIf { it.isNotEmpty() }?.let { itemStub(BuildConfig.ITEM_ALBUM, it, albumName, trackImage) }
+
+    fun contextItem(): Item? {
+        if (contextId.isEmpty()) {
+            return null
+        }
+
+        if (contextKind != BuildConfig.ITEM_ALBUM &&
+            contextKind != BuildConfig.ITEM_PLAYLIST &&
+            contextKind != BuildConfig.ITEM_ARTIST) {
+            return null
+        }
+
+        val art = if (contextKind == BuildConfig.ITEM_ALBUM) trackImage else ""
+        return itemStub(contextKind, contextId, contextName, art)
+    }
+}
+
+internal data class FriendsInfo(
+    val available: Boolean = false,
+    val state: Int = BuildConfig.FRIENDS_IDLE,
+    val connected: Boolean = false,
+    val revision: Int = 0,
+    val error: String = "",
+    val items: List<FriendActivityInfo> = emptyList(),
+)
+
 internal data class CoreProfile(
     val id: String = "", val name: String = "", val artwork: String = "", val loaded: Boolean = false,
 )
@@ -208,6 +284,7 @@ internal data class CoreState(
     val searchPlaylists: List<Item> = emptyList(), val history: List<Item> = emptyList(),
     val artistLikedCount: Int = 0, val artistLikesReady: Boolean = false, val artistLikesFailed: Boolean = false,
     val playback: PlaybackInfo = PlaybackInfo(), val queue: QueueInfo = QueueInfo(), val lyrics: LyricsInfo = LyricsInfo(),
+    val friends: FriendsInfo = FriendsInfo(),
     val engine: Int = 0, val engineMessage: String = "", val setupRevision: Int = 0,
     val devices: DevicesInfo = DevicesInfo(),
 )
@@ -254,6 +331,35 @@ private fun JSONObject.devices(): DevicesInfo {
             it.optBoolean("restricted"), it.optBoolean("canTransfer"), engine.isNotEmpty() && it.optString("id") == engine)
     })
 }
+
+private fun JSONObject.friends(): FriendsInfo = FriendsInfo(
+    available = optBoolean("available"),
+    state = optInt("state", BuildConfig.FRIENDS_IDLE),
+    connected = optBoolean("connected"),
+    revision = optInt("revision"),
+    error = optString("error"),
+    items = optJSONArray("items").objects().map {
+        FriendActivityInfo(
+            timestampMs = it.optLong("timestampMs"),
+            isPlaying = it.optBoolean("isPlaying"),
+            age = it.optString("age"),
+            userName = it.optString("userName"),
+            userUri = it.optString("userUri"),
+            userId = it.optString("userId"),
+            userImage = it.optString("userImage"),
+            trackId = it.optString("trackId"),
+            trackName = it.optString("trackName"),
+            artistId = it.optString("artistId"),
+            artistName = it.optString("artistName"),
+            albumId = it.optString("albumId"),
+            albumName = it.optString("albumName"),
+            contextKind = it.optInt("contextKind"),
+            contextId = it.optString("contextId"),
+            contextName = it.optString("contextName"),
+            trackImage = it.optString("trackImage"),
+        )
+    },
+)
 
 internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
     val root = JSONObject(json)
@@ -350,6 +456,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
             queue.items("current").firstOrNull(), queue.items("items")),
         lyrics = LyricsInfo(lyrics.optInt("state"), lyrics.optString("uri"), lyrics.optInt("active", -1),
             lyrics.optString("text"), lyrics.optJSONArray("lines").objects().map { LyricLine(it.optInt("timeMs"), it.optString("text")) }),
+        friends = root.optJSONObject("friends")?.friends() ?: FriendsInfo(),
         engine = root.optInt("engine"),
         engineMessage = root.optString("engineMessage"),
         setupRevision = root.optInt("setupRevision"),
@@ -484,6 +591,12 @@ internal object Core {
     fun queueViewport(first: Int) = send { NativeCore.queueViewport(first) }
     fun queueVisible(visible: Boolean) = send { NativeCore.queueVisible(visible) }
     fun lyricsVisible(visible: Boolean) = send { NativeCore.lyricsVisible(visible) }
+    fun friendsVisible(visible: Boolean) = send { NativeCore.friendsVisible(visible) }
+    fun friendsLogin() = send { NativeCore.friendsLogin() }
+    fun friendsCancelLogin() = send { NativeCore.friendsCancelLogin() }
+    fun friendsRefresh() = send { NativeCore.friendsRefresh() }
+    fun friendsLogout() = send { NativeCore.friendsLogout() }
+    fun friendsPlay(index: Int) = send { NativeCore.friendsPlay(index) }
     fun playCollection() = send { NativeCore.playCollection() }
     fun playList() = send { NativeCore.playList() }
     fun playPopular(index: Int) = send { NativeCore.playPopular(index) }

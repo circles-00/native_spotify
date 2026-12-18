@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "player.h"
 #include "lyrics.h"
+#include "friends.h"
 #include "collection.h"
 #include "recommend.h"
 
@@ -51,7 +52,11 @@ typedef enum {
     ACTION_PLAYLIST_UPDATE,
     ACTION_PLAYLIST_REMOVE,
     ACTION_PLAYLIST_ADD_TRACK,
-    ACTION_PLAYLIST_REMOVE_TRACK
+    ACTION_PLAYLIST_REMOVE_TRACK,
+    ACTION_FRIENDS_LOGIN,
+    ACTION_FRIENDS_FETCH,
+    ACTION_FRIENDS_UNSUBSCRIBE,
+    ACTION_FRIENDS_LOGOUT
 } Action;
 
 #define LIST_WINDOW 64
@@ -167,6 +172,7 @@ typedef struct {
 typedef struct {
     Playback playback;
     Lyrics lyrics;
+    Friends friends;
     CollectionInfo details;
     ProfileInfo profile;
     struct {
@@ -279,6 +285,12 @@ void app_devices_visible(bool visible);
 bool app_transfer_to(int index);
 void app_lyrics_visible(bool visible);
 void app_mini_lyrics_visible(bool visible);
+void app_friends_visible(bool visible);
+void app_friends_login(void);
+void app_friends_cancel_login(void);
+void app_friends_refresh(void);
+void app_friends_logout(void);
+bool app_friends_play(unsigned index);
 bool app_select(int index);
 bool app_activate(void);
 bool app_open_link(void);

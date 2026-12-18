@@ -339,6 +339,17 @@ static void header(Scene *scene, const View *view, Canvas *canvas) {
                      DARK_ACCENT);
     }
 
+    Rect friends = scene->hits[HIT_FRIENDS].rect;
+    bool friends_active = scene->panel == PANEL_FRIENDS;
+
+    if (friends_active || scene->hover[HIT_FRIENDS] > .01f) {
+        canvas->box(canvas->context, friends, friends.w / 2,
+                    friends_active ? DARK_TILE : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_FRIENDS]));
+    }
+
+    canvas_icon(canvas, ICON_FRIENDS, (Rect){friends.x + 7, friends.y + 7, 18, 18},
+                friends_active ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_FRIENDS]));
+
     Rect avatar = scene->hits[HIT_PROFILE].rect;
     canvas->box(canvas->context, avatar, avatar.w / 2,
                 color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_PROFILE]));
@@ -1382,6 +1393,12 @@ static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
         heading = "Sign out?";
         action_label = "Sign out";
         snprintf(body, sizeof(body), "You will be disconnected from your Spotify account.");
+        break;
+    case CONFIRM_FRIENDS_DISCONNECT:
+        heading = "Disconnect Listening activity?";
+        action_label = "Disconnect";
+        snprintf(body, sizeof(body),
+                 "You will need to sign in again to view your friends' listening activity.");
         break;
     case CONFIRM_PLAYLIST_REMOVE:
     default:

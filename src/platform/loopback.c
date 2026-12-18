@@ -116,11 +116,58 @@ bool loopback_authorize(Listener listener, const char *state, char *code, size_t
             strstr(request, "\r\n\r\n") ? callback_result(request, state, code, capacity) : CALLBACK_INVALID;
         bool ok = result == CALLBACK_CODE;
 
+#ifdef __ANDROID__
+        const char *ok_response =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
+            "Connection: close\r\n\r\n"
+            "<!doctype html><html><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<meta http-equiv=\"refresh\" content=\"0;url=nativespotify://auth-complete\">"
+            "<title>Native Spotify</title>"
+            "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#121118;"
+            "color:#e2e1e7;font-family:system-ui,-apple-system,Segoe UI,sans-serif;text-align:center}"
+            ".card{padding:32px 28px;border-radius:16px;background:#18161e;border:1px solid #322f3b;"
+            "max-width:340px;margin:16px}h1{margin:0 0 8px;font-size:20px;font-weight:700}"
+            "p{margin:0 0 20px;color:#9a96a6;font-size:14px}"
+            ".dot{width:40px;height:40px;border-radius:50%;background:#ae8cf2;color:#121118;"
+            "display:inline-grid;place-items:center;font-weight:700;font-size:20px;margin-bottom:16px}"
+            ".btn{display:inline-block;padding:12px 24px;border-radius:999px;background:#ae8cf2;"
+            "color:#121118;font-weight:700;font-size:14px;text-decoration:none}"
+            "</style></head><body><div class=\"card\"><div class=\"dot\">&#10003;</div>"
+            "<h1>You're signed in</h1>"
+            "<p>Returning to Native Spotify...</p>"
+            "<a class=\"btn\" href=\"nativespotify://auth-complete\">Open Native Spotify</a></div>"
+            "<script>window.location.replace(\"nativespotify://auth-complete\");</script></body></html>\n";
+#else
+        const char *ok_response =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
+            "Connection: close\r\n\r\n"
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Native Spotify</title>"
+            "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#121118;"
+            "color:#e2e1e7;font-family:system-ui,-apple-system,Segoe UI,sans-serif;text-align:center}"
+            ".card{padding:32px 40px;border-radius:16px;background:#18161e;border:1px solid #322f3b;"
+            "max-width:420px}h1{margin:0 0 8px;font-size:20px;font-weight:700}"
+            "p{margin:0;color:#9a96a6;font-size:14px}"
+            ".dot{width:40px;height:40px;border-radius:50%;background:#ae8cf2;color:#121118;"
+            "display:inline-grid;place-items:center;font-weight:700;font-size:20px;margin-bottom:16px}"
+            "</style></head><body><div class=\"card\"><div class=\"dot\">&#10003;</div>"
+            "<h1>You're signed in</h1>"
+            "<p>You can close this tab and return to Native Spotify.</p></div></body></html>\n";
+#endif
+
         const char *response =
-            ok ? "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: "
-                 "close\r\n\r\nAuthorization received. Return to Native Controller.\n"
-               : "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nCache-Control: "
-                 "no-store\r\nConnection: close\r\n\r\nInvalid callback or authorization denied.\n";
+            ok ? ok_response
+               : "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: "
+                 "no-store\r\nConnection: close\r\n\r\n"
+                 "<!doctype html><html><head><meta charset=\"utf-8\"><title>Native Spotify</title>"
+                 "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#121118;"
+                 "color:#e2e1e7;font-family:system-ui,-apple-system,Segoe UI,sans-serif;text-align:center}"
+                 ".card{padding:32px 40px;border-radius:16px;background:#18161e;border:1px solid #322f3b;"
+                 "max-width:420px}h1{margin:0 0 8px;font-size:20px;font-weight:700}"
+                 "p{margin:0;color:#9a96a6;font-size:14px}"
+                 "</style></head><body><div class=\"card\"><h1>Sign-in not completed</h1>"
+                 "<p>Authorization was cancelled or invalid. You can close this tab and return to Native "
+                 "Spotify.</p></div></body></html>\n";
 
         send(client, response, (int)strlen(response), MSG_NOSIGNAL_FLAG);
         SOCKET_CLOSE(client);

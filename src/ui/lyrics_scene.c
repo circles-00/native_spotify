@@ -41,7 +41,7 @@ void lyrics_scene_layout(Scene *scene, const View *view) {
 
     Scroll *scroll = &scene->panel_scroll;
     float follow_y = scene->lyric_list.h * .33f;
-    float tail = state == LYRICS_SYNCED ? scene->lyric_list.h - follow_y : 0;
+    float tail = 24.0f;
     scroll_layout(scroll, scene->lyric_y[lyrics->count] + tail, scene->lyric_list.h);
     int active = view->playback.position_known ? lyrics_active_line(lyrics, view->playback.position_ms) : -1;
 
@@ -211,9 +211,6 @@ void lyrics_scene_draw(Scene *scene, const View *view, Canvas *canvas, bool show
         wrap(canvas, message, list, 16, false, DARK_TEXT, &y);
     }
 
-    canvas->text(canvas->context,
-                 scene->lyric_state == LYRICS_PLAIN ? "Unsynced · LRCLIB" : "Lyrics by LRCLIB",
-                 (Rect){list.x, panel.y + panel.h - 29, 150, 18}, 11, 0, DARK_MUTED);
     Hit follow = scene->hits[HIT_LYRICS_FOLLOW];
 
     if (follow.enabled && show_controls) {

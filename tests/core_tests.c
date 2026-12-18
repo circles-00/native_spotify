@@ -253,6 +253,7 @@ static void test_loopback(void) {
 
 #include "track_order.h"
 #include "recommend.h"
+#include "friends.h"
 
 static void test_track_order(void) {
     CHECK(track_compare_text("beta", "Alpha") > 0);
@@ -394,9 +395,65 @@ static void test_recommendation_engine(void) {
     CHECK(!strcmp(sig_res.tracks[0].id, bridge_90s.id));
 }
 
+static void test_friends_activity(void) {
+    const char *sample =
+        "{"
+        "\"friends\":["
+        "{"
+        "\"timestamp\":1700000000000,"
+        "\"user\":{\"uri\":\"spotify:user:bob\",\"name\":\"Bob\",\"imageUrl\":\"https://img/bob\"},"
+        "\"track\":{"
+        "\"uri\":\"spotify:track:1111111111111111111111\","
+        "\"name\":\"Older Track\","
+        "\"imageUrl\":\"https://img/t1\","
+        "\"artist\":{\"name\":\"Artist One\"},"
+        "\"album\":{\"name\":\"Album One\"},"
+        "\"context\":{\"name\":\"Chill Mix\",\"uri\":\"spotify:playlist:abc\"}"
+        "}"
+        "},"
+        "{"
+        "\"timestamp\":1700000300000,"
+        "\"user\":{\"uri\":\"spotify:user:alice\",\"name\":\"Alice\",\"imageUrl\":\"https://img/alice\"},"
+        "\"track\":{"
+        "\"uri\":\"spotify:track:2222222222222222222222\","
+        "\"name\":\"Newer Track\","
+        "\"imageUrl\":\"https://img/t2\","
+        "\"artist\":{\"name\":\"Artist Two\"},"
+        "\"album\":{\"name\":\"Album Two\"},"
+        "\"context\":{\"name\":\"Focus Flow\",\"uri\":\"spotify:playlist:def\"}"
+        "}"
+        "}"
+        "]"
+        "}";
+
+    Friends friends = {0};
+    CHECK(friends_parse(sample, strlen(sample), &friends));
+    CHECK(friends.state == FRIENDS_READY);
+    CHECK(friends.connected);
+    CHECK(friends.count == 2);
+    CHECK(!strcmp(friends.items[0].user_name, "Alice"));
+    CHECK(!strcmp(friends.items[0].track_id, "2222222222222222222222"));
+    CHECK(!strcmp(friends.items[0].track_name, "Newer Track"));
+    CHECK(!strcmp(friends.items[0].artist_name, "Artist Two"));
+    CHECK(!strcmp(friends.items[0].context_name, "Focus Flow"));
+    CHECK(!strcmp(friends.items[1].user_name, "Bob"));
+    CHECK(!strcmp(friends.items[1].track_id, "1111111111111111111111"));
+
+    char age[16] = {0};
+    friends_format_age(1700000000000ULL, 1700000030000ULL, age, sizeof(age));
+    CHECK(!strcmp(age, "Now"));
+    friends_format_age(1700000000000ULL, 1700000600000ULL, age, sizeof(age));
+    CHECK(!strcmp(age, "10 min"));
+    friends_format_age(1700000000000ULL, 1700007200000ULL, age, sizeof(age));
+    CHECK(!strcmp(age, "2 hr"));
+    friends_format_age(1700000000000ULL, 1700259200000ULL, age, sizeof(age));
+    CHECK(!strcmp(age, "3 d"));
+}
+
 int main(void) {
     test_track_order();
     test_recommendation_engine();
+    test_friends_activity();
     CHECK(platform_init());
 
     test_encoding();

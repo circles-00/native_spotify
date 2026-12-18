@@ -21,8 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cmake -S . -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest -C Release --output-on-failure -V
@@ -96,6 +100,13 @@ jobs:
             "build-tools;35.0.0" \
             "ndk;27.1.12297006" \
             "cmake;3.22.1"
+      - name: Build Rust Listening Activity bridge for Android
+        run: |
+          rustup target add aarch64-linux-android
+          NDK_BIN="$ANDROID_HOME/ndk/27.1.12297006/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang" \
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang" \
+          cargo build --manifest-path rust/friends_bridge/Cargo.toml --release --target aarch64-linux-android
       - name: Test and build release APK
         run: gradle -p android :app:testDebugUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@v4

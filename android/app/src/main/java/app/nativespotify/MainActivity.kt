@@ -167,6 +167,8 @@ class MainActivity : ComponentActivity() {
         var addingToPlaylist by remember { mutableStateOf<Item?>(null) }
         var sleepTimerOpen by rememberSaveable { mutableStateOf(false) }
         var drawerOpen by rememberSaveable { mutableStateOf(false) }
+        var selectedFriendIndex by remember { mutableStateOf<Int?>(null) }
+        var confirmFriendsDisconnect by remember { mutableStateOf(false) }
         var createOpen by remember { mutableStateOf(false) }
         var devicesOpen by remember { mutableStateOf(false) }
         var playerOpen by rememberSaveable { mutableStateOf(false) }
@@ -283,6 +285,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        LaunchedEffect(drawerOpen, core.authenticated) {
+            if (core.authenticated) {
+                Core.friendsVisible(drawerOpen)
+            }
+        }
+
         PredictiveBackHandler(!playerOpen && (stack(tab).isNotEmpty() || tab != "Home")) { events ->
             try {
                 events.collect { event ->
@@ -361,6 +369,39 @@ class MainActivity : ComponentActivity() {
 
         if (sleepTimerOpen) {
             SleepTimerDialog(Core.sleepTimer) { sleepTimerOpen = false }
+        }
+
+        selectedFriendIndex?.let { idx ->
+            val friend = core.friends.items.getOrNull(idx)
+            if (friend != null) {
+                FriendActivitySheet(
+                    friend = friend,
+                    onDismiss = { selectedFriendIndex = null },
+                    onPlay = { Core.friendsPlay(idx) },
+                    onEnqueue = { Core.enqueue(it) },
+                    onOpenItem = { item ->
+                        drawerOpen = false
+                        openItem(item)
+                    },
+                    onOpenProfile = { userId ->
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/user/$userId")))
+                        }
+                    },
+                )
+            } else {
+                selectedFriendIndex = null
+            }
+        }
+
+        if (confirmFriendsDisconnect) {
+            FriendsDisconnectDialog(
+                onConfirm = {
+                    confirmFriendsDisconnect = false
+                    Core.friendsLogout()
+                },
+                onDismiss = { confirmFriendsDisconnect = false },
+            )
         }
 
         val playback = core.playback
@@ -518,6 +559,17 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                     )
 
+                    if (core.friends.available) {
+                        HorizontalDivider(color = Palette.border, modifier = Modifier.padding(vertical = 8.dp))
+                        FriendsDrawerSection(
+                            friends = core.friends,
+                            onSelectFriend = { index, _ -> selectedFriendIndex = index },
+                            onConnect = Core::friendsLogin,
+                            onCancelConnect = Core::friendsCancelLogin,
+                            onRefresh = Core::friendsRefresh,
+                        )
+                    }
+
                     Spacer(Modifier.weight(1f))
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border.copy(alpha = 0.45f)))
                     Row(
@@ -646,7 +698,14 @@ class MainActivity : ComponentActivity() {
                                         .putExtra(Intent.EXTRA_TEXT, text), null))
                                 },
                             )
-                            "Settings" -> Settings(page, engineStatus, page.searchRadio, Core::setSearchRadio, logOut)
+                            "Settings" -> Settings(
+                                page,
+                                engineStatus,
+                                page.searchRadio,
+                                Core::setSearchRadio,
+                                logOut,
+                                onDisconnectFriends = { confirmFriendsDisconnect = true },
+                            )
                             "Profile" -> ProfileScreen(page, actions, ::openItem)
                             "Artist" -> ArtistScreen(page, actions, ::openItem,
                                 openLikes = { push(Destination("Collection", "likes", it.json)) })
@@ -817,6 +876,7 @@ class MainActivity : ComponentActivity() {
         searchRadio: Boolean,
         setSearchRadio: (Boolean) -> Unit,
         logOut: () -> Unit,
+        onDisconnectFriends: () -> Unit,
     ) {
         val switchColors = SwitchDefaults.colors(
             checkedThumbColor = Palette.body,
@@ -931,6 +991,42 @@ class MainActivity : ComponentActivity() {
                     accent = true,
                     onClick = { Core.regenerateHome(7) },
                 )
+            }
+
+            if (core.friends.available) {
+                item {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Social", style = MaterialTheme.typography.titleMedium, color = Palette.text,
+                        modifier = Modifier.padding(bottom = 2.dp))
+                }
+                item {
+                    val friends = core.friends
+                    val waiting = !friends.connected && friends.state == BuildConfig.FRIENDS_LOADING
+                    val subtitle = when {
+                        waiting -> "Waiting for Spotify sign-in in your browser..."
+                        friends.connected -> "Connected. Showing your friends' live listening activity."
+                        else -> "Requires an extra Spotify sign-in with additional permissions to show friends' live activity."
+                    }
+                    val actionLabel = when {
+                        waiting -> "Cancel"
+                        friends.connected -> "Disconnect"
+                        else -> "Connect"
+                    }
+
+                    SettingsActionRow(
+                        title = "Listening activity",
+                        subtitle = subtitle,
+                        actionLabel = actionLabel,
+                        accent = !friends.connected && !waiting,
+                        onClick = {
+                            when {
+                                waiting -> Core.friendsCancelLogin()
+                                friends.connected -> onDisconnectFriends()
+                                else -> Core.friendsLogin()
+                            }
+                        },
+                    )
+                }
             }
 
             item {

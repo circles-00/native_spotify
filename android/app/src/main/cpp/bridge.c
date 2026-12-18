@@ -4,6 +4,7 @@
 #include "canvas_raster.h"
 #include "collection.h"
 #include "core.h"
+#include "friends.h"
 #include "lyrics.h"
 #include "platform.h"
 #include "shazam.h"
@@ -14,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static pthread_mutex_t start_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool started;
@@ -286,6 +288,44 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_lyricsVisible(JNIEnv *e
     (void)env;
     (void)self;
     app_lyrics_visible(visible);
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_friendsVisible(JNIEnv *env, jobject self,
+                                                                        jboolean visible) {
+    (void)env;
+    (void)self;
+    app_friends_visible(visible == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_friendsLogin(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_friends_login();
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_friendsCancelLogin(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_friends_cancel_login();
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_friendsRefresh(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_friends_refresh();
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_friendsLogout(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_friends_logout();
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_friendsPlay(JNIEnv *env, jobject self,
+                                                                         jint index) {
+    (void)env;
+    (void)self;
+    return index >= 0 && app_friends_play((unsigned)index) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playCollection(JNIEnv *env, jobject self) {
@@ -1016,6 +1056,48 @@ static void add_lyrics(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *vi
     }
 }
 
+static void add_friends(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    const Friends *friends = &view->friends;
+    yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "friends");
+    yyjson_mut_obj_add_bool(doc, object, "available", friends_available());
+    yyjson_mut_obj_add_int(doc, object, "state", friends->state);
+    yyjson_mut_obj_add_bool(doc, object, "connected", friends->connected);
+    yyjson_mut_obj_add_uint(doc, object, "revision", friends->revision);
+    yyjson_mut_obj_add_str(doc, object, "error", friends->error);
+
+    uint64_t now_ms = (uint64_t)time(NULL) * 1000ULL;
+    yyjson_mut_val *items = yyjson_mut_obj_add_arr(doc, object, "items");
+
+    for (unsigned i = 0; i < friends->count; ++i) {
+        const FriendActivity *entry = &friends->items[i];
+        yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, items);
+
+        char age[24] = {0};
+        friends_format_age(entry->timestamp_ms, now_ms, age, sizeof(age));
+
+        char user_id[128] = {0};
+        friends_profile_id(entry, user_id, sizeof(user_id));
+
+        yyjson_mut_obj_add_uint(doc, item, "timestampMs", entry->timestamp_ms);
+        yyjson_mut_obj_add_bool(doc, item, "isPlaying", entry->is_playing);
+        yyjson_mut_obj_add_strcpy(doc, item, "age", age);
+        yyjson_mut_obj_add_str(doc, item, "userName", entry->user_name);
+        yyjson_mut_obj_add_str(doc, item, "userUri", entry->user_uri);
+        yyjson_mut_obj_add_strcpy(doc, item, "userId", user_id);
+        yyjson_mut_obj_add_str(doc, item, "userImage", entry->user_image);
+        yyjson_mut_obj_add_str(doc, item, "trackId", entry->track_id);
+        yyjson_mut_obj_add_str(doc, item, "trackName", entry->track_name);
+        yyjson_mut_obj_add_str(doc, item, "artistId", entry->artist_id);
+        yyjson_mut_obj_add_str(doc, item, "artistName", entry->artist_name);
+        yyjson_mut_obj_add_str(doc, item, "albumId", entry->album_id);
+        yyjson_mut_obj_add_str(doc, item, "albumName", entry->album_name);
+        yyjson_mut_obj_add_int(doc, item, "contextKind", entry->context_kind);
+        yyjson_mut_obj_add_str(doc, item, "contextId", entry->context_id);
+        yyjson_mut_obj_add_str(doc, item, "contextName", entry->context_name);
+        yyjson_mut_obj_add_str(doc, item, "trackImage", entry->track_image);
+    }
+}
+
 JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *env, jobject self) {
     (void)self;
     View *view = malloc(sizeof(*view));
@@ -1134,6 +1216,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     add_queue(doc, root, &view->queue);
     add_devices(doc, root, view);
     add_lyrics(doc, root, view);
+    add_friends(doc, root, view);
     yyjson_mut_obj_add_int(doc, root, "engine", view->engine);
     yyjson_mut_obj_add_str(doc, root, "engineMessage", view->engine_message);
     yyjson_mut_obj_add_uint(doc, root, "setupRevision", view->setup_revision);

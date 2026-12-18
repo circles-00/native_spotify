@@ -3,6 +3,9 @@
 /cmake-build-*/
 /dist/
 _CPack_Packages/
+/rust/*/target/
+/rust/**/target/
+**/*.rs.bk
 
 # Generated CMake files
 CMakeCache.txt

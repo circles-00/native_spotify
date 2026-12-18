@@ -17,6 +17,7 @@ Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linu
 - **Mixtape Builder:** Pick up to 10 seed songs from search or recent/recommended tracks, choose style presets (*Balanced*, *Familiar*, *Explorer*, *Deep Cuts*), tune Discovery, Artist variety, Popularity, and Era sliders, apply advanced filters, preview tracks live, pin mixtapes to Home, or save them as Spotify playlists.
 - **Song Radio:** Generate song mixes using the shared C17 recommendation engine (`RecEngine`).
 - **Playback, queue & synced lyrics:** Play/pause, skip, shuffle, repeat, seeking, volume, queue management, Spotify Connect device switching, and synced lyrics via [LRCLIB](https://lrclib.net/).
+- **Listening Activity (Friend Activity):** See what your friends are playing in real time via Spotify's `listening-activity/v1` feed and Dealer push subscriptions (automatically subscribed when opened and unsubscribed when closed), backed by an optional Rust FFI bridge (`rust/friends_bridge`, using `librespot-core`). Supports direct playback, opening albums, playlists, artists, and profiles, a separate opt-in Spotify sign-in stored in the OS credential store, and disconnecting with confirmation in **Settings → Social**.
 - **OAuth PKCE sign-in:** Browser-based login with your own Spotify Client ID and no client secret. Windows and Android use the OS credential store; Linux uses mode `0600` owner-only files.
 
 ---
@@ -24,7 +25,7 @@ Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linu
 ## Desktop (Windows & Linux)
 
 - **Pure native UI:** Win32 / GDI on Windows and Xlib / Cairo / Pango on Linux with embedded **Inter** fonts and event-driven rendering (no permanent animation loop at rest, ~20 MB RAM on Windows).
-- **Flexible workspace:** Resizable side panels, collapsible library with persisted layout, and a detachable mini player.
+- **Flexible workspace:** Resizable side panels (Queue, Lyrics, and Listening Activity with hover play controls and skeleton loading), collapsible library with persisted layout, and a detachable mini player.
 - **Local audio playback:** Plays locally via [Spotify Soloist](https://developer.spotify.com/documentation/soloist) (downloaded on demand, no official Spotify app needed open).
 - **System integration & shortcuts:** Windows SMTC and Linux MPRIS media controls, plus keyboard navigation (`Ctrl+L` search, `Space` play/pause, `Tab`/`Shift+Tab` focus, `Escape` dismiss).
 
@@ -33,6 +34,6 @@ Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linu
 ## Android
 
 - **Self-contained in-app audio:** Hidden Android `WebView` hosting the Spotify Web Playback SDK inside a Foreground Service as **"Native Spotify Phone"** (no Termux, Debian, or Soloist setup required), with Android `MediaSession` lockscreen/notification controls, album art, and pop-free track switching.
-- **Modern Spotify-style Compose UI:** Uses the exact dark violet palette from `src/ui/dark_palette.h` and bundled **Inter** fonts, 4-tab bottom navigation with a `+ Create` sheet, push-over profile sidebar (tap avatar to open, swipe left to close), Spotify-style 3-dots track menus, skeleton loaders, and a Sleep Timer bottom sheet.
+- **Modern Spotify-style Compose UI:** Uses the exact dark violet palette from `src/ui/dark_palette.h` and bundled **Inter** fonts, 4-tab bottom navigation with a `+ Create` sheet, push-over profile sidebar (tap avatar to open, swipe left to close) with a horizontal **Listening Activity** carousel and friend detail bottom sheet, Spotify-style 3-dots track menus, skeleton loaders, and a Sleep Timer bottom sheet.
 - **Fluid player gestures:** Swipe left/right on the MiniPlayer to preview and switch to the next or previous song (or restart when at the end of the queue), and pull down on Now Playing to dismiss. Includes an inline lyrics preview card under Now Playing and fullscreen live-synced lyrics.
 - **Built-in Song Identification (Shazam):** Pure C17 audio fingerprinter (`src/core/shazam.c`) running in the foreground or background via a microphone Foreground Service, plus an **Identify song** Quick Settings tile in the Android notification bar. Vibrates and delivers a deep-linked push notification (when outside the app) or clickable in-app toast (when browsing), resolves matches directly to Spotify (Play now, Like, Add to playlist, Queue, Song radio, Share Spotify link), and stores history grouped by date with swipeable Undo delete.

@@ -619,6 +619,7 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         app_queue_visible(false);
         app_lyrics_visible(false);
         app_devices_visible(false);
+        app_friends_visible(false);
         scene->setup_popup = false;
         scene->focus = HIT_NONE;
         return true;
@@ -944,6 +945,17 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
                 wheel_distance(notches, lines, page, QUEUE_ROW_HEIGHT, scene->panel_scroll.viewport);
             scroll_to(&scene->panel_scroll, target, now, smooth);
             scene->panel_first = (unsigned)(scene->panel_scroll.offset / QUEUE_ROW_HEIGHT);
+
+            if (scene->panel_scroll.active) {
+                scene->last_ms = now;
+                scene->animating = true;
+            }
+        } else if (scene->panel == PANEL_FRIENDS && scene->panel_scroll.extent > scene->panel_scroll.viewport) {
+            float target =
+                (scene->panel_scroll.active ? scene->panel_scroll.target : scene->panel_scroll.offset) +
+                wheel_distance(notches, lines, page, FRIEND_ROW_HEIGHT, scene->panel_scroll.viewport);
+            scroll_to(&scene->panel_scroll, target, now, smooth);
+            scene->panel_first = (unsigned)(scene->panel_scroll.offset / FRIEND_ROW_HEIGHT);
 
             if (scene->panel_scroll.active) {
                 scene->last_ms = now;

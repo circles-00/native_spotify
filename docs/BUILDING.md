@@ -107,11 +107,32 @@ cmake --build build-windows --target package
 
 Cross-compilation checks the build, not Windows runtime behavior or performance.
 
-## Android — work in progress
+## Listening Activity bridge (optional)
+
+Listening Activity is powered by a small Rust FFI static library in `rust/friends_bridge/` (`librespot-core`, `librespot-protocol`, `tokio`, `reqwest` with `rustls-tls-webpki-roots`). Both the desktop and Android CMake builds automatically detect and link the compiled static library when present (`HAVE_FRIENDS_BRIDGE=1`), and cleanly omit Listening Activity if it has not been built.
+
+Build the bridge for your target before running CMake/Gradle:
+
+```sh
+# Linux (x64)
+(cd rust/friends_bridge && cargo build --release)
+
+# Windows (x64, MSVC or GNU)
+(cd rust/friends_bridge && cargo build --release --target x86_64-pc-windows-gnu)
+
+# Android (ARM64, using Android NDK 27 clang)
+(cd rust/friends_bridge && \
+  CC_aarch64_linux_android=$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang \
+  CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang \
+  cargo build --release --target aarch64-linux-android)
+```
+
+Listening Activity uses a separate Spotify OAuth session (redirect URI `http://127.0.0.1:8898/login`) serialized in memory and persisted through the platform's credential store (`platform_secret_save`/`platform_secret_load`), never as plaintext on Windows or Android.
+
+## Android
 
 Use the separate [Android build and setup guide](../android/README.md).
-It covers the SDK/NDK versions, Gradle commands, Termux permissions, Soloist
-pairing and current audio limitations. The root CMake build targets desktop only.
+It covers the SDK/NDK versions, Gradle commands, in-app Web Playback SDK audio, and Android unit tests. The root CMake build targets desktop only.
 
 ## Testing and previews
 

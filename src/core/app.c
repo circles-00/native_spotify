@@ -892,6 +892,26 @@ void app_initialize(void) {
     app_state.view.devices_revision = 1;
     app_state.view.list.selected = -1;
     devices_reset(&app_state.view.devices);
+
+    if (friends_available()) {
+        char data_dir[PLATFORM_PATH_CAPACITY] = {0};
+
+        if (platform_data_dir(data_dir, sizeof(data_dir))) {
+            char friends_dir[PLATFORM_PATH_CAPACITY] = {0};
+            snprintf(friends_dir, sizeof(friends_dir), "%s/friends", data_dir);
+            friends_init(friends_dir);
+        }
+
+        friends_set_notify(app_wake);
+        bool has_session = friends_has_session();
+        app_state.view.friends.connected = has_session;
+        app_state.view.friends.state = has_session ? FRIENDS_IDLE : FRIENDS_NEEDS_LOGIN;
+    } else {
+        app_state.view.friends.state = FRIENDS_ERROR;
+        snprintf(app_state.view.friends.error, sizeof(app_state.view.friends.error),
+                 "Friend Activity bridge is not enabled in this build.");
+    }
+
     platform_lock();
     load_saved_playback_locked();
 
@@ -915,6 +935,7 @@ void app_shutdown(void) {
     app_save_playback_locked(true);
     app_state.shutting_down = true;
     platform_unlock();
+    friends_unsubscribe();
     engine_stop();
 }
 
@@ -1347,6 +1368,111 @@ void app_mini_lyrics_visible(bool visible) {
     lyrics_visible(visible, true);
 }
 
+void app_friends_visible(bool visible) {
+    bool fetch_now = false;
+    bool unsub_now = false;
+
+    platform_lock();
+    bool changed = app_state.friends_visible != visible;
+    app_state.friends_visible = visible;
+
+    if (visible && friends_available()) {
+        if (app_state.view.friends.connected) {
+            if (app_state.view.friends.count == 0) {
+                app_state.view.friends.state = FRIENDS_LOADING;
+                ++app_state.view.friends.revision;
+            }
+
+            app_state.next_friends_ms = platform_milliseconds() + 60000;
+            fetch_now = true;
+        }
+    } else if (!visible && changed && friends_available() && app_state.view.friends.connected) {
+        unsub_now = true;
+    }
+
+    platform_unlock();
+
+    if (fetch_now) {
+        app_submit((Job){.action = ACTION_FRIENDS_FETCH});
+    } else if (unsub_now) {
+        app_submit((Job){.action = ACTION_FRIENDS_UNSUBSCRIBE});
+    }
+
+    if (changed || fetch_now) {
+        app_wake();
+    }
+}
+
+void app_friends_login(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    platform_lock();
+    app_state.view.friends.state = FRIENDS_LOADING;
+    app_state.view.friends.error[0] = '\0';
+    ++app_state.view.friends.revision;
+    platform_unlock();
+
+    app_submit((Job){.action = ACTION_FRIENDS_LOGIN});
+    app_wake();
+}
+
+void app_friends_cancel_login(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    friends_cancel_login();
+
+    platform_lock();
+
+    if (app_state.view.friends.state == FRIENDS_LOADING && !app_state.view.friends.connected) {
+        app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+        app_state.view.friends.error[0] = '\0';
+        ++app_state.view.friends.revision;
+    }
+
+    platform_unlock();
+    app_wake();
+}
+
+void app_friends_refresh(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    platform_lock();
+    app_state.view.friends.state = FRIENDS_LOADING;
+    app_state.view.friends.error[0] = '\0';
+    ++app_state.view.friends.revision;
+    app_state.next_friends_ms = platform_milliseconds() + 60000;
+    platform_unlock();
+
+    app_submit((Job){.action = ACTION_FRIENDS_FETCH});
+    app_wake();
+}
+
+void app_friends_logout(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    app_submit((Job){.action = ACTION_FRIENDS_LOGOUT});
+    app_wake();
+}
+
+bool app_friends_play(unsigned index) {
+    CatalogItem item = {0};
+
+    platform_lock();
+    bool ok = index < app_state.view.friends.count &&
+              friends_track_item(&app_state.view.friends.items[index], &item);
+    platform_unlock();
+
+    return ok && app_play_track(&item);
+}
+
 int app_tick(bool visible) {
     return app_tick_with_progress(visible, true);
 }
@@ -1444,6 +1570,14 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         app_state.next_devices_ms = now + (waiting ? 3000 : 5000);
     }
 
+    bool watch_friends = app_state.friends_visible && friends_available() && app_state.view.friends.connected &&
+                         app_state.view.friends.state != FRIENDS_LOADING;
+    bool fetch_friends = watch_friends && (friends_has_update() || now >= app_state.next_friends_ms);
+
+    if (fetch_friends) {
+        app_state.next_friends_ms = now + 60000;
+    }
+
     bool content_refresh = visible && app_state.view.authenticated && !app_state.view.connecting &&
                            app_state.next_content_refresh_ms && now >= app_state.next_content_refresh_ms;
 
@@ -1474,6 +1608,10 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         deadline = app_state.next_devices_ms;
     }
 
+    if (watch_friends && app_state.next_friends_ms && app_state.next_friends_ms < deadline) {
+        deadline = app_state.next_friends_ms;
+    }
+
     platform_unlock();
 
     if (send_seek) {
@@ -1490,6 +1628,10 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
 
     if (devices) {
         app_submit((Job){.action = ACTION_DEVICES});
+    }
+
+    if (fetch_friends) {
+        app_submit((Job){.action = ACTION_FRIENDS_FETCH});
     }
 
     if (content_refresh) {

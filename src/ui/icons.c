@@ -355,15 +355,32 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
 
     case ICON_FRIENDS:
         canvas->ellipse(canvas->context,
-                        (Rect){rect.x + rect.w * .1f, rect.y + rect.h * .12f, rect.w * .3f, rect.h * .3f},
+                        (Rect){rect.x + rect.w * .18f, rect.y + rect.h * .14f, rect.w * .31f, rect.h * .31f},
                         false, weight, color);
+        path(canvas, rect,
+             (Point[]){{2.0f, 20.5f},
+                       {2.3f, 18.7f},
+                       {3.1f, 17.2f},
+                       {4.4f, 16.0f},
+                       {6.1f, 15.2f},
+                       {8.2f, 14.9f},
+                       {10.3f, 15.2f},
+                       {12.0f, 16.0f},
+                       {13.3f, 17.2f},
+                       {14.1f, 18.7f},
+                       {14.4f, 20.5f}},
+             11, false, false, color);
         canvas->ellipse(canvas->context,
-                        (Rect){rect.x + rect.w * .6f, rect.y + rect.h * .12f, rect.w * .3f, rect.h * .3f},
+                        (Rect){rect.x + rect.w * .57f, rect.y + rect.h * .21f, rect.w * .25f, rect.h * .25f},
                         false, weight, color);
-        path(canvas, rect, (Point[]){{2, 21}, {2, 16}, {5, 13}, {8, 13}, {11, 16}, {11, 21}}, 6, false, false,
-             color);
-        path(canvas, rect, (Point[]){{13, 21}, {13, 16}, {16, 13}, {19, 13}, {22, 16}, {22, 21}}, 6, false,
-             false, color);
+        path(canvas, rect,
+             (Point[]){{16.2f, 14.9f},
+                       {17.8f, 15.2f},
+                       {19.4f, 15.9f},
+                       {20.6f, 17.0f},
+                       {21.5f, 18.5f},
+                       {21.9f, 20.5f}},
+             6, false, false, color);
         return;
 
     case ICON_USER:

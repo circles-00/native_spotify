@@ -10,7 +10,7 @@ fun cEnum(header: String, type: String): List<String> =
         .split(',').map(String::trim).filter(String::isNotEmpty)
 val coreEnums = listOf("core/browse.h" to "BrowseKind", "core/browse.h" to "ItemKind", "core/browse.h" to "SearchFilter",
     "core/app.h" to "ListSort", "core/app.h" to "Action", "core/engine.h" to "EngineState", "core/core.h" to "RepeatMode",
-    "core/lyrics.h" to "LyricsState", "ui/canvas.h" to "Icon").map { (header, type) -> cEnum(header, type) }
+    "core/lyrics.h" to "LyricsState", "core/friends.h" to "FriendsState", "ui/canvas.h" to "Icon").map { (header, type) -> cEnum(header, type) }
 val palette = providers.fileContents(layout.projectDirectory.file("../../src/ui/dark_palette.h")).asText.get()
 
 val appName = providers.fileContents(layout.projectDirectory.file("../../src/core/app_name.h")).asText.get()

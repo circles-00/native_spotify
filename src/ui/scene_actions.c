@@ -823,6 +823,34 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
     case HIT_FRIENDS:
         panel_scene_toggle(scene, PANEL_FRIENDS);
         return;
+    case HIT_FRIENDS_CONNECT:
+        if (view->friends.state == FRIENDS_LOADING && !view->friends.connected) {
+            app_friends_cancel_login();
+        } else if (view->friends.connected) {
+            app_friends_refresh();
+        } else {
+            app_friends_login();
+        }
+
+        return;
+    case HIT_FRIENDS_REFRESH:
+        app_friends_refresh();
+        return;
+    case HIT_FRIENDS_DISCONNECT:
+        scene->confirm_remove_open = true;
+        scene->confirm_kind = CONFIRM_FRIENDS_DISCONNECT;
+        return;
+    case HIT_SETTING_FRIENDS:
+        if (view->friends.state == FRIENDS_LOADING && !view->friends.connected) {
+            app_friends_cancel_login();
+        } else if (view->friends.connected) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_FRIENDS_DISCONNECT;
+        } else {
+            app_friends_login();
+        }
+
+        return;
     case HIT_MINI_PLAYER:
         scene->mini_player_open = !scene->mini_player_open;
         return;
@@ -1172,6 +1200,9 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         case CONFIRM_DISCONNECT:
             app_action(ACTION_DISCONNECT);
             break;
+        case CONFIRM_FRIENDS_DISCONNECT:
+            app_friends_logout();
+            break;
         default:
             break;
         }
@@ -1182,6 +1213,71 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         scene->setup_popup = false;
         return;
     default:
+        if (id >= HIT_FRIEND_PLAY_FIRST && id <= HIT_FRIEND_PLAY_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_PLAY_FIRST);
+            app_friends_play(idx);
+            return;
+        }
+
+        if (id >= HIT_FRIEND_USER_FIRST && id <= HIT_FRIEND_USER_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_USER_FIRST);
+
+            if (idx < view->friends.count) {
+                char uid[128];
+
+                if (friends_profile_id(&view->friends.items[idx], uid, sizeof(uid))) {
+                    open_section(scene, BROWSE_PROFILE_PLAYLISTS,
+                                 strcmp(uid, view->profile.id) ? uid : NULL);
+                }
+            }
+
+            return;
+        }
+
+        if (id >= HIT_FRIEND_TRACK_FIRST && id <= HIT_FRIEND_TRACK_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_TRACK_FIRST);
+
+            if (idx < view->friends.count) {
+                CatalogItem album = {0};
+
+                if (friends_album_item(&view->friends.items[idx], &album)) {
+                    scene_open_collection(scene, &album);
+                } else {
+                    app_friends_play(idx);
+                }
+            }
+
+            return;
+        }
+
+        if (id >= HIT_FRIEND_ARTIST_FIRST && id <= HIT_FRIEND_ARTIST_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_ARTIST_FIRST);
+
+            if (idx < view->friends.count) {
+                CatalogItem artist = {0};
+
+                if (friends_artist_item(&view->friends.items[idx], &artist)) {
+                    scene_open_collection(scene, &artist);
+                }
+            }
+
+            return;
+        }
+
+        if (id >= HIT_FRIEND_CONTEXT_FIRST && id <= HIT_FRIEND_CONTEXT_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_CONTEXT_FIRST);
+
+            if (idx < view->friends.count) {
+                CatalogItem ctx = {0};
+
+                if (friends_context_item(&view->friends.items[idx], &ctx)) {
+                    scene_open_collection(scene, &ctx);
+                }
+            }
+
+            return;
+        }
+
         if (id >= HIT_PICKER_ROW_FIRST && id <= HIT_PICKER_ROW_LAST) {
             unsigned idx = (unsigned)(id - HIT_PICKER_ROW_FIRST);
 

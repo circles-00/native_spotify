@@ -7,7 +7,7 @@
 #include "platform.h"
 #include "yyjson.h"
 
-typedef enum { LANE_PLAYER, LANE_CONTENT, LANE_STATE, LANE_LYRICS, LANE_SYNC, LANE_COUNT } Lane;
+typedef enum { LANE_PLAYER, LANE_CONTENT, LANE_STATE, LANE_LYRICS, LANE_FRIENDS, LANE_SYNC, LANE_COUNT } Lane;
 
 typedef struct {
     Action action;
@@ -174,6 +174,8 @@ typedef struct {
     bool mini_lyrics_visible;
     bool lyrics_visible;
     uint64_t lyrics_next_request_ms;
+    bool friends_visible;
+    uint64_t next_friends_ms;
     char radio_guarded_uri[128];
     DetailCacheEntry detail_cache[DETAIL_CACHE_LIMIT];
     AppWake wake;

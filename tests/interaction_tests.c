@@ -1200,7 +1200,7 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     scene_activate(&scene, &view, HIT_FRIENDS);
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.panel == PANEL_FRIENDS && scene.side_panel.x >= scene.content.x);
-    CHECK(scene_hit(&scene, scene.side_panel.x + 20, scene.side_panel.y + 180) == HIT_NONE);
+    CHECK(scene_hit(&scene, scene.side_panel.x + 20, scene.side_panel.y + 320) == HIT_NONE);
     scene_activate(&scene, &view, HIT_FRIENDS);
     CHECK(scene.panel == PANEL_NONE);
     scene_activate(&scene, &view, HIT_LYRICS);
@@ -1322,8 +1322,72 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     scene_layout(&scene, &view, 1280, 1100);
     CHECK(scene.popular_expanded && scene.hits[HIT_POPULAR_FIRST + 5].enabled);
 
-    CHECK(!scene.hits[HIT_FRIENDS].enabled && !scene.hits[HIT_ACCOUNT].enabled &&
+    CHECK(scene.hits[HIT_FRIENDS].enabled && !scene.hits[HIT_ACCOUNT].enabled &&
           scene.hits[HIT_PROFILE].enabled);
+    {
+        View friends_view = view;
+        friends_view.friends.state = FRIENDS_NEEDS_LOGIN;
+        friends_view.friends.connected = false;
+        scene_activate(&scene, &friends_view, HIT_FRIENDS);
+        scene_layout(&scene, &friends_view, 1280, 1100);
+        CHECK(scene.panel == PANEL_FRIENDS);
+
+        if (friends_available()) {
+            Rect btn = scene.hits[HIT_FRIENDS_CONNECT].rect;
+            CHECK(scene.hits[HIT_FRIENDS_CONNECT].enabled);
+            CHECK(scene_hit(&scene, btn.x + btn.w * 0.5f, btn.y + btn.h * 0.5f) == HIT_FRIENDS_CONNECT);
+        }
+
+        friends_view.friends.state = FRIENDS_READY;
+        friends_view.friends.connected = true;
+        friends_view.friends.count = 1;
+        friends_view.friends.items[0].is_playing = true;
+        snprintf(friends_view.friends.items[0].user_name, sizeof(friends_view.friends.items[0].user_name),
+                 "Alice");
+        snprintf(friends_view.friends.items[0].user_uri, sizeof(friends_view.friends.items[0].user_uri),
+                 "spotify:user:alice123");
+        snprintf(friends_view.friends.items[0].track_id, sizeof(friends_view.friends.items[0].track_id),
+                 "2222222222222222222222");
+        snprintf(friends_view.friends.items[0].track_name, sizeof(friends_view.friends.items[0].track_name),
+                 "Generator");
+        snprintf(friends_view.friends.items[0].artist_id, sizeof(friends_view.friends.items[0].artist_id),
+                 "3333333333333333333333");
+        snprintf(friends_view.friends.items[0].artist_name,
+                 sizeof(friends_view.friends.items[0].artist_name), "HIGH SOCIETY");
+        snprintf(friends_view.friends.items[0].album_id, sizeof(friends_view.friends.items[0].album_id),
+                 "4444444444444444444444");
+        snprintf(friends_view.friends.items[0].album_name, sizeof(friends_view.friends.items[0].album_name),
+                 "Springplank 2");
+        friends_view.friends.items[0].context_kind = ITEM_ALBUM;
+        snprintf(friends_view.friends.items[0].context_id, sizeof(friends_view.friends.items[0].context_id),
+                 "4444444444444444444444");
+        snprintf(friends_view.friends.items[0].context_name,
+                 sizeof(friends_view.friends.items[0].context_name), "Springplank 2");
+        scene_layout(&scene, &friends_view, 1280, 1100);
+
+        Rect refresh = scene.hits[HIT_FRIENDS_REFRESH].rect;
+        Rect play_btn = scene.hits[HIT_FRIEND_PLAY_FIRST].rect;
+        Rect user_btn = scene.hits[HIT_FRIEND_USER_FIRST].rect;
+        Rect track_btn = scene.hits[HIT_FRIEND_TRACK_FIRST].rect;
+        Rect artist_btn = scene.hits[HIT_FRIEND_ARTIST_FIRST].rect;
+        Rect ctx_btn = scene.hits[HIT_FRIEND_CONTEXT_FIRST].rect;
+        CHECK(scene_hit(&scene, refresh.x + refresh.w * 0.5f, refresh.y + refresh.h * 0.5f) ==
+              HIT_FRIENDS_REFRESH);
+        CHECK(scene_hit(&scene, play_btn.x + play_btn.w * 0.5f, play_btn.y + play_btn.h * 0.5f) ==
+              HIT_FRIEND_PLAY_FIRST);
+        CHECK(scene_hit(&scene, user_btn.x + user_btn.w * 0.5f, user_btn.y + user_btn.h * 0.5f) ==
+              HIT_FRIEND_USER_FIRST);
+        CHECK(scene_hit(&scene, track_btn.x + track_btn.w * 0.5f, track_btn.y + track_btn.h * 0.5f) ==
+              HIT_FRIEND_TRACK_FIRST);
+        CHECK(scene_hit(&scene, artist_btn.x + artist_btn.w * 0.5f, artist_btn.y + artist_btn.h * 0.5f) ==
+              HIT_FRIEND_ARTIST_FIRST);
+        CHECK(scene_hit(&scene, ctx_btn.x + ctx_btn.w * 0.5f, ctx_btn.y + ctx_btn.h * 0.5f) ==
+              HIT_FRIEND_CONTEXT_FIRST);
+
+        scene_activate(&scene, &friends_view, HIT_FRIENDS);
+        scene_layout(&scene, &view, 1280, 1100);
+        CHECK(scene.panel == PANEL_NONE);
+    }
     scene_activate(&scene, &view, HIT_PROFILE);
     scene_layout(&scene, &view, 1280, 1100);
     CHECK(scene.menu.open && scene.menu.count == 3 && !strcmp(scene.menu.labels[0], "Profile") &&

@@ -1951,8 +1951,10 @@ bool spotify_play_item(Spotify *spotify, const Playback *target, const CatalogIt
 
     HttpResponse response = {0};
     char url[1024];
+    Playback play_target = *target;
+    play_target.resuming_disallowed = false;
 
-    if (!player_command_url(target, "play", url, sizeof(url))) {
+    if (!player_command_url(&play_target, "play", url, sizeof(url))) {
         snprintf(spotify->message, sizeof(spotify->message),
                  "Choose a Spotify device before playing a track.");
         return false;

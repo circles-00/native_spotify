@@ -9,6 +9,10 @@
   Spotify's modern desktop look: see `design/REFERENCES.md`. Keep shared visuals
   and event-driven animations consistent on Windows and Linux. No permanent
   animation/render timer when the interface is at rest.
+- Never use Spotify green or hardcoded hex colors in the UI. Always use the
+  palette tokens from `src/ui/dark_palette.h`.
+- Disconnect, sign-out, credential revocation, and destructive remove/delete
+  actions must require a confirmation dialog before executing.
 - Code must be readable, not dense. Blank lines between logical steps are
   required, including inside functions and control-flow blocks.
 - Expand error branches and avoid compressed multi-statement lines. Follow

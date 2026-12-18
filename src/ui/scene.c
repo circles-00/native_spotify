@@ -279,7 +279,8 @@ HitId scene_hit(const Scene *scene, float x, float y) {
             i != HIT_PANEL_RESIZE && (i < HIT_DEVICE_FIRST || i > HIT_DEVICE_LAST) &&
             (i < HIT_QUEUE_ROW_FIRST || i > HIT_QUEUE_LIKE_LAST) &&
             (i < HIT_LYRICS_FULLSCREEN || i > HIT_LYRIC_LAST) &&
-            (i < HIT_PANEL_RECENT_TAB || i > HIT_PANEL_RECENT_LAST)) {
+            (i < HIT_PANEL_RECENT_TAB || i > HIT_PANEL_RECENT_LAST) &&
+            (i < HIT_FRIENDS_CONNECT || i > HIT_FRIEND_CONTEXT_LAST)) {
             continue;
         }
 
@@ -296,7 +297,7 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         bool content_control = (i >= HIT_ROW_FIRST && i <= HIT_ROW_LAST) ||
                                (i >= HIT_ROW_LIKE_FIRST && i <= HIT_POPULAR_LIKE_LAST) ||
                                i == HIT_ARTIST_LIKES || i == HIT_SETTING_SEARCH_RADIO ||
-                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_REGEN_ALL) ||
+                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_FRIENDS) ||
                                (i >= HIT_PLAYLIST_EDIT && i <= HIT_PLAYLIST_ADD_SONG) ||
                                (i >= HIT_ROW_REMOVE_FIRST && i <= HIT_ROW_REMOVE_LAST) ||
                                (i >= HIT_BUILDER_SEARCH && i <= HIT_BUILDER_PREVIEW_REMOVE_LAST);
@@ -834,7 +835,8 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     float home_gap = 8.0f;
     float min_left = rail + 97.0f;
     Rect avatar = {width - scene->caption_width - 40.0f, center_y - 16.0f, 32, 32};
-    float max_right = avatar.x - 12.0f;
+    Rect friends = {avatar.x - 40.0f, center_y - 16.0f, 32, 32};
+    float max_right = friends.x - 12.0f;
     Rect playing_on = playing_on_rect(view, max_right, min_left, center_y);
 
     if (playing_on.w > 0) {
@@ -949,6 +951,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     hit(scene, HIT_SEARCH_CLEAR,
         (Rect){scene->search.x + scene->search.w - 30, scene->search.y + (scene->search.h - 24) / 2, 24, 24},
         scene->query[0] != 0);
+    hit(scene, HIT_FRIENDS, friends, true);
     hit(scene, HIT_PROFILE, avatar, true);
     hit(scene, HIT_PLAYING_ON, playing_on, playing_on.w > 0);
 
@@ -1202,7 +1205,8 @@ bool scene_tick(Scene *scene, uint64_t now) {
     }
 
     if (panel_moving) {
-        scene->panel_first = (unsigned)(scene->panel_scroll.offset / QUEUE_ROW_HEIGHT);
+        float row_h = scene->panel == PANEL_FRIENDS ? FRIEND_ROW_HEIGHT : QUEUE_ROW_HEIGHT;
+        scene->panel_first = (unsigned)(scene->panel_scroll.offset / row_h);
     }
 
     if (main_moving && !scene->home &&
