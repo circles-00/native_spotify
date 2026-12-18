@@ -112,7 +112,14 @@ if(WIN32)
       )
     endif()
   endif()
-  set(NATIVE_UI src/platform/win32_window.c src/platform/win32_canvas.c src/platform/win32_media.c)
+  set(NATIVE_UI
+    src/platform/win32_window.c
+    src/platform/win32_input.c
+    src/platform/win32_frame.c
+    src/platform/win32_mini.c
+    src/platform/win32_canvas.c
+    src/platform/win32_media.c
+  )
   set(NATIVE_RC "${CMAKE_CURRENT_BINARY_DIR}/native_spotify.rc")
   file(WRITE "${NATIVE_RC}" "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/native_spotify.ico\"\n")
 
