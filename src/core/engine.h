@@ -68,6 +68,7 @@ bool engine_starts_on_play(void);
 
 void engine_configure(EngineNotify notify);
 void engine_start(void);
+void engine_restart(void);
 bool engine_set_key(const char *text, size_t size);
 void engine_device_seen(bool seen);
 void engine_stop(void);

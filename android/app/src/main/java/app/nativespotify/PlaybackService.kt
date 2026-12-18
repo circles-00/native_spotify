@@ -74,6 +74,34 @@ internal object EngineHost {
         transport = null
         NativeCore.engineExited(id, code)
     }
+
+    fun ensureHealthy() {
+        val coreState = Core.state.value
+
+        if (!coreState.authenticated) {
+            return
+        }
+
+        if (!running) {
+            if (coreState.engine == BuildConfig.ENGINE_FAILED || coreState.engine == BuildConfig.ENGINE_READY) {
+                Core.engineRestart()
+            }
+            return
+        }
+
+        val active = transport
+
+        if (active == null) {
+            Core.engineRestart()
+            return
+        }
+
+        active.checkHealth {
+            if (running && transport === active) {
+                Core.engineRestart()
+            }
+        }
+    }
 }
 
 class PlaybackService : Service() {
@@ -190,9 +218,17 @@ class PlaybackService : Service() {
                     Engine.starting()
                 }
             },
+            onDisconnected = { reason ->
+                if (EngineHost.isCurrent(id)) {
+                    Engine.starting()
+                    EngineHost.exited(id, -1)
+                    stopSelf()
+                }
+            },
             onError = { kind, message ->
                 Engine.failed(kind, message)
-                if (kind == "initialization_error" || kind == "account_error" || kind == "authentication_error") {
+                if (kind == "initialization_error" || kind == "account_error" ||
+                    kind == "authentication_error" || kind == "network_error") {
                     EngineHost.exited(id, -1)
                     stopSelf()
                 }

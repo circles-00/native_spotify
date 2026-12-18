@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         ShazamController.appForeground = true
         Core.setVisible(true)
+        EngineHost.ensureHealthy()
     }
 
     override fun onStop() {

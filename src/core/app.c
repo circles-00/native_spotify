@@ -2133,6 +2133,20 @@ void app_engine_stop(void) {
     app_wake();
 }
 
+void app_engine_restart(void) {
+    platform_lock();
+    bool signed_in = app_state.view.authenticated;
+    app_state.view.engine_device_id[0] = 0;
+    platform_unlock();
+
+    if (!signed_in) {
+        return;
+    }
+
+    engine_restart();
+    app_wake();
+}
+
 void app_engine_forget(void) {
     app_workers_forget_key();
 }

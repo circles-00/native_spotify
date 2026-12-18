@@ -395,6 +395,12 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_engineStop(JNIEnv *env,
     app_engine_stop();
 }
 
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_engineRestart(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_engine_restart();
+}
+
 JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_engineExited(JNIEnv *env, jobject self, jint id,
                                                                       jint code) {
     (void)env;

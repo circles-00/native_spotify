@@ -292,6 +292,7 @@ bool app_engine_key(const char *text, size_t size);
 void app_engine_dashboard(void);
 void app_engine_forget(void);
 void app_engine_stop(void);
+void app_engine_restart(void);
 bool app_set_search_radio(bool enabled);
 bool app_regenerate_home_suggestions(unsigned mask);
 bool app_rec_generate(const RecEngine *engine);

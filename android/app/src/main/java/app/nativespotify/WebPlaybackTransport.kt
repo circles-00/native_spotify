@@ -8,6 +8,7 @@ import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -24,6 +25,7 @@ internal class WebPlaybackTransport(
     private val context: Context,
     private val onReady: (String) -> Unit,
     private val onNotReady: () -> Unit,
+    private val onDisconnected: (String) -> Unit,
     private val onError: (String, String) -> Unit,
     private val onPlayingChanged: (Boolean) -> Unit,
 ) {
@@ -47,6 +49,7 @@ internal class WebPlaybackTransport(
     @Volatile private var ready = false
     @Volatile private var closed = false
     @Volatile private var deviceId = ""
+    private var notReadyWatchdog: Runnable? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     fun start() {
@@ -94,7 +97,21 @@ internal class WebPlaybackTransport(
                 }
             }
 
-            view.webViewClient = WebViewClient()
+            view.webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: RenderProcessGoneDetail,
+                ): Boolean {
+                    Log.e("WebPlayback", "WebView render process gone (didCrash=${detail.didCrash()})")
+                    ready = false
+                    synchronized(playbackState) { playbackState.clear() }
+                    onPlayingChanged(false)
+                    if (!closed) {
+                        onDisconnected("render_process_gone")
+                    }
+                    return true
+                }
+            }
             view.addJavascriptInterface(Bridge(), "AndroidBridge")
             webView = view
             view.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null)
@@ -117,6 +134,8 @@ internal class WebPlaybackTransport(
         tokenExecutor.shutdownNow()
 
         main.post {
+            notReadyWatchdog?.let { main.removeCallbacks(it) }
+            notReadyWatchdog = null
             val view = webView
             webView = null
 
@@ -126,6 +145,44 @@ internal class WebPlaybackTransport(
                 view.stopLoading()
                 view.loadUrl("about:blank")
                 view.destroy()
+            }
+        }
+    }
+
+    fun checkHealth(onUnhealthy: () -> Unit) {
+        if (closed) {
+            onUnhealthy()
+            return
+        }
+
+        main.post {
+            val view = webView
+
+            if (closed || !ready || view == null) {
+                onUnhealthy()
+                return@post
+            }
+
+            var answered = false
+            val timeout = Runnable {
+                if (!answered && !closed) {
+                    answered = true
+                    Log.w("WebPlayback", "Health ping timed out")
+                    onUnhealthy()
+                }
+            }
+
+            main.postDelayed(timeout, 3000L)
+            view.evaluateJavascript("window.__nsPing && window.__nsPing();") { result ->
+                if (!answered) {
+                    answered = true
+                    main.removeCallbacks(timeout)
+
+                    if (result != "true") {
+                        Log.w("WebPlayback", "Health ping returned $result")
+                        onUnhealthy()
+                    }
+                }
             }
         }
     }
@@ -184,6 +241,11 @@ internal class WebPlaybackTransport(
 
         val outcome = runCatching { future.get(2000, TimeUnit.MILLISECONDS) }.getOrDefault(UNCONFIRMED)
         pending.remove(seq)
+
+        if (outcome == UNCONFIRMED && !closed) {
+            checkHealth { onDisconnected("command_timeout") }
+        }
+
         return outcome
     }
 
@@ -223,6 +285,10 @@ internal class WebPlaybackTransport(
             Log.i("WebPlayback", "SDK ready, device_id=$id")
             deviceId = id
             ready = true
+            main.post {
+                notReadyWatchdog?.let { main.removeCallbacks(it) }
+                notReadyWatchdog = null
+            }
             this@WebPlaybackTransport.onReady(id)
             NativeCore.enginePlaybackChanged()
         }
@@ -239,6 +305,29 @@ internal class WebPlaybackTransport(
             onPlayingChanged(false)
             this@WebPlaybackTransport.onNotReady()
             NativeCore.enginePlaybackChanged()
+
+            main.post {
+                if (closed) {
+                    return@post
+                }
+
+                notReadyWatchdog?.let { main.removeCallbacks(it) }
+                val view = webView
+                if (view != null) {
+                    runCatching {
+                        view.evaluateJavascript("window.__nsCommand && window.__nsCommand(0, 'reconnect', 0);", null)
+                    }
+                }
+
+                val watchdog = Runnable {
+                    if (!closed && !ready) {
+                        Log.w("WebPlayback", "SDK remained not_ready; restarting playback transport")
+                        onDisconnected("not_ready_timeout")
+                    }
+                }
+                notReadyWatchdog = watchdog
+                main.postDelayed(watchdog, 6000L)
+            }
         }
 
         @JavascriptInterface

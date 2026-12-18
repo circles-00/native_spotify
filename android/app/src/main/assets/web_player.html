@@ -10,6 +10,7 @@
     "use strict";
 
     var player = null;
+    var isReady = false;
     var currentVolume = 100;
     var tokenSeq = 0;
     var tokenCallbacks = {};
@@ -44,6 +45,10 @@
         }, 16);
     }
 
+    window.__nsPing = function () {
+        return !!(player && isReady);
+    };
+
     window.__nsPrepareTrackSwitch = function () {
         if (!player) {
             return;
@@ -69,7 +74,7 @@
         if (token) {
             cb(token);
         } else {
-            reportError("authentication_error", "Could not get Spotify access token.");
+            reportError("network_error", "Could not refresh Spotify access token.");
         }
     };
 
@@ -172,7 +177,10 @@
                 promise = player.setVolume(pct / 100.0);
             } else if (cmd === "activate") {
                 promise = typeof player.activateElement === "function" ? player.activateElement() : Promise.resolve();
+            } else if (cmd === "reconnect") {
+                promise = player.connect();
             } else if (cmd === "disconnect") {
+                isReady = false;
                 player.disconnect();
                 promise = Promise.resolve();
             } else {
@@ -216,6 +224,7 @@
             });
 
             player.addListener("ready", function (data) {
+                isReady = true;
                 if (typeof player.activateElement === "function") {
                     try { player.activateElement(); } catch (e) {}
                 }
@@ -225,6 +234,7 @@
             });
 
             player.addListener("not_ready", function (data) {
+                isReady = false;
                 if (window.AndroidBridge && window.AndroidBridge.onNotReady) {
                     window.AndroidBridge.onNotReady(data && data.device_id ? String(data.device_id) : "");
                 }

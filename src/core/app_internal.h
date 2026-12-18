@@ -23,6 +23,7 @@ typedef struct {
     char track_ids[SONG_RADIO_LIMIT][23];
     unsigned track_count;
     bool local_seek;
+    bool retried_engine;
 } Job;
 
 #define LANE_CAPACITY 16

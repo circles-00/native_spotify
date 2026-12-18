@@ -252,13 +252,15 @@ bool app_access_token(char *out, size_t capacity) {
     bool ok = false;
 
     if (spotify.tokens.refresh[0]) {
-        if (!spotify.tokens.access[0] || spotify.tokens.expires_at <= platform_seconds() + 60) {
-            if (spotify_ensure_token(&spotify)) {
-                app_state.tokens = spotify.tokens;
-            }
+        bool expired = !spotify.tokens.access[0] || spotify.tokens.expires_at <= platform_seconds() + 60;
+        bool fresh = !expired;
+
+        if (expired && spotify_ensure_token(&spotify)) {
+            app_state.tokens = spotify.tokens;
+            fresh = true;
         }
 
-        if (spotify.tokens.access[0]) {
+        if (fresh && spotify.tokens.access[0]) {
             size_t len = strlen(spotify.tokens.access);
 
             if (len < capacity) {
@@ -1025,6 +1027,29 @@ void app_run_player(Spotify *spotify, const Job *job) {
         break;
     default:
         break;
+    }
+
+    if (!accepted && !job->retried_engine && local && engine_uses_web_fallback() &&
+        spotify->last_status == 404 &&
+        (job->action == ACTION_PLAY || job->action == ACTION_PLAY_ITEM || job->action == ACTION_RADIO)) {
+        Job retry = *job;
+        retry.retried_engine = true;
+
+        platform_lock();
+
+        if (job->session == app_state.view.session_revision) {
+            app_state.deferred = retry;
+            app_state.has_deferred = true;
+            app_state.view.playback_preparing = true;
+            app_state.view.engine_device_id[0] = 0;
+            app_state.view.status[0] = 0;
+        }
+
+        platform_unlock();
+        spotify->message[0] = 0;
+        engine_restart();
+        app_wake();
+        return;
     }
 
     if (!accepted && transport(job->action) && target.has_device && spotify->last_status == 403) {

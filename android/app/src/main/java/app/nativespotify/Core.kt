@@ -80,6 +80,7 @@ internal object NativeCore {
     external fun transferHere(): Boolean
     external fun volume(percent: Int): Boolean
     external fun engineStop()
+    external fun engineRestart()
     external fun engineExited(id: Int, code: Int)
     external fun snapshot(): ByteArray?
 }
@@ -493,6 +494,7 @@ internal object Core {
         sleepTimer.cancel()
         send { NativeCore.engineStop() }
     }
+    fun engineRestart() = send { NativeCore.engineRestart() }
     fun devicesVisible(visible: Boolean) = send { NativeCore.devicesVisible(visible) }
     fun transferTo(device: DeviceInfo) = send { NativeCore.transferTo(device.id) }
     fun transferHere() = send { NativeCore.transferHere() }

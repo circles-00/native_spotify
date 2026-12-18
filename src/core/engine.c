@@ -138,6 +138,7 @@ static bool relaunch;
 static bool force_download;
 static unsigned restarts;
 static uint64_t started_ms;
+static uint64_t unseen_since_ms;
 
 void engine_configure(EngineNotify callback) {
     notify = callback;
@@ -188,6 +189,7 @@ static void start(unsigned expected, const char *path, const char *const *argume
     if (started) {
         process = started;
         started_ms = platform_milliseconds();
+        unseen_since_ms = 0;
     }
 
     platform_unlock();
@@ -341,6 +343,22 @@ static void process_exited(int code, void *context) {
 }
 
 void engine_start(void) {
+    platform_lock();
+
+    if (!process && !running) {
+        restarts = 0;
+    }
+
+    platform_unlock();
+    launch();
+}
+
+void engine_restart(void) {
+    engine_stop();
+    platform_lock();
+    restarts = 0;
+    unseen_since_ms = 0;
+    platform_unlock();
     launch();
 }
 
@@ -367,11 +385,30 @@ bool engine_set_key(const char *text, size_t size) {
 }
 
 void engine_device_seen(bool seen) {
+    uint64_t now = platform_milliseconds();
     platform_lock();
     EngineState current = state;
     unsigned expected = generation;
-    bool waited = platform_milliseconds() - started_ms > 8000;
+    bool waited = now - started_ms > 8000;
+    bool hosted_missing = false;
+
+    if (seen) {
+        unseen_since_ms = 0;
+    } else if (options.hosted && options.no_key && process) {
+        if (!unseen_since_ms) {
+            unseen_since_ms = now;
+        }
+
+        hosted_missing = (current == ENGINE_READY || current == ENGINE_STARTING) &&
+                         now - unseen_since_ms >= 15000 && now - started_ms >= 15000;
+    }
+
     platform_unlock();
+
+    if (hosted_missing) {
+        engine_restart();
+        return;
+    }
 
     if (seen && (current == ENGINE_STARTING || current == ENGINE_PAIRING)) {
         publish(expected, ENGINE_READY, "");
@@ -398,6 +435,7 @@ void engine_stop(void) {
     PlatformProcess *stopping = process;
     process = NULL;
     state = ENGINE_OFF;
+    unseen_since_ms = 0;
     platform_unlock();
 
     platform_process_stop(stopping);
