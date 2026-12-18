@@ -6,6 +6,10 @@ set(repo ${CMAKE_CURRENT_SOURCE_DIR}/../../../../..)
 
 add_library(native_spotify_android SHARED
     bridge.c
+    bridge_playback.c
+    bridge_catalog.c
+    bridge_recommend.c
+    bridge_snapshot.c
     ${repo}/src/core/core.c
     ${repo}/src/core/catalog.c
     ${repo}/src/core/collection.c
