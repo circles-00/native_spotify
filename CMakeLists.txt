@@ -163,12 +163,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   if(ENABLE_FRIENDS_BRIDGE)
     find_program(CARGO_EXECUTABLE NAMES cargo)
     set(FRIENDS_BRIDGE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/Cargo.toml")
-    set(FRIENDS_BRIDGE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/debug/libfriends_bridge.a")
+    set(FRIENDS_BRIDGE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/release/libfriends_bridge.a")
 
     if(CARGO_EXECUTABLE AND EXISTS "${FRIENDS_BRIDGE_MANIFEST}")
       add_custom_command(
         OUTPUT "${FRIENDS_BRIDGE_LIB}"
-        COMMAND "${CARGO_EXECUTABLE}" build --offline --manifest-path "${FRIENDS_BRIDGE_MANIFEST}"
+        COMMAND "${CARGO_EXECUTABLE}" build --release --locked --manifest-path "${FRIENDS_BRIDGE_MANIFEST}"
         DEPENDS
           "${FRIENDS_BRIDGE_MANIFEST}"
           "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/src/lib.rs"
