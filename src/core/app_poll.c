@@ -1,0 +1,340 @@
+#include "app_session_internal.h"
+
+#include <string.h>
+
+static void lyrics_visible(bool visible, bool mini) {
+    platform_lock();
+
+    if (mini) {
+        app_state.mini_lyrics_visible = visible;
+    } else {
+        app_state.main_lyrics_visible = visible;
+    }
+
+    visible = app_state.main_lyrics_visible || app_state.mini_lyrics_visible;
+    bool changed = app_state.lyrics_visible != visible;
+    app_state.lyrics_visible = visible;
+
+    if (changed && visible) {
+        app_state.next_paint_ms = 0;
+
+        if (app_state.view.lyrics.state == LYRICS_ERROR) {
+            app_state.view.lyrics = (Lyrics){0};
+        }
+    }
+
+    platform_unlock();
+
+    if (changed) {
+        app_wake();
+    }
+}
+
+void app_lyrics_visible(bool visible) {
+    lyrics_visible(visible, false);
+}
+
+void app_mini_lyrics_visible(bool visible) {
+    lyrics_visible(visible, true);
+}
+
+void app_friends_visible(bool visible) {
+    bool fetch_now = false;
+    bool unsub_now = false;
+
+    platform_lock();
+    bool changed = app_state.friends_visible != visible;
+    app_state.friends_visible = visible;
+
+    if (visible && friends_available()) {
+        if (app_state.view.friends.connected) {
+            if (app_state.view.friends.count == 0) {
+                app_state.view.friends.state = FRIENDS_LOADING;
+                ++app_state.view.friends.revision;
+            }
+
+            app_state.next_friends_ms = platform_milliseconds() + 60000;
+            fetch_now = true;
+        }
+    } else if (!visible && changed && friends_available() && app_state.view.friends.connected) {
+        unsub_now = true;
+    }
+
+    platform_unlock();
+
+    if (fetch_now) {
+        app_submit((Job){.action = ACTION_FRIENDS_FETCH});
+    } else if (unsub_now) {
+        app_submit((Job){.action = ACTION_FRIENDS_UNSUBSCRIBE});
+    }
+
+    if (changed || fetch_now) {
+        app_wake();
+    }
+}
+
+static void friends_loading_locked(void) {
+    app_state.view.friends.state = FRIENDS_LOADING;
+    app_state.view.friends.error[0] = '\0';
+    ++app_state.view.friends.revision;
+}
+
+void app_friends_login(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    platform_lock();
+    friends_loading_locked();
+    platform_unlock();
+
+    app_submit((Job){.action = ACTION_FRIENDS_LOGIN});
+    app_wake();
+}
+
+void app_friends_cancel_login(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    friends_cancel_login();
+
+    platform_lock();
+
+    if (app_state.view.friends.state == FRIENDS_LOADING && !app_state.view.friends.connected) {
+        app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+        app_state.view.friends.error[0] = '\0';
+        ++app_state.view.friends.revision;
+    }
+
+    platform_unlock();
+    app_wake();
+}
+
+void app_friends_refresh(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    platform_lock();
+    friends_loading_locked();
+    app_state.next_friends_ms = platform_milliseconds() + 60000;
+    platform_unlock();
+
+    app_submit((Job){.action = ACTION_FRIENDS_FETCH});
+    app_wake();
+}
+
+void app_friends_logout(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    app_submit((Job){.action = ACTION_FRIENDS_LOGOUT});
+    app_wake();
+}
+
+bool app_friends_play(unsigned index) {
+    CatalogItem item = {0};
+
+    platform_lock();
+    bool ok = index < app_state.view.friends.count &&
+              friends_track_item(&app_state.view.friends.items[index], &item);
+    platform_unlock();
+
+    return ok && app_play_track(&item);
+}
+
+int app_tick(bool visible) {
+    return app_tick_with_progress(visible, true);
+}
+
+void app_engine_playback_changed(void) {
+    platform_lock();
+    bool ready = app_state.view.authenticated && app_state.view.engine == ENGINE_READY;
+    if (ready) {
+        ++app_state.sync.engine_revision;
+        app_state.sync.next_ms = platform_milliseconds();
+    }
+
+    platform_unlock();
+
+    if (ready) {
+        app_wake();
+    }
+}
+
+int app_tick_with_progress(bool visible, bool publish_progress) {
+    platform_lock();
+
+    if (!visible || !app_state.view.authenticated) {
+        platform_unlock();
+        return -1;
+    }
+
+    uint64_t now = platform_milliseconds();
+    Job seek_job;
+    bool send_seek = app_state.seek_due_ms && now >= app_state.seek_due_ms;
+
+    if (send_seek) {
+        seek_job = app_state.delayed_seek;
+        app_state.seek_due_ms = 0;
+    }
+
+    Job volume_job;
+    bool send_volume = false;
+
+    if (app_state.volume_due_ms && now >= app_state.volume_due_ms) {
+        volume_job = app_state.delayed_volume;
+        app_state.volume_due_ms = 0;
+
+        if (volume_job.session == app_state.view.session_revision && app_state.view.playback.has_device &&
+            !strcmp(volume_job.target.device_id, app_state.view.playback.device_id)) {
+            app_state.volume_sent_ms = now;
+            send_volume = true;
+        }
+    }
+
+    bool poll = now >= app_state.sync.next_ms;
+    bool queue = poll && app_state.view.list.loaded && app_state.view.list.request.kind == BROWSE_QUEUE &&
+                 !app_state.view.list.loading;
+    bool panel_queue = poll && app_state.queue_visible;
+    const Playback *track = &app_state.view.playback;
+    Lyrics *lyrics = &app_state.view.lyrics;
+    Job lyric_job = {.action = ACTION_LYRICS};
+    bool need_lyrics = app_state.lyrics_visible && lyrics_track(track) && !lyrics_match(lyrics, track);
+    bool load_lyrics = need_lyrics && now >= app_state.lyrics_next_request_ms;
+
+    if (load_lyrics) {
+        lyric_job.session = app_state.view.session_revision;
+        lyric_job.target = *track;
+        *lyrics = (Lyrics){.state = LYRICS_LOADING};
+        copy_utf8(lyrics->uri, sizeof(lyrics->uri), track->uri);
+    }
+
+    bool animate = publish_progress && track->playing;
+    bool paint = animate && now >= app_state.next_paint_ms;
+    bool waiting = app_state.view.engine == ENGINE_STARTING || app_state.view.engine == ENGINE_PAIRING;
+    bool watch_devices = waiting || app_state.devices_visible;
+    bool devices = watch_devices && now >= app_state.next_devices_ms;
+
+    if (poll) {
+        app_state.sync.next_ms = now + 30000;
+    }
+
+    if (paint) {
+        app_state.next_paint_ms = now + 1000;
+    }
+
+    if (animate && app_state.lyrics_visible && track->has_device && track->position_known &&
+        lyrics->state == LYRICS_SYNCED && lyrics_match(lyrics, track)) {
+        unsigned position = player_position(track, now - app_state.view.playback_received_ms);
+        unsigned next = (unsigned)(lyrics_active_line(lyrics, position) + 1);
+
+        if (next < lyrics->count) {
+            uint64_t line_deadline = now + lyrics->lines[next].time_ms - position;
+
+            if (line_deadline < app_state.next_paint_ms) {
+                app_state.next_paint_ms = line_deadline;
+            }
+        }
+    }
+
+    if (devices) {
+        app_state.next_devices_ms = now + (waiting ? 3000 : 5000);
+    }
+
+    bool watch_friends = app_state.friends_visible && friends_available() &&
+                         app_state.view.friends.connected && app_state.view.friends.state != FRIENDS_LOADING;
+    bool fetch_friends = watch_friends && (friends_has_update() || now >= app_state.next_friends_ms);
+
+    if (fetch_friends) {
+        app_state.next_friends_ms = now + 60000;
+    }
+
+    bool content_refresh = visible && app_state.view.authenticated && !app_state.view.connecting &&
+                           app_state.next_content_refresh_ms && now >= app_state.next_content_refresh_ms;
+
+    if (visible && app_state.view.authenticated && !app_state.view.connecting &&
+        (!app_state.next_content_refresh_ms || content_refresh)) {
+        app_state.next_content_refresh_ms = now + 600000;
+    }
+
+    uint64_t deadline = app_state.sync.next_ms;
+
+    if (app_state.seek_due_ms && app_state.seek_due_ms < deadline) {
+        deadline = app_state.seek_due_ms;
+    }
+
+    if (app_state.volume_due_ms && app_state.volume_due_ms < deadline) {
+        deadline = app_state.volume_due_ms;
+    }
+
+    if (need_lyrics && !load_lyrics && app_state.lyrics_next_request_ms < deadline) {
+        deadline = app_state.lyrics_next_request_ms;
+    }
+
+    if (animate && app_state.next_paint_ms < deadline) {
+        deadline = app_state.next_paint_ms;
+    }
+
+    if (watch_devices && app_state.next_devices_ms < deadline) {
+        deadline = app_state.next_devices_ms;
+    }
+
+    if (watch_friends && app_state.next_friends_ms && app_state.next_friends_ms < deadline) {
+        deadline = app_state.next_friends_ms;
+    }
+
+    platform_unlock();
+
+    if (send_seek) {
+        app_submit_command(seek_job);
+    }
+
+    if (send_volume) {
+        app_submit_command(volume_job);
+    }
+
+    if (poll) {
+        app_submit((Job){.action = ACTION_SYNC});
+    }
+
+    if (devices) {
+        app_submit((Job){.action = ACTION_DEVICES});
+    }
+
+    if (fetch_friends) {
+        app_submit((Job){.action = ACTION_FRIENDS_FETCH});
+    }
+
+    if (content_refresh) {
+        app_submit((Job){.action = ACTION_HOME});
+        app_submit((Job){.action = ACTION_LIBRARY, .browse = {.kind = BROWSE_PLAYLISTS}, .value = 1});
+    }
+
+    if (queue) {
+        app_submit((Job){.action = ACTION_QUEUE});
+    }
+
+    if (panel_queue) {
+        app_submit((Job){.action = ACTION_QUEUE_PANEL});
+    }
+
+    if (load_lyrics && !app_submit(lyric_job)) {
+        platform_lock();
+
+        if (lyric_job.session == app_state.view.session_revision && lyrics_match(lyrics, &lyric_job.target)) {
+            lyrics->state = LYRICS_ERROR;
+        }
+
+        platform_unlock();
+        paint = true;
+    }
+
+    if (paint) {
+        app_wake();
+    }
+
+    return deadline > now ? (int)(deadline - now) : 1;
+}

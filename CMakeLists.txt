@@ -27,9 +27,20 @@ add_library(core STATIC
   src/core/friends.c
   src/core/shazam.c
   src/core/api.c
+  src/core/api_catalog.c
+  src/core/api_player.c
+  src/core/api_radio.c
+  src/core/api_recommend.c
+  src/core/api_playlist.c
   src/core/artwork.c
   src/core/engine.c
   src/core/app.c
+  src/core/app_settings.c
+  src/core/app_restore.c
+  src/core/app_commands.c
+  src/core/app_poll.c
+  src/core/app_items.c
+  src/core/app_view.c
   src/core/app_cache.c
   src/core/app_collection.c
   src/core/app_content.c
@@ -44,6 +55,9 @@ add_library(core STATIC
   src/core/app_tracks.c
   src/core/app_queue.c
   src/core/app_workers.c
+  src/core/app_worker_lanes.c
+  src/core/app_worker_updates.c
+  src/core/app_worker_player.c
   src/platform/loopback.c
 )
 target_include_directories(core PUBLIC src src/core src/platform)
@@ -290,6 +304,10 @@ if(BUILD_TESTING)
   target_link_libraries(browse_tests PRIVATE core)
   add_test(NAME browse_tests COMMAND browse_tests)
 
+  add_executable(app_dispatch_tests tests/app_dispatch_tests.c)
+  target_link_libraries(app_dispatch_tests PRIVATE core)
+  add_test(NAME app_dispatch_tests COMMAND app_dispatch_tests)
+
   add_executable(player_tests tests/player_tests.c)
   target_link_libraries(player_tests PRIVATE core)
   add_test(NAME player_tests COMMAND player_tests)
@@ -332,7 +350,7 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target core_tests content_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
+  foreach(target app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()
