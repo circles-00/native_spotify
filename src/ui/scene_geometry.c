@@ -269,3 +269,7 @@ float scene_panel_max(float width, float rail) {
     float room = width >= 1080 ? width - rail - CONTENT_MIN_WIDTH : width - rail;
     return room < PANEL_MAX_WIDTH ? room : PANEL_MAX_WIDTH;
 }
+
+void scene_save_layout(const Scene *scene) {
+    app_set_layout(scene->library_width, scene->library_collapsed, scene->panel_width);
+}
