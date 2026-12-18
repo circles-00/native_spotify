@@ -212,9 +212,11 @@ internal fun ComponentActivity.Shell(
         }
     }
 
+    val confirmation = rememberActionConfirmation()
+
     selected?.let { item ->
         SelectedTrackActions(
-            core, screen, item,
+            core, screen, item, confirmation,
             dismiss = { selected = null },
             addToPlaylist = { addingToPlaylist = it },
             closePlayer = {

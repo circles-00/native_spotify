@@ -77,8 +77,12 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val confirmation = rememberActionConfirmation()
+
         Shell(core, engineStatus, openIdentifyNonce) {
-            Core.disconnect()
+            confirmation.ask("Log out of Spotify?", "Log out") {
+                Core.disconnect()
+            }
         }
     }
 

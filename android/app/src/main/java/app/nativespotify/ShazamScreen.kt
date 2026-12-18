@@ -208,10 +208,14 @@ internal fun ShazamScreen(
         }
     }
 
+    val confirmation = rememberActionConfirmation()
+
     fun deleteMatch(match: ShazamMatch) {
-        ShazamStore.remove(context, match.id)
-        infoToast = null
-        deletedToast = match
+        confirmation.ask("Remove “${match.title}” from identification history?") {
+            ShazamStore.remove(context, match.id)
+            infoToast = null
+            deletedToast = match
+        }
     }
 
     fun shareMatch(match: ShazamMatch) {

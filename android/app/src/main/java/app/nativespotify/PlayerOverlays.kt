@@ -53,6 +53,7 @@ internal fun ComponentActivity.SelectedTrackActions(
     core: CoreState,
     screen: String,
     item: Item,
+    confirmation: ActionConfirmation,
     dismiss: () -> Unit,
     addToPlaylist: (Item) -> Unit,
     closePlayer: () -> Unit,
@@ -75,11 +76,15 @@ internal fun ComponentActivity.SelectedTrackActions(
         addToQueue = { Core.enqueue(item) },
         addToPlaylist = { addToPlaylist(item) },
         removeFromPlaylist = if (canRemoveFromPlaylist) {
-            { Core.playlistRemoveTrack(currentList.id, item.id) }
+            {
+                confirmation.ask("Remove “${item.title}” from “${currentList.title}”?") {
+                    Core.playlistRemoveTrack(currentList.id, item.id)
+                }
+            }
         } else {
             null
         },
-        toggleLiked = { Core.toggleLike(item) },
+        toggleLiked = { confirmation.toggleTrackLike(item) },
         startMix = {
             closePlayer()
             push(Destination("Collection", "radio", item.json))

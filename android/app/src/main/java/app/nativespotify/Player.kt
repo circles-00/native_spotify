@@ -213,3 +213,13 @@ internal fun miniSubtitle(core: CoreState): String = when {
     core.status.isNotEmpty() -> core.status
     else -> core.playback.artist
 }
+
+internal fun ActionConfirmation.toggleTrackLike(track: Item) {
+    if (track.liked) {
+        ask("Remove “${track.title}” from Liked Songs?") {
+            Core.toggleLike(track)
+        }
+    } else {
+        Core.toggleLike(track)
+    }
+}

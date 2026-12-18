@@ -85,6 +85,7 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
         releasedSeek = null
     }
     val track = playback.item()
+    val confirmation = rememberActionConfirmation()
     val hasTrack = playback.uri.isNotEmpty()
     val backdrop = artworkColor(playback.artwork)
     val device = currentDevice(core)
@@ -194,7 +195,7 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                     if (track != null) {
                         IconControl(if (playback.liked) BuildConfig.ICON_HEART else BuildConfig.ICON_HEART_OUTLINE,
                             if (playback.liked) "Remove from Liked Songs" else "Save to Liked Songs", 24.dp,
-                            if (playback.liked) Palette.accent else Palette.text) { Core.toggleLike(track) }
+                            if (playback.liked) Palette.accent else Palette.text) { confirmation.toggleTrackLike(track) }
                     }
                 }
 

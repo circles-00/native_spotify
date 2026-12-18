@@ -188,6 +188,7 @@ private fun DeviceRow(icon: Int, name: String, detail: String, enabled: Boolean,
 
 @Composable
 internal fun QueueScreen(core: CoreState, actions: SongActions) {
+    val confirmation = rememberActionConfirmation()
     val queue = core.queue
     val playback = core.playback
     val state = rememberLazyListState()
@@ -230,7 +231,15 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
                 Box(Modifier.weight(1f)) { QueueHeading(if (queue.queued > 0) "Next in queue" else "Next up") }
 
                 if (queue.queued > 0) {
-                    TextButton(onClick = Core::clearQueue) { Text("Clear queue", color = Palette.muted) }
+                    TextButton(
+                        onClick = {
+                            confirmation.ask("Clear the queue?", "Clear queue") {
+                                Core.clearQueue()
+                            }
+                        },
+                    ) {
+                        Text("Clear queue", color = Palette.muted)
+                    }
                 }
             }
         }
@@ -253,7 +262,9 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
 
                 if (queued) {
                     IconControl(BuildConfig.ICON_CLOSE, "Remove ${item.title} from queue", 16.dp, Palette.muted) {
-                        Core.dequeue(item)
+                        confirmation.ask("Remove “${item.title}” from the queue?") {
+                            Core.dequeue(item)
+                        }
                     }
                 }
             }

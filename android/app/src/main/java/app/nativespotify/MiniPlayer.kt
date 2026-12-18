@@ -346,6 +346,7 @@ internal fun MiniPlayerBar(
     openPlayer: () -> Unit,
     openDevices: () -> Unit,
 ) {
+    val confirmation = rememberActionConfirmation()
     val playback = core.playback
 
     if (playback.uri.isNotEmpty()) {
@@ -367,7 +368,7 @@ internal fun MiniPlayerBar(
             deviceIcon = deviceIcon(device),
             remote = remote,
             open = openPlayer,
-            toggleLike = { playback.item()?.let(Core::toggleLike) },
+            toggleLike = { playback.item()?.let(confirmation::toggleTrackLike) },
             devices = openDevices,
             toggle = { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) },
             onNext = { Core.action(BuildConfig.ACTION_NEXT) },

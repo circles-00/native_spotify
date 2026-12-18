@@ -168,9 +168,25 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
 
     var renameOpen by remember { mutableStateOf(false) }
     var renameDraft by remember(list.id, list.title) { mutableStateOf(list.title) }
-    var deleteOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember(list.kind, list.id) { mutableStateOf(false) }
     var addSongsOpen by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+
+    val confirmation = rememberActionConfirmation()
+
+    fun toggleLibrary() {
+        if (details.saved) {
+            confirmation.ask("Remove “${list.title}” from Your Library?") {
+                val current = Core.state.value
+
+                if (current.list.kind == list.kind && current.list.id == list.id && current.details.saved) {
+                    Core.toggleSaved()
+                }
+            }
+        } else {
+            Core.toggleSaved()
+        }
+    }
 
     FollowWindow(state, list, header = 1)
 
@@ -277,7 +293,7 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
                     }
 
                     if ((album || playlist) && details.savedKnown && !ownedPlaylist) {
-                        IconButton(onClick = Core::toggleSaved, enabled = !details.saving) {
+                        IconButton(onClick = ::toggleLibrary, enabled = !details.saving) {
                             Icon(if (details.saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 contentDescription = if (details.saved) "Remove from Your Library" else "Save to Your Library",
                                 tint = if (details.saved) Palette.accent else Palette.muted)

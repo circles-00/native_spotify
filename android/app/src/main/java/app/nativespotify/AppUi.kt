@@ -46,8 +46,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -287,4 +291,50 @@ internal fun spotifyUri(input: String): String? {
     }
 
     return "spotify:${path[0]}:${path[1]}"
+}
+
+internal class ActionConfirmation {
+    private data class Request(val title: String, val label: String, val action: () -> Unit)
+
+    private var pending by mutableStateOf<Request?>(null)
+
+    fun ask(title: String, label: String = "Remove", action: () -> Unit) {
+        pending = Request(title, label, action)
+    }
+
+    @Composable
+    internal fun Dialog() {
+        val request = pending ?: return
+
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            containerColor = Palette.sheet,
+            title = { Text(request.title, color = Palette.text) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (pending === request) {
+                            pending = null
+                            request.action()
+                        }
+                    },
+                ) {
+                    Text(request.label, color = Palette.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pending = null }) {
+                    Text("Cancel", color = Palette.muted)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun rememberActionConfirmation(): ActionConfirmation {
+    val confirmation = remember { ActionConfirmation() }
+
+    confirmation.Dialog()
+    return confirmation
 }
