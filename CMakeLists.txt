@@ -22,6 +22,11 @@ add_library(core STATIC
   src/core/friends.c
   src/core/shazam.c
   src/core/api.c
+  src/core/api_catalog.c
+  src/core/api_player.c
+  src/core/api_radio.c
+  src/core/api_recommend.c
+  src/core/api_playlist.c
   src/core/artwork.c
   src/core/engine.c
   src/core/app.c
