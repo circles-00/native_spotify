@@ -1,20 +1,9 @@
 #include "scene_draw_internal.h"
-#include "app_name.h"
-#include "scene_internal.h"
-#include "artwork_cache.h"
-#include "collection_scene.h"
 #include "dark_palette.h"
+#include "scene_internal.h"
 #include "skeleton.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
-
 #include <stdio.h>
 #include <string.h>
-
 
 static bool playlist_playing(const View *view, const CatalogItem *item) {
     return item->id[0] && !strncmp(view->playback.context_uri, "spotify:playlist:", 17) &&
@@ -27,7 +16,7 @@ static bool playlist_open(const Scene *scene, const View *view, const CatalogIte
            item->id[0] && !strcmp(item->id, view->list.request.id);
 }
 
-static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
+static void collapsed_library(const Scene *scene, const View *view, Canvas *canvas) {
     Rect builder = scene->hits[HIT_MIX_BUILDER].rect;
     bool builder_active = !scene->home && scene->section == BROWSE_MIX_BUILDER;
     float builder_hover = scene->hover[HIT_MIX_BUILDER];
@@ -38,7 +27,7 @@ static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){builder.x + (builder.w - 19) / 2, builder.y + 7, 19, 19},
-                builder_active ? DARK_ACCENT : color_mix(MUTED, WHITE, builder_hover));
+                builder_active ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, builder_hover));
     canvas->box(canvas->context, (Rect){14, 49, scene->sidebar.w - 28, 1}, 0, DARK_BORDER);
 
     Rect toggle = scene->hits[HIT_LIBRARY_COLLAPSE].rect;
@@ -49,7 +38,7 @@ static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas_icon(canvas, ICON_LIBRARY, (Rect){toggle.x + (toggle.w - 19) / 2, toggle.y + 6, 19, 19},
-                color_mix(MUTED, WHITE, scene->hover[HIT_LIBRARY_COLLAPSE]));
+                color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_LIBRARY_COLLAPSE]));
 
     Rect liked = scene->hits[HIT_TRACKS].rect;
     bool liked_active = !scene->home && scene->section == BROWSE_SAVED_TRACKS;
@@ -93,7 +82,7 @@ static void collapsed_library(Scene *scene, const View *view, Canvas *canvas) {
     canvas->unclip(canvas->context);
 }
 
-void scene_draw_resize_edge(Scene *scene, Canvas *canvas, HitId id, float x) {
+void scene_draw_resize_edge(const Scene *scene, Canvas *canvas, HitId id, float x) {
     float hover = scene->dragging == id ? 1 : scene->hover[id];
 
     if (!scene->hits[id].enabled || hover <= .01f) {
@@ -126,8 +115,8 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){17, builder.y + 8, 18, 18},
-                builder_active ? DARK_ACCENT : color_mix(MUTED, WHITE, builder_hover));
-    scene_draw_text(canvas, "Mixtape", (Rect){44, builder.y + 6, bounds.w - 58, 22}, 13, true, WHITE);
+                builder_active ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, builder_hover));
+    scene_draw_text(canvas, "Mixtape", (Rect){44, builder.y + 6, bounds.w - 58, 22}, 13, true, DARK_TEXT);
     canvas->box(canvas->context, (Rect){14, 49, bounds.w - 28, 1}, 0, DARK_BORDER);
 
     Rect toggle = scene->hits[HIT_LIBRARY_COLLAPSE].rect;
@@ -137,8 +126,9 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, toggle, 6, color_mix(DARK_CHROME, DARK_HOVER, toggle_hover));
     }
 
-    canvas_icon(canvas, ICON_LIBRARY, (Rect){17, toggle.y + 6, 17, 17}, color_mix(MUTED, WHITE, toggle_hover));
-    scene_draw_text(canvas, "Library", (Rect){44, toggle.y + 3, bounds.w - 118, 22}, 13, true, WHITE);
+    canvas_icon(canvas, ICON_LIBRARY, (Rect){17, toggle.y + 6, 17, 17},
+                color_mix(DARK_MUTED, DARK_TEXT, toggle_hover));
+    scene_draw_text(canvas, "Library", (Rect){44, toggle.y + 3, bounds.w - 118, 22}, 13, true, DARK_TEXT);
 
     Rect search_toggle = scene->hits[HIT_LIBRARY_SEARCH_TOGGLE].rect;
     float search_toggle_hover = scene->hover[HIT_LIBRARY_SEARCH_TOGGLE];
@@ -152,7 +142,7 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
     canvas_icon(canvas, ICON_SEARCH,
                 (Rect){search_toggle.x + (search_toggle.w - 15) * 0.5f,
                        search_toggle.y + (search_toggle.h - 15) * 0.5f, 15, 15},
-                search_open ? DARK_ACCENT : color_mix(MUTED, WHITE, search_toggle_hover));
+                search_open ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, search_toggle_hover));
 
     Rect refresh_btn = scene->hits[HIT_REFRESH].rect;
     float refresh_hover = scene->hover[HIT_REFRESH];
@@ -161,17 +151,19 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, refresh_btn, 6, color_mix(DARK_CHROME, DARK_HOVER, refresh_hover));
     }
 
-    Color refresh_color = scene->refresh_spin > 0.0f
-                              ? DARK_ACCENT
-                              : color_mix(MUTED, WHITE, refresh_hover);
+    Color refresh_color =
+        scene->refresh_spin > 0.0f ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, refresh_hover);
     canvas_refresh_icon(canvas,
                         (Rect){refresh_btn.x + (refresh_btn.w - 16) * 0.5f,
                                refresh_btn.y + (refresh_btn.h - 16) * 0.5f, 16, 16},
                         scene->refresh_spin, refresh_color);
 
-    scene_draw_pill(scene, canvas, HIT_PLAYLISTS, "Playlists", scene->home || scene->section == BROWSE_PLAYLISTS);
-    scene_draw_pill(scene, canvas, HIT_ALBUMS, "Albums", !scene->home && scene->section == BROWSE_SAVED_ALBUMS);
-    scene_draw_pill(scene, canvas, HIT_ARTISTS, "Artists", !scene->home && scene->section == BROWSE_FOLLOWED_ARTISTS);
+    scene_draw_pill(scene, canvas, HIT_PLAYLISTS, "Playlists",
+                    scene->home || scene->section == BROWSE_PLAYLISTS);
+    scene_draw_pill(scene, canvas, HIT_ALBUMS, "Albums",
+                    !scene->home && scene->section == BROWSE_SAVED_ALBUMS);
+    scene_draw_pill(scene, canvas, HIT_ARTISTS, "Artists",
+                    !scene->home && scene->section == BROWSE_FOLLOWED_ARTISTS);
 
     if (search_open) {
         Rect lib_search = scene->hits[HIT_LIBRARY_FILTER].rect;
@@ -183,16 +175,15 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
                     (Rect){lib_search.x + 1, lib_search.y + 1, lib_search.w - 2, lib_search.h - 2},
                     lib_search.h * 0.5f - 1, DARK_BODY);
         canvas_icon(canvas, ICON_SEARCH, (Rect){lib_search.x + 9, lib_search.y + 7, 14, 14},
-                    lib_focused ? WHITE : MUTED);
-        scene_draw_input_text(
-            scene, canvas,
-            (Rect){lib_search.x + 28, lib_search.y, lib_search.w - 54, lib_search.h},
-            scene->library_filter, "Filter library", HIT_LIBRARY_FILTER, lib_focused);
+                    lib_focused ? DARK_TEXT : DARK_MUTED);
+        scene_draw_input_text(scene, canvas,
+                              (Rect){lib_search.x + 28, lib_search.y, lib_search.w - 54, lib_search.h},
+                              scene->library_filter, "Filter library", HIT_LIBRARY_FILTER, lib_focused);
 
         if (scene->hits[HIT_LIBRARY_FILTER_CLEAR].enabled) {
             Rect clr = scene->hits[HIT_LIBRARY_FILTER_CLEAR].rect;
             canvas_icon(canvas, ICON_CLOSE, (Rect){clr.x + 4, clr.y + 4, 12, 12},
-                        color_mix(MUTED, WHITE, scene->hover[HIT_LIBRARY_FILTER_CLEAR]));
+                        color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_LIBRARY_FILTER_CLEAR]));
         }
     } else {
         Rect sort_rect = scene->hits[HIT_LIBRARY_SORT].rect;
@@ -200,13 +191,13 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, sort_rect, sort_rect.h * 0.5f,
                     color_mix(DARK_TILE, DARK_HOVER, sort_hover));
         canvas_icon(canvas, ICON_CHEVRON_DOWN, (Rect){sort_rect.x + 9, sort_rect.y + 9, 10, 10},
-                    color_mix(MUTED, WHITE, sort_hover));
+                    color_mix(DARK_MUTED, DARK_TEXT, sort_hover));
         const char *sort_label = view->library_sort == LIBRARY_SORT_ALPHA     ? "A–Z"
                                  : view->library_sort == LIBRARY_SORT_CREATOR ? "Creator"
                                                                               : "Recently played";
         canvas->text(canvas->context, sort_label,
                      (Rect){sort_rect.x + 23, sort_rect.y, sort_rect.w - 30, sort_rect.h}, 11.5f,
-                     TEXT_VCENTER, color_mix(DARK_TEXT, WHITE, sort_hover));
+                     TEXT_VCENTER, color_mix(DARK_TEXT, DARK_TEXT, sort_hover));
 
         scene_draw_pill(scene, canvas, HIT_LIBRARY_BY_YOU, "By You", view->library_by_you);
     }
@@ -222,7 +213,7 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
 
     canvas_cover(canvas, NULL, (Rect){liked.x + 7, liked.y + 7, 39, 39}, 6, ICON_HEART);
     scene_draw_text(canvas, "Liked Songs", (Rect){liked.x + 56, liked.y + 9, liked.w - 58, 20}, 13, false,
-         liked_active ? DARK_ACCENT : WHITE);
+                    liked_active ? DARK_ACCENT : DARK_TEXT);
     char saved[48];
 
     if (view->library_loaded[0]) {
@@ -232,7 +223,8 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
         snprintf(saved, sizeof(saved), "Playlist · Saved tracks");
     }
 
-    scene_draw_text(canvas, saved, (Rect){liked.x + 56, liked.y + 27, liked.w - 58, 18}, 12, false, MUTED);
+    scene_draw_text(canvas, saved, (Rect){liked.x + 56, liked.y + 27, liked.w - 58, 18}, 12, false,
+                    DARK_MUTED);
 
     if (view->playlists.count) {
         canvas->clip(canvas->context, scene->library_rows, 0);
@@ -260,15 +252,16 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
             }
 
             canvas_cover(canvas, item->artwork, (Rect){row.x + 7, row.y + 7, 39, 39}, 6, ICON_PLAYLIST);
-            scene_draw_text(canvas, item->title, (Rect){row.x + 56, row.y + 9, row.w - (playing_context ? 80 : 58), 20},
-                 13, false, active || playing_context ? DARK_ACCENT : WHITE);
+            scene_draw_text(canvas, item->title,
+                            (Rect){row.x + 56, row.y + 9, row.w - (playing_context ? 80 : 58), 20}, 13, false,
+                            active || playing_context ? DARK_ACCENT : DARK_TEXT);
             float detail_width = row.w - (playing_context ? 80 : 58);
             char detail[320];
             snprintf(detail, sizeof(detail), "Playlist%s%s", item->detail[0] ? " · " : "", item->detail);
             bool compact = item->detail[0] && canvas->measure &&
                            canvas->measure(canvas->context, detail, 12) > detail_width;
-            scene_draw_text(canvas, compact ? item->detail : detail, (Rect){row.x + 56, row.y + 27, detail_width, 18},
-                 12, false, MUTED);
+            scene_draw_text(canvas, compact ? item->detail : detail,
+                            (Rect){row.x + 56, row.y + 27, detail_width, 18}, 12, false, DARK_MUTED);
 
             if (playing_context) {
                 canvas_icon(canvas, ICON_VOLUME, (Rect){row.x + row.w - 20, row.y + 19, 14, 14}, DARK_ACCENT);
@@ -291,5 +284,6 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
 
     const char *empty =
         scene->library_filter[0] ? "No matching playlists" : "Your playlists will appear here.";
-    scene_draw_text(canvas, empty, (Rect){18, scene->library_rows.y + 14, bounds.w - 36, 52}, 12, false, MUTED);
+    scene_draw_text(canvas, empty, (Rect){18, scene->library_rows.y + 14, bounds.w - 36, 52}, 12, false,
+                    DARK_MUTED);
 }

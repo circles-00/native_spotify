@@ -1,20 +1,7 @@
 #include "scene_draw_internal.h"
-#include "app_name.h"
-#include "scene_internal.h"
-#include "artwork_cache.h"
-#include "collection_scene.h"
 #include "dark_palette.h"
-#include "skeleton.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
-
-#include <stdio.h>
+#include "scene_internal.h"
 #include <string.h>
-
 
 void scene_draw_text(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size,
@@ -31,16 +18,17 @@ void scene_draw_equalizer(Canvas *canvas, float x, float y) {
     canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, DARK_ACCENT);
 }
 
-void scene_draw_pill(Scene *scene, Canvas *canvas, HitId id, const char *label, bool selected) {
+void scene_draw_pill(const Scene *scene, Canvas *canvas, HitId id, const char *label, bool selected) {
     Rect rect = scene->hits[id].rect;
-    Color background = selected ? WHITE : color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]);
+    Color background = selected ? DARK_TEXT : color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]);
 
     canvas->box(canvas->context, rect, rect.h / 2, background);
-    canvas->text(canvas->context, label, rect, 12, TEXT_CENTER | TEXT_VCENTER, selected ? BLACK : WHITE);
+    canvas->text(canvas->context, label, rect, 12, TEXT_CENTER | TEXT_VCENTER,
+                 selected ? DARK_BLACK : DARK_TEXT);
 }
 
-void scene_draw_button(Scene *scene, Canvas *canvas, HitId id, const char *label, Icon icon, bool filled,
-                   Color base_bg, float icon_size, bool muted_rest) {
+void scene_draw_button(const Scene *scene, Canvas *canvas, HitId id, const char *label, Icon icon,
+                       bool filled, Color base_bg, float icon_size, bool muted_rest) {
     Hit hit = scene->hits[id];
 
     if (hit.rect.w <= 0) {
@@ -53,12 +41,13 @@ void scene_draw_button(Scene *scene, Canvas *canvas, HitId id, const char *label
                   (id == HIT_FRIENDS && scene->panel == PANEL_FRIENDS) ||
                   (id == HIT_LYRICS && scene->panel == PANEL_LYRICS) ||
                   (id == HIT_MINI_PLAYER && scene->mini_player_open);
-    Color rest = muted_rest ? color_mix(MUTED, WHITE, hover) : WHITE;
+    Color rest = muted_rest ? color_mix(DARK_MUTED, DARK_TEXT, hover) : DARK_TEXT;
     Color foreground = active ? DARK_ACCENT : (hit.enabled ? rest : DARK_DISABLED);
 
     if (filled) {
-        canvas->box(canvas->context, hit.rect, hit.rect.h / 2, color_mix(WHITE, DARK_ACCENT_HOVER, hover));
-        foreground = BLACK;
+        canvas->box(canvas->context, hit.rect, hit.rect.h / 2,
+                    color_mix(DARK_TEXT, DARK_ACCENT_HOVER, hover));
+        foreground = DARK_BLACK;
     }
 
     if (!filled && hover > .01f) {
@@ -240,11 +229,11 @@ void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *
     }
 
     if (!value[0]) {
-        canvas->text(canvas->context, placeholder, rect, 13, TEXT_INPUT | TEXT_VCENTER, MUTED);
+        canvas->text(canvas->context, placeholder, rect, 13, TEXT_INPUT | TEXT_VCENTER, DARK_MUTED);
     } else {
         Rect text_rect =
             total_w + 8.0f > rect.w ? (Rect){rect.x - state->scroll_x, rect.y, total_w + 8.0f, rect.h} : rect;
-        canvas->text(canvas->context, value, text_rect, 13, TEXT_INPUT | TEXT_VCENTER, WHITE);
+        canvas->text(canvas->context, value, text_rect, 13, TEXT_INPUT | TEXT_VCENTER, DARK_TEXT);
     }
 
     if (focused && start == end && canvas->measure) {
@@ -258,7 +247,7 @@ void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *
             caret_x = rect.x;
         }
 
-        canvas->box(canvas->context, (Rect){caret_x, rect.y + (rect.h - 14.0f) * 0.5f, 1, 14}, 0, WHITE);
+        canvas->box(canvas->context, (Rect){caret_x, rect.y + (rect.h - 14.0f) * 0.5f, 1, 14}, 0, DARK_TEXT);
     }
 
     if (clipped) {
@@ -266,7 +255,7 @@ void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *
     }
 }
 
-void scene_draw_song_heart(Scene *scene, Canvas *canvas, HitId id, bool liked) {
+void scene_draw_song_heart(const Scene *scene, Canvas *canvas, HitId id, bool liked) {
     Rect rect = scene->hits[id].rect;
 
     if (!scene->hits[id].enabled) {
@@ -275,5 +264,5 @@ void scene_draw_song_heart(Scene *scene, Canvas *canvas, HitId id, bool liked) {
 
     canvas_icon(canvas, liked ? ICON_HEART : ICON_HEART_OUTLINE,
                 (Rect){rect.x + (rect.w - 18) / 2, rect.y + (rect.h - 18) / 2, 18, 18},
-                liked ? DARK_ACCENT : color_mix(MUTED, WHITE, scene->hover[id]));
+                liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]));
 }

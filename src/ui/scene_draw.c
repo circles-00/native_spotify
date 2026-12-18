@@ -1,22 +1,15 @@
 #include "scene_draw_internal.h"
-#include "app_name.h"
+#include "dark_palette.h"
 #include "scene_internal.h"
 #include "artwork_cache.h"
 #include "collection_scene.h"
-#include "dark_palette.h"
-#include "skeleton.h"
 #include "home_scene.h"
 #include "panel_scene.h"
-#include "platform.h"
 #include "search_scene.h"
 #include "settings_scene.h"
 #include "builder_scene.h"
 
-#include <stdio.h>
-#include <string.h>
-
-
-static void pin_frame_artwork(Scene *scene, const View *view) {
+static void pin_frame_artwork(const Scene *scene, const View *view) {
     const char *priority_art[DESKTOP_SEARCH_HISTORY_LIMIT + 1];
     unsigned priority_count = 0;
 
@@ -138,7 +131,7 @@ static void pin_frame_artwork(Scene *scene, const View *view) {
 
 void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     pin_frame_artwork(scene, view);
-    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, PANEL);
+    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, DARK_BODY);
 
     if (scene->intro_screen) {
         scene_draw_intro(scene, view, canvas);
@@ -155,7 +148,7 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         scene_draw_song_heart(scene, canvas, HIT_PLAYER_LIKE, view->playback_liked);
         panel_scene_draw(scene, view, canvas);
         scene_scrollbars(scene, canvas);
-            scene_draw_setup(scene, view, canvas);
+        scene_draw_setup(scene, view, canvas);
         return;
     }
 
@@ -206,7 +199,7 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         Rect message = {notice.x + 14, notice.y + 10, notice.w - 54, notice.h - 20};
         canvas->text(canvas->context, view->status, message, 13, notice.h > 38 ? 0 : TEXT_VCENTER, DARK_TEXT);
         canvas_icon(canvas, ICON_CLOSE, (Rect){notice.x + notice.w - 28, notice.y + notice.h / 2 - 8, 16, 16},
-                    color_mix(MUTED, WHITE, hover));
+                    color_mix(DARK_MUTED, DARK_TEXT, hover));
     }
 
     canvas->unclip(canvas->context);

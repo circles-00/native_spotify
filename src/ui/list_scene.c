@@ -1,22 +1,13 @@
 #include "scene_draw_internal.h"
-#include "app_name.h"
+#include "dark_palette.h"
 #include "scene_internal.h"
 #include "artwork_cache.h"
 #include "collection_scene.h"
-#include "dark_palette.h"
 #include "skeleton.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
-
 #include <stdio.h>
 #include <string.h>
 
-
-static void card(Scene *scene, Canvas *canvas, HitId id, const char *title, const char *subtitle,
+static void card(const Scene *scene, Canvas *canvas, HitId id, const char *title, const char *subtitle,
                  Icon fallback, const char *url) {
     Rect rect = scene->hits[id].rect;
 
@@ -29,8 +20,10 @@ static void card(Scene *scene, Canvas *canvas, HitId id, const char *title, cons
 
     Rect cover = {rect.x + 12, rect.y + 12, rect.w - 24, rect.w - 24};
     canvas_cover(canvas, url, cover, fallback == ICON_USER ? cover.w / 2 : 6, fallback);
-    scene_draw_text(canvas, title, (Rect){rect.x + 12, cover.y + cover.h + 10, rect.w - 24, 22}, 14, true, WHITE);
-    scene_draw_text(canvas, subtitle, (Rect){rect.x + 12, cover.y + cover.h + 34, rect.w - 24, 36}, 12, false, MUTED);
+    scene_draw_text(canvas, title, (Rect){rect.x + 12, cover.y + cover.h + 10, rect.w - 24, 22}, 14, true,
+                    DARK_TEXT);
+    scene_draw_text(canvas, subtitle, (Rect){rect.x + 12, cover.y + cover.h + 34, rect.w - 24, 36}, 12, false,
+                    DARK_MUTED);
 }
 
 static void sort_arrow(Canvas *canvas, float x, float cy, bool descending, Color color) {
@@ -39,11 +32,11 @@ static void sort_arrow(Canvas *canvas, float x, float cy, bool descending, Color
     canvas->path(canvas->context, descending ? down : up, 3, true, true, 1, color);
 }
 
-static void sort_header(Scene *scene, const View *view, Canvas *canvas, HitId id, const char *label, Rect rect,
-                        bool sortable) {
+static void sort_header(const Scene *scene, const View *view, Canvas *canvas, HitId id, const char *label,
+                        Rect rect, bool sortable) {
     ListSort sort = (ListSort)(id - HIT_SORT_INDEX);
     bool active = sortable && sort != LIST_SORT_NONE && view->list.sort == sort;
-    Color color = active ? WHITE : color_mix(MUTED, WHITE, sortable ? scene->hover[id] : 0);
+    Color color = active ? DARK_TEXT : color_mix(DARK_MUTED, DARK_TEXT, sortable ? scene->hover[id] : 0);
     scene_draw_text(canvas, label, rect, 12, false, color);
 
     if (!active || !canvas->measure) {
@@ -71,7 +64,7 @@ static void list_filter(Scene *scene, Canvas *canvas) {
         canvas->box(canvas->context, box, 4, fill);
     }
 
-    canvas_icon(canvas, ICON_SEARCH, (Rect){box.x + 9, box.y + 8, 16, 16}, focused ? WHITE : MUTED);
+    canvas_icon(canvas, ICON_SEARCH, (Rect){box.x + 9, box.y + 8, 16, 16}, focused ? DARK_TEXT : DARK_MUTED);
     const char *placeholder = scene->section == BROWSE_SAVED_TRACKS ? "Search in Liked Songs"
                               : scene->section == BROWSE_SONG_RADIO ? "Search in radio"
                                                                     : "Search in playlist";
@@ -83,7 +76,7 @@ static void list_filter(Scene *scene, Canvas *canvas) {
 
     if (scene->hits[HIT_LIST_FILTER_CLEAR].enabled) {
         canvas_icon(canvas, ICON_CLOSE, (Rect){clear.x + 6, clear.y + 6, 12, 12},
-                    color_mix(MUTED, WHITE, scene->hover[HIT_LIST_FILTER_CLEAR]));
+                    color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_LIST_FILTER_CLEAR]));
     }
 }
 
@@ -108,7 +101,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     if (grid) {
-        scene_draw_text(canvas, title, (Rect){x, y + 36, bounds.w - 48, 48}, 32, true, WHITE);
+        scene_draw_text(canvas, title, (Rect){x, y + 36, bounds.w - 48, 48}, 32, true, DARK_TEXT);
     }
 
     if (!grid) {
@@ -121,9 +114,9 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
             artwork_color(scene->collection_artwork, &tint);
         }
 
-        Color mid = color_mix(tint, PANEL, .82f);
+        Color mid = color_mix(tint, DARK_BODY, .82f);
         canvas->gradient(canvas->context, (Rect){bounds.x, y, bounds.w, 184}, 0, tint, mid);
-        canvas->gradient(canvas->context, (Rect){bounds.x, y + 184, bounds.w, 52}, 0, mid, PANEL);
+        canvas->gradient(canvas->context, (Rect){bounds.x, y + 184, bounds.w, 52}, 0, mid, DARK_BODY);
 
         Rect cover = {x, y + 20, 156, 156};
         const char *cover_url =
@@ -139,7 +132,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
                                                                          : "Playlist";
         float meta_x = x + 180;
         float meta_w = bounds.w - 204;
-        scene_draw_text(canvas, kind_label, (Rect){meta_x, y + 48, meta_w, 20}, 13, true, WHITE);
+        scene_draw_text(canvas, kind_label, (Rect){meta_x, y + 48, meta_w, 20}, 13, true, DARK_TEXT);
 
         if (scene->section == BROWSE_PLAYLIST_TRACKS && scene->playlist_editing &&
             scene->hits[HIT_PLAYLIST_RENAME].enabled) {
@@ -152,7 +145,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
                                   scene->focus == HIT_PLAYLIST_RENAME);
         } else {
             scene_draw_text(canvas, title, (Rect){meta_x, y + 72, meta_w, 56},
-                 strlen(title) > 26 || meta_w < 420 ? 30 : 42, true, WHITE);
+                            strlen(title) > 26 || meta_w < 420 ? 30 : 42, true, DARK_TEXT);
         }
 
         char summary[384];
@@ -165,7 +158,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
 
         const char *progress = scene->section != BROWSE_ARTIST_LIKES || view->artist_likes_ready ? ""
                                : view->artist_likes_failed ? " · Incomplete; refresh to retry"
-                                                          : " · Loading liked songs…";
+                                                           : " · Loading liked songs…";
         snprintf(summary, sizeof(summary), "%u %s%s%s%s", total,
                  scene->section == BROWSE_QUEUE ? "up next"
                  : total == 1                   ? "song"
@@ -187,13 +180,13 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
                               ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_OPEN])
                               : DARK_TILE;
         canvas->box(canvas->context, play, play.h / 2, play_fill);
-        canvas_icon(canvas, ICON_PLAY, (Rect){play.x + 13, play.y + 13, 18, 18}, BLACK);
+        canvas_icon(canvas, ICON_PLAY, (Rect){play.x + 13, play.y + 13, 18, 18}, DARK_BLACK);
         if (scene->hits[HIT_LINK].enabled) {
-            scene_draw_button(scene, canvas, HIT_LINK, NULL, ICON_LINK, false, PANEL, 20, true);
+            scene_draw_button(scene, canvas, HIT_LINK, NULL, ICON_LINK, false, DARK_BODY, 20, true);
         }
 
         if (scene->hits[HIT_PLAYLIST_MORE].enabled) {
-            scene_draw_button(scene, canvas, HIT_PLAYLIST_MORE, NULL, ICON_MORE, false, PANEL, 20, true);
+            scene_draw_button(scene, canvas, HIT_PLAYLIST_MORE, NULL, ICON_MORE, false, DARK_BODY, 20, true);
         }
 
         if (scene->hits[HIT_PLAYLIST_ADD_SONG].enabled) {
@@ -201,11 +194,11 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
             canvas->box(canvas->context, r, r.h * 0.5f,
                         color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_PLAYLIST_ADD_SONG]));
             if (r.w == r.h) {
-                canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 7, r.y + 7, 18, 18}, WHITE);
+                canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 7, r.y + 7, 18, 18}, DARK_TEXT);
             } else {
-                canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 11, r.y + 9, 14, 14}, WHITE);
+                canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 11, r.y + 9, 14, 14}, DARK_TEXT);
                 canvas->text(canvas->context, "Add songs", (Rect){r.x + 29, r.y, r.w - 35, r.h}, 12,
-                             TEXT_BOLD | TEXT_VCENTER, WHITE);
+                             TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
             }
         }
 
@@ -213,7 +206,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
             Rect r = scene->hits[HIT_PLAYLIST_EDIT].rect;
             canvas->box(canvas->context, r, r.h * 0.5f,
                         color_mix(DARK_BRAND, DARK_BRAND_HOVER, scene->hover[HIT_PLAYLIST_EDIT]));
-            canvas->text(canvas->context, "Save", r, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+            canvas->text(canvas->context, "Save", r, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
         }
 
         list_filter(scene, canvas);
@@ -222,11 +215,12 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
         const char *middle = scene->section == BROWSE_SEARCH ? "Artist / album" : "Album";
         sort_header(scene, view, canvas, HIT_SORT_INDEX, "#", (Rect){x + 6, y + 254, 24, 20}, sortable);
         sort_header(scene, view, canvas, HIT_SORT_TITLE, "Title", (Rect){x + 40, y + 254, 110, 20}, sortable);
-        sort_header(scene, view, canvas, HIT_SORT_ALBUM, middle, (Rect){x + bounds.w * .53f, y + 254, 110, 20},
-                    sortable);
+        sort_header(scene, view, canvas, HIT_SORT_ALBUM, middle,
+                    (Rect){x + bounds.w * .53f, y + 254, 110, 20}, sortable);
 
         bool by_duration = sortable && view->list.sort == LIST_SORT_DURATION;
-        Color clock = by_duration ? WHITE : color_mix(MUTED, WHITE, scene->hover[HIT_SORT_DURATION]);
+        Color clock =
+            by_duration ? DARK_TEXT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_SORT_DURATION]);
         canvas_icon(canvas, ICON_CLOCK, (Rect){bounds.x + bounds.w - 66, y + 256, 16, 16}, clock);
 
         if (by_duration) {
@@ -285,7 +279,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
         } else {
             char number[16];
             snprintf(number, sizeof(number), "%u", index + 1);
-            scene_draw_text(canvas, number, (Rect){row.x + 14, row.y + 17, 28, 22}, 14, false, MUTED);
+            scene_draw_text(canvas, number, (Rect){row.x + 14, row.y + 17, 28, 22}, 14, false, DARK_MUTED);
         }
 
         Rect cover = scene_song_art(scene, id);
@@ -297,8 +291,9 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
         float title_w = middle_x - row.x - 116;
         bool has_subtitle = item->detail[0] || !item->playable || item->explicit_content;
         float title_y = row.y + (has_subtitle ? 7 : 17);
-        Color title_color = !item->playable ? DARK_DISABLED : playing ? DARK_ACCENT : WHITE;
-        scene_draw_text(canvas, item->title, (Rect){row.x + 100, title_y, title_w, 22}, 14, false, title_color);
+        Color title_color = !item->playable ? DARK_DISABLED : playing ? DARK_ACCENT : DARK_TEXT;
+        scene_draw_text(canvas, item->title, (Rect){row.x + 100, title_y, title_w, 22}, 14, false,
+                        title_color);
 
         float sub_x = row.x + 100;
         float sub_w = title_w;
@@ -306,25 +301,26 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
         if (item->explicit_content) {
             canvas->box(canvas->context, (Rect){sub_x, row.y + 33, 13, 13}, 2, DARK_MUTED);
             canvas->text(canvas->context, "E", (Rect){sub_x, row.y + 33, 13, 13}, 9,
-                         TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, PANEL);
+                         TEXT_CENTER | TEXT_VCENTER | TEXT_BOLD, DARK_BODY);
             sub_x += 19;
             sub_w -= 19;
         }
 
         const char *artist_text = item->detail[0] ? item->detail : (item->playable ? "" : "Unavailable");
         scene_draw_text(canvas, artist_text, (Rect){sub_x, row.y + 29, sub_w, 20}, 12, false,
-             color_mix(MUTED, WHITE, hover * .45f));
+                        color_mix(DARK_MUTED, DARK_TEXT, hover * .45f));
 
         HitId rm_id = (HitId)(HIT_ROW_REMOVE_FIRST + slot);
         float controls_width = scene->hits[rm_id].enabled ? 142 : 103;
         scene_draw_text(canvas, item->album_title,
-             (Rect){middle_x, row.y + 17, row.x + row.w - controls_width - middle_x, 22}, 13, false,
-             color_mix(MUTED, WHITE, hover * .45f));
+                        (Rect){middle_x, row.y + 17, row.x + row.w - controls_width - middle_x, 22}, 13,
+                        false, color_mix(DARK_MUTED, DARK_TEXT, hover * .45f));
 
         if (item->duration_known) {
             char dur[24];
             snprintf(dur, sizeof(dur), "%u:%02u", item->duration_ms / 60000, item->duration_ms / 1000 % 60);
-            scene_draw_text(canvas, dur, (Rect){bounds.x + bounds.w - 72, row.y + 17, 44, 22}, 13, false, MUTED);
+            scene_draw_text(canvas, dur, (Rect){bounds.x + bounds.w - 72, row.y + 17, 44, 22}, 13, false,
+                            DARK_MUTED);
         }
 
         if (scene->hits[rm_id].enabled) {
@@ -333,10 +329,10 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
 
             if (row_show > 0.01f) {
                 Rect rm = scene->hits[rm_id].rect;
-                Color bg = color_mix(DARK_TILE, 0xdc2626u, rm_hov);
+                Color bg = color_mix(DARK_TILE, DARK_REMOVE_HOVER, rm_hov);
                 canvas->box(canvas->context, rm, rm.h * 0.5f, bg);
                 canvas_icon(canvas, ICON_CLOSE, (Rect){rm.x + 6.0f, rm.y + 6.0f, 12.0f, 12.0f},
-                            color_mix(MUTED, WHITE, rm_hov));
+                            color_mix(DARK_MUTED, DARK_TEXT, rm_hov));
             }
         }
     }
@@ -344,7 +340,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
     if (!count && !view->list.loading && view->list.filter[0]) {
         char message[SEARCH_CAPACITY + 32];
         snprintf(message, sizeof(message), "No songs match \"%s\".", view->list.filter);
-        scene_draw_text(canvas, message, (Rect){x + 12, y + 318, bounds.w - 72, 32}, 16, true, WHITE);
+        scene_draw_text(canvas, message, (Rect){x + 12, y + 318, bounds.w - 72, 32}, 16, true, DARK_TEXT);
         return;
     }
 
@@ -357,20 +353,20 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
                             : scene->section == BROWSE_PLAYLIST_TRACKS  ? "This playlist is empty"
                             : scene->section == BROWSE_QUEUE            ? "Your queue is empty"
                                                                         : "No songs found";
-        scene_draw_text(canvas, empty, (Rect){x, empty_y, bounds.w - 48, 32}, 20, true, WHITE);
+        scene_draw_text(canvas, empty, (Rect){x, empty_y, bounds.w - 48, 32}, 20, true, DARK_TEXT);
 
         if (scene->section == BROWSE_SAVED_TRACKS) {
             scene_draw_text(canvas, "Select the heart beside a song to save it here.",
-                 (Rect){x, empty_y + 36, bounds.w - 48, 40}, 13, false, MUTED);
+                            (Rect){x, empty_y + 36, bounds.w - 48, 40}, 13, false, DARK_MUTED);
         }
     }
 }
 
-void scene_draw_list_hearts(Scene *scene, const View *view, Canvas *canvas, HitId first, HitId last) {
+void scene_draw_list_hearts(const Scene *scene, const View *view, Canvas *canvas, HitId first, HitId last) {
     for (HitId id = first; id <= last; ++id) {
-        HitId parent = id == HIT_TOP_LIKE ? HIT_SEARCH_TOP
-                     : id <= HIT_ROW_LIKE_LAST ? HIT_ROW_FIRST + id - HIT_ROW_LIKE_FIRST
-                                              : HIT_POPULAR_FIRST + id - HIT_POPULAR_LIKE_FIRST;
+        HitId parent = id == HIT_TOP_LIKE        ? HIT_SEARCH_TOP
+                       : id <= HIT_ROW_LIKE_LAST ? HIT_ROW_FIRST + id - HIT_ROW_LIKE_FIRST
+                                                 : HIT_POPULAR_FIRST + id - HIT_POPULAR_LIKE_FIRST;
 
         if (scene->hot != id && scene->focus != id && scene->hot != parent && scene->hover[parent] <= .01f) {
             continue;

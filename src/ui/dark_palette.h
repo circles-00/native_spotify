@@ -36,4 +36,10 @@
 #define DARK_COVER_ALBUM 0x3f2d52u
 #define DARK_COVER_NEUTRAL 0x33303fu
 
+#define DARK_BLACK 0x000000u
+#define DARK_SCRIM 0xa8000000u
+#define DARK_DANGER 0xd63649u
+#define DARK_DANGER_HOVER 0xe84a5eu
+#define DARK_REMOVE_HOVER 0xdc2626u
+
 #endif

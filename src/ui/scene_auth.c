@@ -1,35 +1,24 @@
 #include "scene_draw_internal.h"
-#include "app_name.h"
-#include "scene_internal.h"
-#include "artwork_cache.h"
-#include "collection_scene.h"
 #include "dark_palette.h"
-#include "skeleton.h"
-#include "home_scene.h"
-#include "panel_scene.h"
+#include "scene_internal.h"
+#include "app_name.h"
 #include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
-
-#include <stdio.h>
 #include <string.h>
-
 
 static void centered_text(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size,
                  TEXT_CENTER | (bold ? TEXT_BOLD : 0) | (rect.h <= size * 2 ? TEXT_VCENTER : 0), color);
 }
 
-void scene_draw_intro(Scene *scene, const View *view, Canvas *canvas) {
+void scene_draw_intro(const Scene *scene, const View *view, Canvas *canvas) {
     float cx = scene->width * 0.5f;
     float cy = scene->height * 0.5f;
     canvas->box(canvas->context, (Rect){cx - 180, cy - 150, 360, 290}, 20,
-                color_mix(PANEL, DARK_TILE, 0.35f));
+                color_mix(DARK_BODY, DARK_TILE, 0.35f));
     canvas_brand_logo(canvas, (Rect){cx - 46, cy - 114, 92, 92});
-    centered_text(canvas, NATIVE_APP_NAME, (Rect){cx - 160, cy - 4, 320, 36}, 26, true, WHITE);
+    centered_text(canvas, NATIVE_APP_NAME, (Rect){cx - 160, cy - 4, 320, 36}, 26, true, DARK_TEXT);
     centered_text(canvas, view->authenticated ? "Loading your music…" : "Connecting to Spotify…",
-                  (Rect){cx - 160, cy + 36, 320, 24}, 13, false, MUTED);
+                  (Rect){cx - 160, cy + 36, 320, 24}, 13, false, DARK_MUTED);
 
     Rect track = {cx - 96, cy + 82, 192, 4};
     canvas->box(canvas->context, track, 2, DARK_TILE);
@@ -46,19 +35,20 @@ void scene_draw_intro(Scene *scene, const View *view, Canvas *canvas) {
 
 void scene_draw_login(Scene *scene, const View *view, Canvas *canvas) {
     Rect panel = scene->login_panel;
-    canvas->gradient(canvas->context, panel, 16, DARK_TILE, PANEL);
+    canvas->gradient(canvas->context, panel, 16, DARK_TILE, DARK_BODY);
     canvas->clip(canvas->context, panel, 16);
     canvas_brand_logo(canvas, (Rect){panel.x + panel.w / 2 - 24, panel.y + 24, 48, 48});
     centered_text(canvas, NATIVE_APP_NAME, (Rect){panel.x + 40, panel.y + 78, panel.w - 80, 22}, 14, true,
-                  MUTED);
+                  DARK_MUTED);
     centered_text(canvas, "Log in to Spotify", (Rect){panel.x + 32, panel.y + 108, panel.w - 64, 40}, 28,
-                  true, WHITE);
+                  true, DARK_TEXT);
 
     scene_draw_text(canvas, "1. Create an app in the Spotify Developer Dashboard.",
-         (Rect){panel.x + 40, panel.y + 152, panel.w - 80, 22}, 13, false, MUTED);
+                    (Rect){panel.x + 40, panel.y + 152, panel.w - 80, 22}, 13, false, DARK_MUTED);
     scene_draw_text(canvas, "2. Add this redirect URI in the app settings.",
-         (Rect){panel.x + 40, panel.y + 176, panel.w - 80, 22}, 13, false, MUTED);
-    scene_draw_text(canvas, REDIRECT_URI, (Rect){panel.x + 58, panel.y + 198, panel.w - 98, 22}, 13, true, WHITE);
+                    (Rect){panel.x + 40, panel.y + 176, panel.w - 80, 22}, 13, false, DARK_MUTED);
+    scene_draw_text(canvas, REDIRECT_URI, (Rect){panel.x + 58, panel.y + 198, panel.w - 98, 22}, 13, true,
+                    DARK_TEXT);
 
     const HitId link_ids[] = {HIT_DEV_DASHBOARD, HIT_DEV_GUIDE};
     const char *link_labels[] = {"Developer Dashboard", "Setup guide"};
@@ -68,13 +58,13 @@ void scene_draw_login(Scene *scene, const View *view, Canvas *canvas) {
         float hover = scene->hover[link_ids[i]];
         canvas->box(canvas->context, link, link.h / 2, color_mix(DARK_HOVER, DARK_CONTROL, hover));
         canvas_icon(canvas, ICON_EXTERNAL_LINK, (Rect){link.x + 14, link.y + 10, 14, 14},
-                    color_mix(MUTED, WHITE, hover));
+                    color_mix(DARK_MUTED, DARK_TEXT, hover));
         canvas->text(canvas->context, link_labels[i], (Rect){link.x + 34, link.y, link.w - 44, link.h}, 12,
-                     TEXT_BOLD | TEXT_VCENTER, WHITE);
+                     TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
     }
 
-    scene_draw_text(canvas, "3. Paste your Spotify Client ID", (Rect){panel.x + 40, panel.y + 282, panel.w - 80, 20}, 13,
-         true, WHITE);
+    scene_draw_text(canvas, "3. Paste your Spotify Client ID",
+                    (Rect){panel.x + 40, panel.y + 282, panel.w - 80, 20}, 13, true, DARK_TEXT);
     Rect field = scene->hits[HIT_CLIENT_ID].rect;
     bool focused = scene->focus == HIT_CLIENT_ID;
     Color fill = color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_CLIENT_ID]);
@@ -90,17 +80,18 @@ void scene_draw_login(Scene *scene, const View *view, Canvas *canvas) {
     scene_draw_input_text(scene, canvas, (Rect){field.x + 12, field.y + 4, field.w - 24, field.h - 8},
                           scene->client_id, "32-character Client ID", HIT_CLIENT_ID, focused);
 
-    scene_draw_button(scene, canvas, HIT_ACCOUNT, view->connecting ? "Check your browser…" : "Continue with Spotify",
-           ICON_LINK, true, PANEL, 18, false);
+    scene_draw_button(scene, canvas, HIT_ACCOUNT,
+                      view->connecting ? "Check your browser…" : "Continue with Spotify", ICON_LINK, true,
+                      DARK_BODY, 18, false);
     centered_text(canvas,
                   view->connecting ? "Approve Spotify access in your browser, then return here."
                                    : "Your Client ID is saved on this device.",
                   (Rect){panel.x + 40, panel.y + 430, panel.w - 80, 22}, 12, view->connecting,
-                  view->connecting ? WHITE : MUTED);
+                  view->connecting ? DARK_TEXT : DARK_MUTED);
 
     if (view->status[0] && strcmp(view->status, SIGN_IN_PROMPT)) {
         centered_text(canvas, view->status, (Rect){panel.x + 40, panel.y + 458, panel.w - 80, 56}, 12, false,
-                      view->connecting ? MUTED : DARK_ERROR);
+                      view->connecting ? DARK_MUTED : DARK_ERROR);
     }
 
     canvas->unclip(canvas->context);

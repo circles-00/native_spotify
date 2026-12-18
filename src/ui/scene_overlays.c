@@ -1,22 +1,10 @@
 #include "scene_draw_internal.h"
-#include "app_name.h"
-#include "scene_internal.h"
-#include "artwork_cache.h"
-#include "collection_scene.h"
 #include "dark_palette.h"
+#include "scene_internal.h"
 #include "skeleton.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
-
 #include <stdio.h>
-#include <string.h>
 
-
-void scene_draw_setup(Scene *scene, const View *view, Canvas *canvas) {
+void scene_draw_setup(const Scene *scene, const View *view, Canvas *canvas) {
     if (!scene->setup_popup) {
         return;
     }
@@ -41,29 +29,31 @@ void scene_draw_setup(Scene *scene, const View *view, Canvas *canvas) {
     canvas->box(canvas->context, (Rect){panel.x - 4, panel.y - 4, panel.w + 8, panel.h + 8}, 16, DARK_BODY);
     canvas->box(canvas->context, panel, 14, DARK_SHEET);
     canvas_icon(canvas, ICON_DEVICE, (Rect){panel.x + 32, panel.y + 30, 28, 28}, DARK_ACCENT);
-    scene_draw_text(canvas, "Play on this computer", (Rect){panel.x + 72, panel.y + 28, panel.w - 130, 32}, 20, true,
-         WHITE);
+    scene_draw_text(canvas, "Play on this computer", (Rect){panel.x + 72, panel.y + 28, panel.w - 130, 32},
+                    20, true, DARK_TEXT);
     scene_draw_button(scene, canvas, HIT_CLOSE_SETUP, NULL, ICON_CLOSE, false, DARK_SHEET, 18, true);
-    scene_draw_text(canvas, message, (Rect){panel.x + 32, panel.y + 84, panel.w - 64, 96}, 14, false, MUTED);
+    scene_draw_text(canvas, message, (Rect){panel.x + 32, panel.y + 84, panel.w - 64, 96}, 14, false,
+                    DARK_MUTED);
 
     if (instructions && view->engine_message[0]) {
-        scene_draw_text(canvas, view->engine_message, (Rect){panel.x + 32, panel.y + 188, panel.w - 64, 48}, 13, false,
-             DARK_ERROR);
+        scene_draw_text(canvas, view->engine_message, (Rect){panel.x + 32, panel.y + 188, panel.w - 64, 48},
+                        13, false, DARK_ERROR);
     }
 
     Rect key = scene->hits[HIT_SETUP_KEY].rect;
     canvas->box(canvas->context, key, key.h / 2,
                 color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, scene->hover[HIT_SETUP_KEY]));
-    canvas->text(canvas->context, "Get your key", key, 14, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+    canvas->text(canvas->context, "Get your key", key, 14, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
     scene_draw_button(scene, canvas, HIT_SETUP_PASTE, "Paste key", ICON_LINK, true, DARK_SHEET, 18, false);
 
     if (scene->hits[HIT_SETUP_FORGET].enabled) {
         canvas->text(canvas->context, "Remove key", scene->hits[HIT_SETUP_FORGET].rect, 12,
-                     TEXT_CENTER | TEXT_VCENTER, color_mix(MUTED, WHITE, scene->hover[HIT_SETUP_FORGET]));
+                     TEXT_CENTER | TEXT_VCENTER,
+                     color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_SETUP_FORGET]));
     }
 }
 
-void scene_draw_search_history(Scene *scene, const View *view, Canvas *canvas) {
+void scene_draw_search_history(const Scene *scene, const View *view, Canvas *canvas) {
     Rect panel = scene->search_history_panel;
 
     if (!scene->search_history_open || panel.w <= 0) {
@@ -71,11 +61,12 @@ void scene_draw_search_history(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas->box(canvas->context, panel, 8, DARK_TILE);
-    scene_draw_text(canvas, "Recent searches", (Rect){panel.x + 14, panel.y + 7, panel.w - 28, 22}, 13, true, WHITE);
+    scene_draw_text(canvas, "Recent searches", (Rect){panel.x + 14, panel.y + 7, panel.w - 28, 22}, 13, true,
+                    DARK_TEXT);
 
     if (!view->search_history_count) {
-        scene_draw_text(canvas, "No recent searches", (Rect){panel.x + 14, panel.y + 34, panel.w - 28, 28}, 12, false,
-             MUTED);
+        scene_draw_text(canvas, "No recent searches", (Rect){panel.x + 14, panel.y + 34, panel.w - 28, 28},
+                        12, false, DARK_MUTED);
         return;
     }
 
@@ -102,13 +93,15 @@ void scene_draw_search_history(Scene *scene, const View *view, Canvas *canvas) {
         Rect art = scene_song_art(scene, id);
         canvas_cover(canvas, item->artwork, art, 4, ICON_SONG);
         canvas_song_play(canvas, art, 4, scene->hover[id], item_can_play(item));
-        scene_draw_text(canvas, item->title, (Rect){row.x + 56, row.y + 5, row.w - 122, 21}, 13, true, WHITE);
-        scene_draw_text(canvas, item->detail, (Rect){row.x + 56, row.y + 26, row.w - 122, 18}, 12, false, MUTED);
+        scene_draw_text(canvas, item->title, (Rect){row.x + 56, row.y + 5, row.w - 122, 21}, 13, true,
+                        DARK_TEXT);
+        scene_draw_text(canvas, item->detail, (Rect){row.x + 56, row.y + 26, row.w - 122, 18}, 12, false,
+                        DARK_MUTED);
         Rect clear = scene->hits[remove].rect;
 
         if (clear.w > 0) {
             canvas_icon(canvas, ICON_CLOSE, (Rect){clear.x + 6, clear.y + 6, 14, 14},
-                        color_mix(MUTED, WHITE, scene->hover[remove]));
+                        color_mix(DARK_MUTED, DARK_TEXT, scene->hover[remove]));
         }
 
         if (active || scene->focus == like) {
@@ -117,11 +110,18 @@ void scene_draw_search_history(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     canvas->unclip(canvas->context);
-    Rect thumb = scroll_thumb(&scene->search_history_scroll, (Rect){panel.x + panel.w - 6, list.y, 3, list.h});
+    Rect thumb =
+        scroll_thumb(&scene->search_history_scroll, (Rect){panel.x + panel.w - 6, list.y, 3, list.h});
 
     if (thumb.h > 0) {
         canvas->box(canvas->context, thumb, 2, DARK_MUTED);
     }
+}
+
+static void modal_frame(const Scene *scene, Canvas *canvas, Rect panel) {
+    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, DARK_SCRIM);
+    canvas->box(canvas->context, panel, 12, DARK_BORDER);
+    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
 }
 
 static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
@@ -129,10 +129,8 @@ static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
         return;
     }
 
-    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, 0xa8000000u);
     Rect panel = scene->confirm_panel;
-    canvas->box(canvas->context, panel, 12, DARK_BORDER);
-    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
+    modal_frame(scene, canvas, panel);
 
     const char *heading = "Remove playlist?";
     const char *action_label = "Remove";
@@ -170,18 +168,21 @@ static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
         break;
     }
 
-    scene_draw_text(canvas, heading, (Rect){panel.x + 24, panel.y + 22, panel.w - 48, 28}, 18, true, WHITE);
-    scene_draw_text(canvas, body, (Rect){panel.x + 24, panel.y + 60, panel.w - 48, 44}, 13, false, MUTED);
+    scene_draw_text(canvas, heading, (Rect){panel.x + 24, panel.y + 22, panel.w - 48, 28}, 18, true,
+                    DARK_TEXT);
+    scene_draw_text(canvas, body, (Rect){panel.x + 24, panel.y + 60, panel.w - 48, 44}, 13, false,
+                    DARK_MUTED);
 
     Rect cancel = scene->hits[HIT_CONFIRM_CANCEL].rect;
     canvas->box(canvas->context, cancel, cancel.h * 0.5f,
                 color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_CONFIRM_CANCEL]));
-    canvas->text(canvas->context, "Cancel", cancel, 12.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+    canvas->text(canvas->context, "Cancel", cancel, 12.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
 
     Rect remove = scene->hits[HIT_CONFIRM_REMOVE].rect;
     canvas->box(canvas->context, remove, remove.h * 0.5f,
-                color_mix(0xd63649u, 0xe84a5eu, scene->hover[HIT_CONFIRM_REMOVE]));
-    canvas->text(canvas->context, action_label, remove, 12.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, WHITE);
+                color_mix(DARK_DANGER, DARK_DANGER_HOVER, scene->hover[HIT_CONFIRM_REMOVE]));
+    canvas->text(canvas->context, action_label, remove, 12.5f, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
+                 DARK_TEXT);
 }
 
 static void playlist_picker_dialog(const Scene *scene, const View *view, Canvas *canvas) {
@@ -189,24 +190,23 @@ static void playlist_picker_dialog(const Scene *scene, const View *view, Canvas 
         return;
     }
 
-    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, 0xa8000000u);
     Rect panel = scene->picker_panel;
-    canvas->box(canvas->context, panel, 12, DARK_BORDER);
-    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
+    modal_frame(scene, canvas, panel);
 
-    scene_draw_text(canvas, "Add to playlist", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16, true, WHITE);
-    scene_draw_text(canvas, scene->playlist_picker_track.title, (Rect){panel.x + 20, panel.y + 42, panel.w - 40, 18},
-         12, false, MUTED);
+    scene_draw_text(canvas, "Add to playlist", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16, true,
+                    DARK_TEXT);
+    scene_draw_text(canvas, scene->playlist_picker_track.title,
+                    (Rect){panel.x + 20, panel.y + 42, panel.w - 40, 18}, 12, false, DARK_MUTED);
 
     Rect close = scene->hits[HIT_PICKER_CLOSE].rect;
     canvas_icon(canvas, ICON_CLOSE, (Rect){close.x + 6, close.y + 6, 14, 14},
-                color_mix(MUTED, WHITE, scene->hover[HIT_PICKER_CLOSE]));
+                color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_PICKER_CLOSE]));
 
     unsigned rows = view->library[2].count < 8 ? view->library[2].count : 8;
 
     if (!rows) {
-        scene_draw_text(canvas, "No playlists loaded yet.", (Rect){panel.x + 20, panel.y + 78, panel.w - 40, 20}, 13,
-             false, MUTED);
+        scene_draw_text(canvas, "No playlists loaded yet.",
+                        (Rect){panel.x + 20, panel.y + 78, panel.w - 40, 20}, 13, false, DARK_MUTED);
         return;
     }
 
@@ -222,9 +222,9 @@ static void playlist_picker_dialog(const Scene *scene, const View *view, Canvas 
         Rect art = {r.x + 8, r.y + 5, 30, 30};
         canvas_cover(canvas, pl->artwork, art, 4, ICON_PLAYLIST);
         canvas->text(canvas->context, pl->title, (Rect){r.x + 48, r.y, r.w - 80, r.h}, 13, TEXT_VCENTER,
-                     WHITE);
+                     DARK_TEXT);
         canvas_icon(canvas, ICON_PLUS, (Rect){r.x + r.w - 26, r.y + 13, 14, 14},
-                    color_mix(MUTED, DARK_ACCENT, scene->hover[id]));
+                    color_mix(DARK_MUTED, DARK_ACCENT, scene->hover[id]));
     }
 }
 
@@ -320,26 +320,25 @@ static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
         return;
     }
 
-    canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, 0xa8000000u);
     Rect panel = scene->add_song_panel;
-    canvas->box(canvas->context, panel, 12, DARK_BORDER);
-    canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
+    modal_frame(scene, canvas, panel);
 
-    scene_draw_text(canvas, "Add songs to playlist", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16, true,
-         WHITE);
-    scene_draw_text(canvas, scene->add_song_playlist_title, (Rect){panel.x + 20, panel.y + 40, panel.w - 40, 18}, 12,
-         false, MUTED);
+    scene_draw_text(canvas, "Add songs to playlist", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16,
+                    true, DARK_TEXT);
+    scene_draw_text(canvas, scene->add_song_playlist_title,
+                    (Rect){panel.x + 20, panel.y + 40, panel.w - 40, 18}, 12, false, DARK_MUTED);
 
     Rect close = scene->hits[HIT_ADD_SONG_CLOSE].rect;
     canvas_icon(canvas, ICON_CLOSE, (Rect){close.x + 6, close.y + 6, 14, 14},
-                color_mix(MUTED, WHITE, scene->hover[HIT_ADD_SONG_CLOSE]));
+                color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_ADD_SONG_CLOSE]));
 
     Rect search = scene->hits[HIT_ADD_SONG_SEARCH].rect;
     bool focused = scene->focus == HIT_ADD_SONG_SEARCH;
     canvas->box(canvas->context, search, search.h * 0.5f, focused ? DARK_ACCENT : DARK_BORDER);
     canvas->box(canvas->context, (Rect){search.x + 1, search.y + 1, search.w - 2, search.h - 2},
                 search.h * 0.5f - 1, DARK_CHROME);
-    canvas_icon(canvas, ICON_SEARCH, (Rect){search.x + 12, search.y + 10, 16, 16}, focused ? WHITE : MUTED);
+    canvas_icon(canvas, ICON_SEARCH, (Rect){search.x + 12, search.y + 10, 16, 16},
+                focused ? DARK_TEXT : DARK_MUTED);
     scene_draw_input_text(scene, canvas, (Rect){search.x + 34, search.y, search.w - 46, search.h},
                           scene->add_song_query, "Search for a song", HIT_ADD_SONG_SEARCH, focused);
 
@@ -355,7 +354,8 @@ static void add_song_dialog(Scene *scene, const View *view, Canvas *canvas) {
         const char *message = !scene->add_song_query[0]         ? "Search for a song to add to this playlist."
                               : view->rec_seed_browser.error[0] ? view->rec_seed_browser.error
                                                                 : "No songs found. Try another search.";
-        scene_draw_text(canvas, message, (Rect){panel.x + 22, panel.y + 120, panel.w - 44, 48}, 13, false, MUTED);
+        scene_draw_text(canvas, message, (Rect){panel.x + 22, panel.y + 120, panel.w - 44, 48}, 13, false,
+                        DARK_MUTED);
         return;
     }
 
@@ -375,20 +375,22 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
             HitId id = (HitId)(HIT_CTX_FIRST + i);
             Rect row = scene->hits[id].rect;
             canvas->box(canvas->context, row, 4, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
-            static const Icon icons[] = {
-                [CTX_PLAY] = ICON_PLAY,    [CTX_QUEUE] = ICON_QUEUE,  [CTX_DEQUEUE] = ICON_CLOSE,       [CTX_RADIO] = ICON_RADIO,
-                [CTX_ALBUM] = ICON_ALBUM,
-                [CTX_ARTIST] = ICON_USER,
-                [CTX_LINK] = ICON_EXTERNAL_LINK,
-                [CTX_PROFILE] = ICON_USER,
-                [CTX_SETTINGS] = ICON_SETTINGS,
-                [CTX_LOGOUT] = ICON_LOGOUT,
-                [CTX_ADD_TO_PLAYLIST] = ICON_PLUS,
-                [CTX_REMOVE_FROM_PLAYLIST] = ICON_CLOSE,
-                [CTX_PLAYLIST_EDIT] = ICON_SETTINGS,
-                [CTX_PLAYLIST_PRIVACY] = ICON_USER,
-                [CTX_PLAYLIST_REMOVE] = ICON_CLOSE,
-                [CTX_REMOVE_HOME_MIX] = ICON_CLOSE};
+            static const Icon icons[] = {[CTX_PLAY] = ICON_PLAY,
+                                         [CTX_QUEUE] = ICON_QUEUE,
+                                         [CTX_DEQUEUE] = ICON_CLOSE,
+                                         [CTX_RADIO] = ICON_RADIO,
+                                         [CTX_ALBUM] = ICON_ALBUM,
+                                         [CTX_ARTIST] = ICON_USER,
+                                         [CTX_LINK] = ICON_EXTERNAL_LINK,
+                                         [CTX_PROFILE] = ICON_USER,
+                                         [CTX_SETTINGS] = ICON_SETTINGS,
+                                         [CTX_LOGOUT] = ICON_LOGOUT,
+                                         [CTX_ADD_TO_PLAYLIST] = ICON_PLUS,
+                                         [CTX_REMOVE_FROM_PLAYLIST] = ICON_CLOSE,
+                                         [CTX_PLAYLIST_EDIT] = ICON_SETTINGS,
+                                         [CTX_PLAYLIST_PRIVACY] = ICON_USER,
+                                         [CTX_PLAYLIST_REMOVE] = ICON_CLOSE,
+                                         [CTX_REMOVE_HOME_MIX] = ICON_CLOSE};
             ContextAction action = scene->menu.actions[i];
             Icon icon = icons[action];
 
@@ -405,10 +407,9 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
             bool danger = action == CTX_PLAYLIST_REMOVE || action == CTX_REMOVE_FROM_PLAYLIST ||
                           action == CTX_REMOVE_HOME_MIX;
             canvas_icon(canvas, icon, (Rect){row.x + 10, row.y + (row.h - 18) / 2, 18, 18},
-                        danger ? DARK_ERROR : color_mix(MUTED, WHITE, scene->hover[id]));
-            canvas->text(canvas->context, scene->menu.labels[i],
-                         (Rect){row.x + 38, row.y, row.w - 48, row.h}, 13, TEXT_VCENTER,
-                         danger ? DARK_ERROR : WHITE);
+                        danger ? DARK_ERROR : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]));
+            canvas->text(canvas->context, scene->menu.labels[i], (Rect){row.x + 38, row.y, row.w - 48, row.h},
+                         13, TEXT_VCENTER, danger ? DARK_ERROR : DARK_TEXT);
         }
     }
 
