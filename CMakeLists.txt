@@ -132,7 +132,16 @@ if(WIN32)
       )
     endif()
   endif()
-  set(NATIVE_UI src/platform/win32_window.c src/platform/win32_canvas.c src/platform/win32_media.c)
+  set(NATIVE_UI
+    src/platform/win32_window.c
+    src/platform/win32_input.c
+    src/platform/win32_frame.c
+    src/platform/win32_mini.c
+    src/platform/win32_canvas.c
+    src/platform/win32_canvas_text.c
+    src/platform/win32_canvas_buffer.c
+    src/platform/win32_media.c
+  )
   set(NATIVE_RC "${CMAKE_CURRENT_BINARY_DIR}/native_spotify.rc")
   file(WRITE "${NATIVE_RC}" "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/native_spotify.ico\"\n")
 
@@ -202,7 +211,15 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
   endif()
 
-  set(NATIVE_UI src/platform/linux_window.c src/platform/linux_canvas.c src/platform/linux_media.c)
+  set(NATIVE_UI
+    src/platform/linux_window.c
+    src/platform/linux_input.c
+    src/platform/linux_mini.c
+    src/platform/linux_canvas.c
+    src/platform/linux_media.c
+    src/platform/linux_media_controls.c
+    src/platform/linux_media_state.c
+  )
   add_executable(native_spotify src/main.c ${NATIVE_UI})
   target_link_libraries(native_spotify PRIVATE presentation PkgConfig::UI)
 else()
