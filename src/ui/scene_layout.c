@@ -1,6 +1,4 @@
 #include "scene_layout_internal.h"
-#include "dark_palette.h"
-#include "skeleton.h"
 #include "collection_scene.h"
 #include "home_scene.h"
 #include "panel_scene.h"
@@ -137,7 +135,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     scene->width = width;
     scene->height = height;
-    bool docked = width >= 1080;
+    const bool docked = width >= 1080;
     float rail = library_width(scene, width);
     float panel = panel_width(scene, width, rail);
     float library_top = scene->library_collapsed ? 154 : 228;
@@ -274,9 +272,11 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     scene_set_hit(scene, HIT_TOP_HOME, top_home, true);
     scene_set_hit(scene, HIT_BACK, (Rect){rail + 21, 11, 28, 28}, scene->history_index > 0);
-    scene_set_hit(scene, HIT_FORWARD, (Rect){rail + 57, 11, 28, 28}, scene->history_index + 1 < scene->history_count);
+    scene_set_hit(scene, HIT_FORWARD, (Rect){rail + 57, 11, 28, 28},
+                  scene->history_index + 1 < scene->history_count);
     scene_set_hit(scene, HIT_SEARCH, scene->search, true);
-    scene_set_hit(scene, HIT_SEARCH_CLEAR,
+    scene_set_hit(
+        scene, HIT_SEARCH_CLEAR,
         (Rect){scene->search.x + scene->search.w - 30, scene->search.y + (scene->search.h - 24) / 2, 24, 24},
         scene->query[0] != 0);
     scene_set_hit(scene, HIT_FRIENDS, friends, true);
@@ -313,9 +313,11 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     }
 
     scene_set_hit(scene, HIT_LIBRARY_SORT, (Rect){12, 131, sort_w, 28}, expanded && !show_lib_search);
-    scene_set_hit(scene, HIT_LIBRARY_BY_YOU, (Rect){12 + sort_w + 6, 131, by_you_w, 28}, expanded && !show_lib_search);
+    scene_set_hit(scene, HIT_LIBRARY_BY_YOU, (Rect){12 + sort_w + 6, 131, by_you_w, 28},
+                  expanded && !show_lib_search);
     scene_set_hit(scene, HIT_TRACKS, (Rect){11, expanded ? 168 : 96, rail - 22, LIBRARY_ROW_HEIGHT}, true);
-    scene_set_hit(scene, HIT_LIBRARY_RESIZE, (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
+    scene_set_hit(scene, HIT_LIBRARY_RESIZE,
+                  (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
     scene_set_hit(scene, HIT_QUEUE, (Rect){width - 227, height - 54, 26, 28}, true);
     scene_set_hit(scene, HIT_DEVICES, (Rect){width - 195, height - 54, 26, 28}, true);
     scene_set_hit(scene, HIT_LYRICS, (Rect){width - 259, height - 54, 26, 28}, true);
@@ -386,24 +388,27 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     float seek_w = width >= 1200 ? 400 : width >= 1000 ? 352 : 260;
     scene_set_hit(scene, HIT_REFRESH, (Rect){rail - 35, 59, 27, 24}, !scene->library_collapsed);
     scene_set_hit(scene, HIT_PREVIOUS, (Rect){width / 2 - 52, height - 60, 28, 28},
-        playback_can_command(&view->playback, "previous"));
+                  playback_can_command(&view->playback, "previous"));
     scene_set_hit(scene, HIT_PLAY, (Rect){width / 2 - 16, height - 62, 32, 32}, !view->playback_preparing);
     scene_set_hit(scene, HIT_SHUFFLE, (Rect){width / 2 - 87, height - 60, 28, 28},
-        view->playback.has_device && !view->playback.restricted);
+                  view->playback.has_device && !view->playback.restricted);
     scene_set_hit(scene, HIT_REPEAT, (Rect){width / 2 + 60, height - 60, 28, 28},
-        view->playback.has_device && !view->playback.restricted);
+                  view->playback.has_device && !view->playback.restricted);
     scene_set_hit(scene, HIT_NEXT, (Rect){width / 2 + 22, height - 60, 28, 28},
-        playback_can_command(&view->playback, "next"));
+                  playback_can_command(&view->playback, "next"));
     scene_set_hit(scene, HIT_SEEK, (Rect){(width - seek_w) / 2, height - 26, seek_w, 14},
-        playback_can_seek(&view->playback));
-    scene_set_hit(scene, HIT_MUTE, (Rect){width - 162, height - 54, 26, 28}, playback_can_volume(&view->playback));
-    scene_set_hit(scene, HIT_VOLUME, (Rect){width - 128, height - 48, 82, 16}, playback_can_volume(&view->playback));
+                  playback_can_seek(&view->playback));
+    scene_set_hit(scene, HIT_MUTE, (Rect){width - 162, height - 54, 26, 28},
+                  playback_can_volume(&view->playback));
+    scene_set_hit(scene, HIT_VOLUME, (Rect){width - 128, height - 48, 82, 16},
+                  playback_can_volume(&view->playback));
 
     scene_set_hit(scene, HIT_MINI_PLAYER, (Rect){width - 38, height - 54, 26, 28}, true);
 
     panel_scene_layout(scene, view);
-    scene_set_hit(scene, HIT_PANEL_RESIZE, (Rect){scene->side_panel.x - 2, scene->side_panel.y, 6, scene->side_panel.h},
-        scene->panel != PANEL_NONE);
+    scene_set_hit(scene, HIT_PANEL_RESIZE,
+                  (Rect){scene->side_panel.x - 2, scene->side_panel.y, 6, scene->side_panel.h},
+                  scene->panel != PANEL_NONE);
     scene_layout_song_hearts(scene, view);
     scene_layout_search_history(scene, view);
 

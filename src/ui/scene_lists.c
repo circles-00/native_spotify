@@ -1,15 +1,7 @@
 #include "scene_layout_internal.h"
-#include "dark_palette.h"
 #include "skeleton.h"
-#include "collection_scene.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
 #include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
 
-#include <stdio.h>
 #include <string.h>
 
 const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId id) {
@@ -37,9 +29,9 @@ const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId i
 
 void scene_layout_song_hearts(Scene *scene, const View *view) {
     for (int id = HIT_TOP_LIKE; id <= HIT_POPULAR_LIKE_LAST; ++id) {
-        HitId parent = id == HIT_TOP_LIKE ? HIT_SEARCH_TOP
+        HitId parent = id == HIT_TOP_LIKE        ? HIT_SEARCH_TOP
                        : id <= HIT_ROW_LIKE_LAST ? HIT_ROW_FIRST + id - HIT_ROW_LIKE_FIRST
-                                                : HIT_POPULAR_FIRST + id - HIT_POPULAR_LIKE_FIRST;
+                                                 : HIT_POPULAR_FIRST + id - HIT_POPULAR_LIKE_FIRST;
         Rect row = scene->hits[parent].rect;
 
         if (row.w <= 0 || row.h <= 0) {
@@ -55,7 +47,7 @@ void scene_layout_song_hearts(Scene *scene, const View *view) {
         float right = id == HIT_TOP_LIKE ? 70 : 96;
         float y = id == HIT_TOP_LIKE ? row.y + row.h - 52 : row.y + (row.h - 26) / 2;
         scene_set_hit(scene, (HitId)id, (Rect){row.x + row.w - right, y, 26, 26},
-            y >= scene->content.y && y + 26 <= scene->content.y + scene->content.h);
+                      y >= scene->content.y && y + 26 <= scene->content.y + scene->content.h);
     }
 }
 
@@ -96,10 +88,10 @@ void scene_layout_search_history(Scene *scene, const View *view) {
         scene_set_hit(scene, (HitId)(HIT_HISTORY_FIRST + i), row, true);
 
         if (row.y + 12 >= top && row.y + 38 <= bottom) {
-            scene_set_hit(scene, (HitId)(HIT_HISTORY_LIKE_FIRST + i), (Rect){row.x + row.w - 60, row.y + 12, 26, 26},
-                true);
-            scene_set_hit(scene, (HitId)(HIT_HISTORY_REMOVE_FIRST + i), (Rect){row.x + row.w - 29, row.y + 12, 26, 26},
-                true);
+            scene_set_hit(scene, (HitId)(HIT_HISTORY_LIKE_FIRST + i),
+                          (Rect){row.x + row.w - 60, row.y + 12, 26, 26}, true);
+            scene_set_hit(scene, (HitId)(HIT_HISTORY_REMOVE_FIRST + i),
+                          (Rect){row.x + row.w - 29, row.y + 12, 26, 26}, true);
         }
     }
 }
@@ -107,9 +99,9 @@ void scene_layout_search_history(Scene *scene, const View *view) {
 void scene_layout_main_list(Scene *scene, const View *view) {
     float x = scene->content.x + 24;
     float y = scene->content.y;
-    bool grid = scene->section == BROWSE_SAVED_ALBUMS || scene->section == BROWSE_PLAYLISTS ||
-                scene->section == BROWSE_FOLLOWED_ARTISTS;
-    unsigned count = view->list.count;
+    const bool grid = scene->section == BROWSE_SAVED_ALBUMS || scene->section == BROWSE_PLAYLISTS ||
+                      scene->section == BROWSE_FOLLOWED_ARTISTS;
+    const unsigned count = view->list.count;
     bool selection_moved = view->list.selected != scene->last_selected;
     scene->last_selected = view->list.selected;
     unsigned shown = 0;
@@ -198,8 +190,8 @@ void scene_layout_main_list(Scene *scene, const View *view) {
 
         float list_y = y + 280 - scene->main_scroll.offset;
 
-        bool is_custom_mix = scene->section == BROWSE_SONG_RADIO &&
-                             !strncmp(view->list.request.id, "soundlabmix", 11);
+        bool is_custom_mix =
+            scene->section == BROWSE_SONG_RADIO && !strncmp(view->list.request.id, "soundlabmix", 11);
 
         for (unsigned slot = 0; slot < ROW_SLOTS && scene->first_row + slot < display_count; ++slot) {
             unsigned index = scene->first_row + slot;
@@ -215,7 +207,7 @@ void scene_layout_main_list(Scene *scene, const View *view) {
 
             if (is_custom_mix && row_visible && index < count) {
                 scene_set_hit(scene, (HitId)(HIT_ROW_REMOVE_FIRST + slot),
-                    (Rect){rect.x + rect.w - 134.0f, rect.y + 16.0f, 24.0f, 24.0f}, true);
+                              (Rect){rect.x + rect.w - 134.0f, rect.y + 16.0f, 24.0f, 24.0f}, true);
             }
 
             shown = slot + 1;
@@ -227,9 +219,11 @@ void scene_layout_main_list(Scene *scene, const View *view) {
         float bottom = scene->content.y + scene->content.h;
 
         scene_set_hit(scene, HIT_OPEN, (Rect){x, controls_y, 44, 44},
-            (arrangeable ? count > 0 : selected) && controls_y + 44 > scene->content.y && controls_y < bottom);
+                      (arrangeable ? count > 0 : selected) && controls_y + 44 > scene->content.y &&
+                          controls_y < bottom);
         scene_set_hit(scene, HIT_LINK, (Rect){x + 56, controls_y + 6, 32, 32},
-            !is_custom_mix && selected && controls_y + 38 > scene->content.y && controls_y + 6 < bottom);
+                      !is_custom_mix && selected && controls_y + 38 > scene->content.y &&
+                          controls_y + 6 < bottom);
 
         if (is_custom_mix && controls_y + 38 > scene->content.y && controls_y + 6 < bottom) {
             scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
@@ -255,7 +249,7 @@ void scene_layout_main_list(Scene *scene, const View *view) {
         bool filter_visible = arrangeable && filter.y >= scene->content.y && filter.y + filter.h <= bottom;
         scene_set_hit(scene, HIT_LIST_FILTER, filter, filter_visible);
         scene_set_hit(scene, HIT_LIST_FILTER_CLEAR, (Rect){filter.x + filter.w - 30, filter.y + 4, 24, 24},
-            filter_visible && scene->list_filter[0]);
+                      filter_visible && scene->list_filter[0]);
 
         if (playlist_controls) {
             scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 96, controls_y + 6, 32, 32}, true);
@@ -266,7 +260,7 @@ void scene_layout_main_list(Scene *scene, const View *view) {
                 float title_y = y + 76.0f - scene->main_scroll.offset;
                 Rect rename_r = {x + 180.0f, title_y, scene->content.w - 228.0f, 44.0f};
                 scene_set_hit(scene, HIT_PLAYLIST_RENAME, rename_r,
-                    rename_r.y + rename_r.h > scene->content.y && rename_r.y < bottom);
+                              rename_r.y + rename_r.h > scene->content.y && rename_r.y < bottom);
             }
         }
 
@@ -276,10 +270,10 @@ void scene_layout_main_list(Scene *scene, const View *view) {
         scene_set_hit(scene, HIT_SORT_TITLE, (Rect){x + 34, header_y, 120, 26}, header_visible);
         float album_x = x + scene->content.w * .53f - 6;
         float album_width = right - 68 - album_x;
-        scene_set_hit(scene, HIT_SORT_ALBUM, (Rect){album_x, header_y, album_width < 120 ? album_width : 120, 26},
-            header_visible);
-        scene_set_hit(scene, HIT_SORT_DURATION, (Rect){scene->content.x + scene->content.w - 92, header_y, 60, 26},
-            header_visible);
+        scene_set_hit(scene, HIT_SORT_ALBUM,
+                      (Rect){album_x, header_y, album_width < 120 ? album_width : 120, 26}, header_visible);
+        scene_set_hit(scene, HIT_SORT_DURATION,
+                      (Rect){scene->content.x + scene->content.w - 92, header_y, 60, 26}, header_visible);
     }
 
     if (view->list.more && !view->list.loading && scene->first_row + shown + 2 * ROW_SLOTS >= count) {
@@ -317,6 +311,7 @@ static void layout_song_picker(Scene *scene, const View *view, Rect panel) {
     } else if (!pending && !searching) {
         for (unsigned i = 0; i < view->recent_count && scene->add_song_count < 7; ++i) {
             const CatalogItem *track = &view->recent[i];
+
             if (!spotify_id_valid(track->id)) {
                 continue;
             }
@@ -338,7 +333,7 @@ static void layout_song_picker(Scene *scene, const View *view, Rect panel) {
             pending ? SONG_ADD_IDLE : song_add_state(scene, view, scene->add_song_items[i].id);
         scene->add_song_states[i] = state;
         scene_set_hit(scene, (HitId)(HIT_ADD_SONG_ROW_FIRST + i), row,
-            !pending && state != SONG_ADD_PENDING && state != SONG_ADD_DONE);
+                      !pending && state != SONG_ADD_PENDING && state != SONG_ADD_DONE);
     }
 }
 
@@ -351,14 +346,17 @@ void scene_layout_popups(Scene *scene, const View *view, float width, float heig
         scene_set_hit(scene, HIT_CLOSE_SETUP, (Rect){panel.x + panel.w - 44, panel.y + 16, 28, 28}, true);
         scene_set_hit(scene, HIT_SETUP_KEY, (Rect){panel.x + 32, panel.y + 248, 186, 44}, true);
         scene_set_hit(scene, HIT_SETUP_PASTE, (Rect){panel.x + 242, panel.y + 248, 186, 44}, true);
-        scene_set_hit(scene, HIT_SETUP_FORGET, (Rect){panel.x + panel.w / 2 - 70, panel.y + 300, 140, 28}, keyed);
+        scene_set_hit(scene, HIT_SETUP_FORGET, (Rect){panel.x + panel.w / 2 - 70, panel.y + 300, 140, 28},
+                      keyed);
     }
 
     if (scene->confirm_remove_open) {
         Rect panel = {width / 2 - 200, height / 2 - 92, 400, 184};
         scene->confirm_panel = panel;
-        scene_set_hit(scene, HIT_CONFIRM_CANCEL, (Rect){panel.x + panel.w - 216, panel.y + panel.h - 56, 94, 36}, true);
-        scene_set_hit(scene, HIT_CONFIRM_REMOVE, (Rect){panel.x + panel.w - 112, panel.y + panel.h - 56, 92, 36}, true);
+        scene_set_hit(scene, HIT_CONFIRM_CANCEL,
+                      (Rect){panel.x + panel.w - 216, panel.y + panel.h - 56, 94, 36}, true);
+        scene_set_hit(scene, HIT_CONFIRM_REMOVE,
+                      (Rect){panel.x + panel.w - 112, panel.y + panel.h - 56, 92, 36}, true);
     }
 
     if (scene->playlist_picker_open) {
@@ -370,7 +368,7 @@ void scene_layout_popups(Scene *scene, const View *view, float width, float heig
 
         for (unsigned i = 0; i < rows; ++i) {
             scene_set_hit(scene, (HitId)(HIT_PICKER_ROW_FIRST + i),
-                (Rect){panel.x + 14, panel.y + 72 + (float)i * 44.0f, panel.w - 28, 40}, true);
+                          (Rect){panel.x + 14, panel.y + 72 + (float)i * 44.0f, panel.w - 28, 40}, true);
         }
     }
 
@@ -385,7 +383,8 @@ void scene_layout_popups(Scene *scene, const View *view, float width, float heig
 
     if (scene->menu.open) {
         for (unsigned i = 0; i < scene->menu.count && i < 6; ++i) {
-            scene_set_hit(scene, (HitId)(HIT_CTX_FIRST + i),
+            scene_set_hit(
+                scene, (HitId)(HIT_CTX_FIRST + i),
                 (Rect){scene->menu.rect.x + 4, scene->menu.rect.y + 6 + i * 34, scene->menu.rect.w - 8, 32},
                 true);
         }

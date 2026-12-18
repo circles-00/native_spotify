@@ -1,15 +1,7 @@
 #include "scene_layout_internal.h"
 #include "dark_palette.h"
-#include "skeleton.h"
-#include "collection_scene.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
 #include "builder_scene.h"
 
-#include <stdio.h>
 #include <string.h>
 
 void scene_init(Scene *scene) {

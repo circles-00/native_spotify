@@ -1,15 +1,5 @@
 #include "scene_layout_internal.h"
-#include "dark_palette.h"
-#include "skeleton.h"
-#include "collection_scene.h"
-#include "home_scene.h"
-#include "panel_scene.h"
-#include "platform.h"
-#include "search_scene.h"
-#include "settings_scene.h"
-#include "builder_scene.h"
 
-#include <stdio.h>
 #include <string.h>
 
 void scene_set_hit(Scene *scene, HitId id, Rect rect, bool enabled) {
@@ -141,50 +131,49 @@ static bool setup_hit(int id) {
     return id == HIT_SETUP_KEY || id == HIT_SETUP_PASTE || id == HIT_SETUP_FORGET || id == HIT_CLOSE_SETUP;
 }
 
+static bool hit_contains(const Scene *scene, HitId id, float x, float y) {
+    const Hit *hit = &scene->hits[id];
+
+    return hit->enabled && scene_contains(hit->rect, x, y);
+}
+
+static HitId hit_range(const Scene *scene, int first, int last, float x, float y) {
+    for (int i = last; i >= first; i -= 1) {
+        if (hit_contains(scene, (HitId)i, x, y)) {
+            return (HitId)i;
+        }
+    }
+
+    return HIT_NONE;
+}
+
 HitId scene_hit(const Scene *scene, float x, float y) {
     if (scene->playlist_picker_open) {
-        if (scene->hits[HIT_PICKER_CLOSE].enabled &&
-            scene_contains(scene->hits[HIT_PICKER_CLOSE].rect, x, y)) {
+        if (hit_contains(scene, HIT_PICKER_CLOSE, x, y)) {
             return HIT_PICKER_CLOSE;
         }
 
-        for (int i = HIT_PICKER_ROW_LAST; i >= HIT_PICKER_ROW_FIRST; --i) {
-            if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
-                return (HitId)i;
-            }
-        }
-
-        return HIT_NONE;
+        return hit_range(scene, HIT_PICKER_ROW_FIRST, HIT_PICKER_ROW_LAST, x, y);
     }
 
     if (scene->add_song_open) {
-        if (scene->hits[HIT_ADD_SONG_CLOSE].enabled &&
-            scene_contains(scene->hits[HIT_ADD_SONG_CLOSE].rect, x, y)) {
+        if (hit_contains(scene, HIT_ADD_SONG_CLOSE, x, y)) {
             return HIT_ADD_SONG_CLOSE;
         }
 
-        if (scene->hits[HIT_ADD_SONG_SEARCH].enabled &&
-            scene_contains(scene->hits[HIT_ADD_SONG_SEARCH].rect, x, y)) {
+        if (hit_contains(scene, HIT_ADD_SONG_SEARCH, x, y)) {
             return HIT_ADD_SONG_SEARCH;
         }
 
-        for (int i = HIT_ADD_SONG_ROW_LAST; i >= HIT_ADD_SONG_ROW_FIRST; --i) {
-            if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
-                return (HitId)i;
-            }
-        }
-
-        return HIT_NONE;
+        return hit_range(scene, HIT_ADD_SONG_ROW_FIRST, HIT_ADD_SONG_ROW_LAST, x, y);
     }
 
     if (scene->confirm_remove_open) {
-        if (scene->hits[HIT_CONFIRM_REMOVE].enabled &&
-            scene_contains(scene->hits[HIT_CONFIRM_REMOVE].rect, x, y)) {
+        if (hit_contains(scene, HIT_CONFIRM_REMOVE, x, y)) {
             return HIT_CONFIRM_REMOVE;
         }
 
-        if (scene->hits[HIT_CONFIRM_CANCEL].enabled &&
-            scene_contains(scene->hits[HIT_CONFIRM_CANCEL].rect, x, y)) {
+        if (hit_contains(scene, HIT_CONFIRM_CANCEL, x, y)) {
             return HIT_CONFIRM_CANCEL;
         }
 
@@ -192,21 +181,15 @@ HitId scene_hit(const Scene *scene, float x, float y) {
     }
 
     if (scene->menu.open) {
-        for (int i = HIT_CTX_LAST; i >= HIT_CTX_FIRST; --i) {
-            if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
-                return (HitId)i;
-            }
-        }
-
-        return HIT_NONE;
+        return hit_range(scene, HIT_CTX_FIRST, HIT_CTX_LAST, x, y);
     }
 
     if (scene->search_history_open && !scene->setup_popup &&
         scene_contains(scene->search_history_panel, x, y)) {
-        for (int i = HIT_HISTORY_REMOVE_LAST; i >= HIT_HISTORY_FIRST; --i) {
+        for (int i = HIT_HISTORY_REMOVE_LAST; i >= HIT_HISTORY_FIRST; i -= 1) {
             if (y >= scene->search_history_panel.y + 34 &&
                 y < scene->search_history_panel.y + 34 + scene->search_history_scroll.viewport &&
-                scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
+                hit_contains(scene, i, x, y)) {
                 return (HitId)i;
             }
         }
@@ -214,7 +197,7 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         return HIT_NONE;
     }
 
-    for (int i = HIT_HISTORY_FIRST - 1; i > 0; --i) {
+    for (int i = HIT_HISTORY_FIRST - 1; i > 0; i -= 1) {
         bool home_result = (i >= HIT_HOME_QUICK_FIRST && i <= HIT_HOME_PLAYLISTS) ||
                            (i >= HIT_CARD_FIRST && i <= HIT_CARD_LAST);
 
@@ -265,7 +248,7 @@ HitId scene_hit(const Scene *scene, float x, float y) {
             continue;
         }
 
-        if (scene->hits[i].enabled && scene_contains(scene->hits[i].rect, x, y)) {
+        if (hit_contains(scene, i, x, y)) {
             return (HitId)i;
         }
     }
