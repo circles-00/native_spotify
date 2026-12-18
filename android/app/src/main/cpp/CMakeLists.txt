@@ -14,24 +14,56 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/catalog.c
     ${repo}/src/core/collection.c
     ${repo}/src/core/browse.c
+    ${repo}/src/core/browse_parse.c
+    ${repo}/src/core/browse_rank.c
+    ${repo}/src/core/browse_text.c
     ${repo}/src/core/browse_cache.c
     ${repo}/src/core/recommend.c
+    ${repo}/src/core/recommend_pool.c
+    ${repo}/src/core/recommend_rank.c
     ${repo}/src/core/player.c
     ${repo}/src/core/lyrics.c
     ${repo}/src/core/friends.c
     ${repo}/src/core/shazam.c
     ${repo}/src/core/api.c
+    ${repo}/src/core/api_catalog.c
+    ${repo}/src/core/api_player.c
+    ${repo}/src/core/api_radio.c
+    ${repo}/src/core/api_recommend.c
+    ${repo}/src/core/api_playlist.c
     ${repo}/src/core/artwork.c
     ${repo}/src/core/engine.c
     ${repo}/src/core/app.c
+    ${repo}/src/core/app_settings.c
+    ${repo}/src/core/app_restore.c
+    ${repo}/src/core/app_commands.c
+    ${repo}/src/core/app_poll.c
+    ${repo}/src/core/app_items.c
+    ${repo}/src/core/app_view.c
+    ${repo}/src/core/app_cache.c
+    ${repo}/src/core/app_collection.c
     ${repo}/src/core/app_content.c
+    ${repo}/src/core/app_home.c
+    ${repo}/src/core/app_library.c
+    ${repo}/src/core/app_likes.c
+    ${repo}/src/core/app_mixes.c
+    ${repo}/src/core/app_navigation.c
+    ${repo}/src/core/app_playlists.c
+    ${repo}/src/core/app_preview.c
+    ${repo}/src/core/app_seeds.c
+    ${repo}/src/core/app_tracks.c
     ${repo}/src/core/app_queue.c
     ${repo}/src/core/app_workers.c
+    ${repo}/src/core/app_worker_lanes.c
+    ${repo}/src/core/app_worker_updates.c
+    ${repo}/src/core/app_worker_player.c
     ${repo}/src/platform/loopback.c
     ${repo}/src/platform/posix_common.c
     ${repo}/src/platform/android_system.c
     ${repo}/src/ui/icons.c
     ${repo}/src/ui/canvas_raster.c
+    ${repo}/src/ui/raster_shapes.c
+    ${repo}/src/ui/raster_image.c
     ${repo}/vendor/yyjson/yyjson.c)
 target_include_directories(native_spotify_android PRIVATE
     ${repo}/src ${repo}/src/core ${repo}/src/ui ${repo}/src/platform ${repo}/vendor/yyjson)
