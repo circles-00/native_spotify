@@ -67,6 +67,12 @@ add_library(presentation STATIC
   src/ui/scene.c
   src/ui/scene_actions.c
   src/ui/scene_input.c
+  src/ui/scene_widgets.c
+  src/ui/scene_sidebar.c
+  src/ui/list_scene.c
+  src/ui/scene_chrome.c
+  src/ui/scene_auth.c
+  src/ui/scene_overlays.c
   src/ui/scene_draw.c
   src/ui/search_scene.c
   src/ui/home_scene.c
@@ -251,7 +257,7 @@ if(BUILD_TESTING)
   set_tests_properties(engine_tests PROPERTIES TIMEOUT 30)
 
   # Compile the intro renderer with a fixed animation clock for the golden frames.
-  add_executable(scene_draw_tests tests/scene_draw_tests.c src/ui/scene_draw.c)
+  add_executable(scene_draw_tests tests/scene_draw_tests.c src/ui/scene_auth.c)
   target_compile_definitions(scene_draw_tests PRIVATE platform_milliseconds=fixture_milliseconds)
   target_link_libraries(scene_draw_tests PRIVATE presentation)
   add_test(NAME scene_draw_tests COMMAND scene_draw_tests)
