@@ -1,0 +1,394 @@
+#include "scene_actions_internal.h"
+#include "builder_scene.h"
+#include "panel_scene.h"
+#include "search_scene.h"
+#include "ui.h"
+
+#include <stdio.h>
+#include <string.h>
+
+void scene_open_mix_builder(Scene *scene, const View *view) {
+    scene->search_due = 0;
+    scene->search_history_open = false;
+    scene_record_route(scene, &(SceneRoute){.kind = BROWSE_MIX_BUILDER});
+    scene->home = false;
+    scene->last_click = HIT_NONE;
+    scene->section = BROWSE_MIX_BUILDER;
+    scene->collection_artwork[0] = 0;
+    scene->pending_browse = false;
+    scene->first_row = 0;
+    scene->main_scroll = (Scroll){0};
+    scene->main_origin = 0;
+    scene->main_row_height = 0;
+    scene->main_columns = 0;
+    scene->popular_expanded = false;
+    scene->popular_selected = 0;
+    scene->entrance = 1;
+    scene->retain_content = false;
+    builder_scene_ensure_draft(scene, view);
+}
+
+static void open_player_artist(Scene *scene, const View *view) {
+    scene->lyrics_fullscreen = false;
+
+    if (spotify_id_valid(view->playback.artist_id)) {
+        CatalogItem artist = {.kind = ITEM_ARTIST};
+        copy_utf8(artist.id, sizeof(artist.id), view->playback.artist_id);
+        copy_utf8(artist.title, sizeof(artist.title), view->playback.artist);
+        scene_open_collection(scene, &artist);
+        return;
+    }
+
+    if (view->playback.artist[0]) {
+        copy_utf8(scene->query, sizeof(scene->query), view->playback.artist);
+        scene->search_filter = SEARCH_ARTISTS;
+        scene_search(scene);
+    }
+}
+
+static void open_player_album(Scene *scene, const View *view) {
+    scene->lyrics_fullscreen = false;
+
+    if (spotify_id_valid(view->playback.album_id)) {
+        CatalogItem album = {.kind = ITEM_ALBUM};
+        copy_utf8(album.id, sizeof(album.id), view->playback.album_id);
+        copy_utf8(album.title, sizeof(album.title),
+                  view->playback.album[0] ? view->playback.album : view->playback.title);
+        copy_utf8(album.detail, sizeof(album.detail), view->playback.artist);
+        copy_utf8(album.artwork, sizeof(album.artwork), view->playback.artwork);
+        scene_open_collection(scene, &album);
+        return;
+    }
+
+    if (view->playback.album[0]) {
+        copy_utf8(scene->query, sizeof(scene->query), view->playback.album);
+        scene->search_filter = SEARCH_ALBUMS;
+        scene_search(scene);
+    }
+}
+
+void scene_activate_controls(Scene *scene, const View *view, HitId id) {
+    switch (id) {
+    case HIT_DISMISS_STATUS:
+        app_dismiss_status(view);
+        return;
+
+    case HIT_SEARCH:
+        scene->search_history_open = true;
+        return;
+    case HIT_SEARCH_CLEAR:
+        scene->query[0] = 0;
+        scene->search_input = (InputState){0};
+        scene->select_all = false;
+        scene->input_click_pending = false;
+        scene->focus = HIT_SEARCH;
+        scene_query_changed(scene);
+        scene->search_history_open = true;
+        return;
+    case HIT_PLAYER_LIKE:
+        if (!strncmp(view->playback.uri, "spotify:track:", 14)) {
+            CatalogItem song = {.kind = ITEM_TRACK, .liked = view->playback_liked, .playable = true};
+            copy_utf8(song.id, sizeof(song.id), view->playback.uri + 14);
+            copy_utf8(song.title, sizeof(song.title), view->playback.title);
+            copy_utf8(song.detail, sizeof(song.detail), view->playback.artist);
+            copy_utf8(song.artwork, sizeof(song.artwork), view->playback.artwork);
+            app_toggle_song_like(&song);
+        }
+
+        return;
+    case HIT_DETAIL_PLAY:
+        app_play_collection();
+        return;
+    case HIT_DETAIL_SHUFFLE:
+        app_action(ACTION_SHUFFLE);
+        return;
+    case HIT_DETAIL_SAVE:
+        if (view->details.permission_required) {
+            app_connect();
+            return;
+        }
+
+        app_toggle_collection_saved();
+        return;
+    case HIT_DETAIL_LINK:
+        app_open_collection_link();
+        return;
+    case HIT_DETAIL_ARTIST:
+        scene_open_collection(scene, &view->details.artist);
+        return;
+    case HIT_DETAIL_ALL:
+        scene->popular_expanded = !scene->popular_expanded;
+        return;
+    case HIT_QUEUE:
+        panel_scene_toggle(scene, PANEL_QUEUE);
+        return;
+    case HIT_DEVICES:
+        panel_scene_toggle(scene, PANEL_DEVICES);
+        return;
+    case HIT_PLAYING_ON:
+        if (scene->panel != PANEL_DEVICES) {
+            panel_scene_toggle(scene, PANEL_DEVICES);
+        }
+
+        return;
+    case HIT_MUTE: {
+        unsigned restore = scene->unmute_volume ? scene->unmute_volume : 50;
+
+        if (scene->draft.volume > 0) {
+            scene->unmute_volume = scene->draft.volume;
+        }
+
+        scene->draft.volume = scene->draft.volume > 0 ? 0 : restore;
+        app_volume(scene->draft.volume);
+        return;
+    }
+    case HIT_FRIENDS:
+        panel_scene_toggle(scene, PANEL_FRIENDS);
+        return;
+    case HIT_FRIENDS_CONNECT:
+        if (view->friends.state == FRIENDS_LOADING && !view->friends.connected) {
+            app_friends_cancel_login();
+        } else if (view->friends.connected) {
+            app_friends_refresh();
+        } else {
+            app_friends_login();
+        }
+
+        return;
+    case HIT_FRIENDS_REFRESH:
+        app_friends_refresh();
+        return;
+    case HIT_FRIENDS_DISCONNECT:
+        scene->confirm_remove_open = true;
+        scene->confirm_kind = CONFIRM_FRIENDS_DISCONNECT;
+        return;
+    case HIT_SETTING_FRIENDS:
+        if (view->friends.state == FRIENDS_LOADING && !view->friends.connected) {
+            app_friends_cancel_login();
+        } else if (view->friends.connected) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_FRIENDS_DISCONNECT;
+        } else {
+            app_friends_login();
+        }
+
+        return;
+    case HIT_MINI_PLAYER:
+        scene->mini_player_open = !scene->mini_player_open;
+        return;
+    case HIT_LYRICS:
+        panel_scene_toggle(scene, PANEL_LYRICS);
+        return;
+    case HIT_LYRICS_FULLSCREEN:
+        scene->lyrics_fullscreen = !scene->lyrics_fullscreen;
+        scene->lyric_layout_width = 0;
+        scene->search_history_open = false;
+        scene->search_due = 0;
+        return;
+    case HIT_LYRICS_FOLLOW:
+        scene->lyrics_follow = true;
+        scene->lyric_active = -2;
+        return;
+    case HIT_PANEL_CLOSE:
+        panel_scene_toggle(scene, scene->panel);
+        return;
+    case HIT_PANEL_QUEUE:
+        panel_scene_toggle(scene, PANEL_QUEUE);
+        scene_open_section(scene, BROWSE_QUEUE);
+        return;
+    case HIT_PANEL_QUEUE_TAB:
+    case HIT_PANEL_RECENT_TAB:
+        scene->panel_recent = id == HIT_PANEL_RECENT_TAB;
+        return;
+    case HIT_PANEL_PLAY:
+        app_action(ACTION_TOGGLE_PLAYBACK);
+        return;
+    case HIT_QUEUE_CLEAR:
+        app_clear_queue();
+        return;
+    case HIT_PANEL_PREVIOUS:
+        app_action(ACTION_PREVIOUS);
+        return;
+    case HIT_PANEL_NEXT:
+        app_action(ACTION_NEXT);
+        return;
+    case HIT_PLAYER_ARTIST:
+        open_player_artist(scene, view);
+        return;
+    case HIT_PLAYER_SONG:
+        open_player_album(scene, view);
+        return;
+    case HIT_ACCOUNT:
+        if (view->authenticated) {
+            scene->confirm_remove_open = true;
+            scene->confirm_kind = CONFIRM_DISCONNECT;
+            scene->confirm_remove_id[0] = 0;
+            scene->confirm_remove_title[0] = 0;
+            return;
+        }
+
+        if (app_set_client_id(scene->client_id)) {
+            app_connect();
+        }
+
+        return;
+    case HIT_DEV_DASHBOARD:
+        app_open_developer_dashboard();
+        return;
+    case HIT_DEV_GUIDE:
+        app_open_setup_guide();
+        return;
+    case HIT_REFRESH:
+        scene->refreshing = true;
+        if (scene->refresh_spin == 0.0f) {
+            scene->refresh_spin = 0.01f;
+        }
+        scene->animating = true;
+        app_action(ACTION_REFRESH);
+        return;
+    case HIT_PREVIOUS:
+        app_action(ACTION_PREVIOUS);
+        return;
+    case HIT_PLAY:
+        app_action(ACTION_TOGGLE_PLAYBACK);
+        return;
+    case HIT_SHUFFLE:
+        app_action(ACTION_SHUFFLE);
+        return;
+    case HIT_REPEAT:
+        app_action(ACTION_REPEAT);
+        return;
+    case HIT_NEXT:
+        app_action(ACTION_NEXT);
+        return;
+    case HIT_LIST_FILTER_CLEAR:
+        scene->list_filter[0] = 0;
+        scene->filter_input = (InputState){0};
+        scene->select_all = false;
+        scene->input_click_pending = false;
+        scene->focus = HIT_LIST_FILTER;
+        app_list_filter("");
+        return;
+    case HIT_SORT_INDEX:
+    case HIT_SORT_TITLE:
+    case HIT_SORT_ALBUM:
+    case HIT_SORT_DURATION: {
+        static const ListSort columns[] = {LIST_SORT_NONE, LIST_SORT_TITLE, LIST_SORT_ALBUM, LIST_SORT_DURATION};
+        ListSort sort = columns[id - HIT_SORT_INDEX];
+
+        if (sort != view->list.sort) {
+            app_list_sort(sort, false);
+            return;
+        }
+
+        app_list_sort(view->list.sort_descending ? LIST_SORT_NONE : sort, true);
+        return;
+    }
+    case HIT_SETTING_SEARCH_RADIO:
+        app_set_search_radio(!view->settings.search_radio);
+        return;
+    case HIT_SETTING_REGEN_MIXES:
+        app_regenerate_home_suggestions(HOME_CACHE_MIXES);
+        return;
+    case HIT_SETTING_REGEN_PLAYLISTS:
+        app_regenerate_home_suggestions(HOME_CACHE_PLAYLISTS);
+        return;
+    case HIT_SETTING_REGEN_TRACKS:
+        app_regenerate_home_suggestions(HOME_CACHE_TRACKS);
+        return;
+    case HIT_SETTING_REGEN_ALL:
+        app_regenerate_home_suggestions(HOME_CACHE_ALL);
+        return;
+    case HIT_LINK:
+        app_open_link();
+        return;
+    case HIT_TRANSFER:
+        if (view->engine != ENGINE_READY) {
+            scene->setup_popup = true;
+            return;
+        }
+
+        app_transfer();
+        return;
+    case HIT_SETUP_KEY:
+        app_engine_dashboard();
+        return;
+    case HIT_SETUP_PASTE:
+        ui_paste_engine_key();
+        return;
+    case HIT_SETUP_FORGET:
+        app_engine_forget();
+        return;
+    case HIT_MIX_BUILDER:
+        scene_open_mix_builder(scene, view);
+        return;
+    default:
+        if (id >= HIT_FRIEND_PLAY_FIRST && id <= HIT_FRIEND_PLAY_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_PLAY_FIRST);
+            app_friends_play(idx);
+            return;
+        }
+
+        if (id >= HIT_FRIEND_USER_FIRST && id <= HIT_FRIEND_USER_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_USER_FIRST);
+
+            if (idx < view->friends.count) {
+                char uid[128];
+
+                if (friends_profile_id(&view->friends.items[idx], uid, sizeof(uid))) {
+                    scene_open_section_query(scene, BROWSE_PROFILE_PLAYLISTS,
+                                 strcmp(uid, view->profile.id) ? uid : NULL);
+                }
+            }
+
+            return;
+        }
+
+        if (id >= HIT_FRIEND_TRACK_FIRST && id <= HIT_FRIEND_TRACK_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_TRACK_FIRST);
+
+            if (idx < view->friends.count) {
+                CatalogItem album = {0};
+
+                if (friends_album_item(&view->friends.items[idx], &album)) {
+                    scene_open_collection(scene, &album);
+                } else {
+                    app_friends_play(idx);
+                }
+            }
+
+            return;
+        }
+
+        if (id >= HIT_FRIEND_ARTIST_FIRST && id <= HIT_FRIEND_ARTIST_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_ARTIST_FIRST);
+
+            if (idx < view->friends.count) {
+                CatalogItem artist = {0};
+
+                if (friends_artist_item(&view->friends.items[idx], &artist)) {
+                    scene_open_collection(scene, &artist);
+                }
+            }
+
+            return;
+        }
+
+        if (id >= HIT_FRIEND_CONTEXT_FIRST && id <= HIT_FRIEND_CONTEXT_LAST) {
+            unsigned idx = scene->panel_first + (unsigned)(id - HIT_FRIEND_CONTEXT_FIRST);
+
+            if (idx < view->friends.count) {
+                CatalogItem ctx = {0};
+
+                if (friends_context_item(&view->friends.items[idx], &ctx)) {
+                    scene_open_collection(scene, &ctx);
+                }
+            }
+
+            return;
+        }
+
+        scene_activate_dialogs(scene, view, id);
+        return;
+    }
+}

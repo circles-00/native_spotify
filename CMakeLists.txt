@@ -66,6 +66,9 @@ add_library(presentation STATIC
   src/ui/controller.c
   src/ui/scene.c
   src/ui/scene_actions.c
+  src/ui/scene_controls.c
+  src/ui/scene_dialogs.c
+  src/ui/scene_navigation.c
   src/ui/scene_input.c
   src/ui/scene_draw.c
   src/ui/search_scene.c
