@@ -250,6 +250,12 @@ if(BUILD_TESTING)
   add_test(NAME engine_tests COMMAND engine_tests)
   set_tests_properties(engine_tests PROPERTIES TIMEOUT 30)
 
+  # Compile the intro renderer with a fixed animation clock for the golden frames.
+  add_executable(scene_draw_tests tests/scene_draw_tests.c src/ui/scene_draw.c)
+  target_compile_definitions(scene_draw_tests PRIVATE platform_milliseconds=fixture_milliseconds)
+  target_link_libraries(scene_draw_tests PRIVATE presentation)
+  add_test(NAME scene_draw_tests COMMAND scene_draw_tests)
+
   add_executable(interaction_tests tests/interaction_tests.c ${NATIVE_UI})
   target_link_libraries(interaction_tests PRIVATE presentation)
 
@@ -269,7 +275,7 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target core_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests)
+  foreach(target core_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()
