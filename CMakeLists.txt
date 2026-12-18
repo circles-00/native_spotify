@@ -76,7 +76,9 @@ add_library(presentation STATIC
   src/ui/scene_draw.c
   src/ui/search_scene.c
   src/ui/home_scene.c
+  src/ui/panel_devices.c
   src/ui/panel_scene.c
+  src/ui/panel_friends.c
   src/ui/lyrics_scene.c
   src/ui/mini_player.c
   src/ui/collection_scene.c
