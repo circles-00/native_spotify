@@ -1,8 +1,4 @@
 #include "scene_actions_internal.h"
-#include "builder_scene.h"
-#include "panel_scene.h"
-#include "search_scene.h"
-#include "ui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +24,7 @@ void scene_record_route(Scene *scene, const SceneRoute *route) {
 
     if (scene->history_index + 1 == SCENE_HISTORY_LIMIT) {
         memmove(scene->history, scene->history + 1, (SCENE_HISTORY_LIMIT - 1) * sizeof(*scene->history));
-        --scene->history_index;
+        scene->history_index -= 1;
     }
 
     scene->history[++scene->history_index] = *route;
@@ -70,6 +66,16 @@ void scene_open_section_query(Scene *scene, BrowseKind kind, const char *query) 
 
 void scene_open_section(Scene *scene, BrowseKind kind) {
     scene_open_section_query(scene, kind, NULL);
+}
+
+void scene_search_for(Scene *scene, const char *query, SearchFilter filter) {
+    if (!query[0]) {
+        return;
+    }
+
+    copy_utf8(scene->query, sizeof(scene->query), query);
+    scene->search_filter = filter;
+    scene_search(scene);
 }
 
 void scene_search(Scene *scene) {
@@ -136,13 +142,13 @@ void scene_open_artist_likes(Scene *scene, const CatalogItem *artist) {
     scene->entrance = 1;
 }
 
-void scene_open_settings(Scene *scene) {
+void scene_open_local_page(Scene *scene, BrowseKind kind) {
     scene->search_due = 0;
     scene->search_history_open = false;
-    scene_record_route(scene, &(SceneRoute){.kind = BROWSE_SETTINGS});
+    scene_record_route(scene, &(SceneRoute){.kind = kind});
     scene->home = false;
     scene->last_click = HIT_NONE;
-    scene->section = BROWSE_SETTINGS;
+    scene->section = kind;
     scene->collection_artwork[0] = 0;
     scene->pending_browse = false;
     scene->first_row = 0;
@@ -172,6 +178,7 @@ void scene_open_song_radio(Scene *scene, const CatalogItem *song) {
     scene->last_click = HIT_NONE;
     scene->retain_content = false;
     scene->entrance = 1;
+
     if (!strncmp(song->title, "Daily Mix ", 10)) {
         copy_utf8(scene->collection, sizeof(scene->collection), song->title);
     } else {
@@ -200,6 +207,17 @@ void scene_open_custom_mix(Scene *scene, unsigned index, const CatalogItem *item
     scene->entrance = 1;
     copy_utf8(scene->collection, sizeof(scene->collection), item->title);
     copy_utf8(scene->collection_artwork, sizeof(scene->collection_artwork), item->artwork);
+}
+
+static void reset_library_scroll(Scene *scene) {
+    scene->library_scroll = (Scroll){0};
+    scene->library_first = 0;
+}
+
+static void reset_library_filter(Scene *scene) {
+    scene->library_filter[0] = 0;
+    scene->library_filter_input = (InputState){0};
+    reset_library_scroll(scene);
 }
 
 void scene_activate_navigation(Scene *scene, const View *view, HitId id) {
@@ -264,10 +282,7 @@ void scene_activate_navigation(Scene *scene, const View *view, HitId id) {
         if (scene->library_search_open) {
             scene->focus = HIT_LIBRARY_FILTER;
         } else {
-            scene->library_filter[0] = 0;
-            scene->library_filter_input = (InputState){0};
-            scene->library_scroll = (Scroll){0};
-            scene->library_first = 0;
+            reset_library_filter(scene);
 
             if (scene->focus == HIT_LIBRARY_FILTER) {
                 scene->focus = HIT_NONE;
@@ -279,10 +294,7 @@ void scene_activate_navigation(Scene *scene, const View *view, HitId id) {
         return;
     case HIT_LIBRARY_FILTER_CLEAR:
         if (scene->library_filter[0]) {
-            scene->library_filter[0] = 0;
-            scene->library_filter_input = (InputState){0};
-            scene->library_scroll = (Scroll){0};
-            scene->library_first = 0;
+            reset_library_filter(scene);
             app_library_filter("");
         } else {
             scene->library_search_open = false;
@@ -294,13 +306,11 @@ void scene_activate_navigation(Scene *scene, const View *view, HitId id) {
 
         return;
     case HIT_LIBRARY_SORT:
-        scene->library_scroll = (Scroll){0};
-        scene->library_first = 0;
+        reset_library_scroll(scene);
         app_library_sort((LibrarySort)((view->library_sort + 1) % 3));
         return;
     case HIT_LIBRARY_BY_YOU:
-        scene->library_scroll = (Scroll){0};
-        scene->library_first = 0;
+        reset_library_scroll(scene);
         app_library_by_you(!view->library_by_you);
         return;
     default:

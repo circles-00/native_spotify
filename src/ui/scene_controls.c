@@ -1,30 +1,12 @@
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
 #include "panel_scene.h"
-#include "search_scene.h"
 #include "ui.h"
 
-#include <stdio.h>
 #include <string.h>
 
 void scene_open_mix_builder(Scene *scene, const View *view) {
-    scene->search_due = 0;
-    scene->search_history_open = false;
-    scene_record_route(scene, &(SceneRoute){.kind = BROWSE_MIX_BUILDER});
-    scene->home = false;
-    scene->last_click = HIT_NONE;
-    scene->section = BROWSE_MIX_BUILDER;
-    scene->collection_artwork[0] = 0;
-    scene->pending_browse = false;
-    scene->first_row = 0;
-    scene->main_scroll = (Scroll){0};
-    scene->main_origin = 0;
-    scene->main_row_height = 0;
-    scene->main_columns = 0;
-    scene->popular_expanded = false;
-    scene->popular_selected = 0;
-    scene->entrance = 1;
-    scene->retain_content = false;
+    scene_open_local_page(scene, BROWSE_MIX_BUILDER);
     builder_scene_ensure_draft(scene, view);
 }
 
@@ -39,11 +21,7 @@ static void open_player_artist(Scene *scene, const View *view) {
         return;
     }
 
-    if (view->playback.artist[0]) {
-        copy_utf8(scene->query, sizeof(scene->query), view->playback.artist);
-        scene->search_filter = SEARCH_ARTISTS;
-        scene_search(scene);
-    }
+    scene_search_for(scene, view->playback.artist, SEARCH_ARTISTS);
 }
 
 static void open_player_album(Scene *scene, const View *view) {
@@ -60,11 +38,7 @@ static void open_player_album(Scene *scene, const View *view) {
         return;
     }
 
-    if (view->playback.album[0]) {
-        copy_utf8(scene->query, sizeof(scene->query), view->playback.album);
-        scene->search_filter = SEARCH_ALBUMS;
-        scene_search(scene);
-    }
+    scene_search_for(scene, view->playback.album, SEARCH_ALBUMS);
 }
 
 void scene_activate_controls(Scene *scene, const View *view, HitId id) {
@@ -240,6 +214,7 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
         return;
     case HIT_REFRESH:
         scene->refreshing = true;
+
         if (scene->refresh_spin == 0.0f) {
             scene->refresh_spin = 0.01f;
         }
@@ -273,7 +248,8 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
     case HIT_SORT_TITLE:
     case HIT_SORT_ALBUM:
     case HIT_SORT_DURATION: {
-        static const ListSort columns[] = {LIST_SORT_NONE, LIST_SORT_TITLE, LIST_SORT_ALBUM, LIST_SORT_DURATION};
+        static const ListSort columns[] = {LIST_SORT_NONE, LIST_SORT_TITLE, LIST_SORT_ALBUM,
+                                           LIST_SORT_DURATION};
         ListSort sort = columns[id - HIT_SORT_INDEX];
 
         if (sort != view->list.sort) {
@@ -337,7 +313,7 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
 
                 if (friends_profile_id(&view->friends.items[idx], uid, sizeof(uid))) {
                     scene_open_section_query(scene, BROWSE_PROFILE_PLAYLISTS,
-                                 strcmp(uid, view->profile.id) ? uid : NULL);
+                                             strcmp(uid, view->profile.id) ? uid : NULL);
                 }
             }
 

@@ -1,10 +1,6 @@
 #include "scene_actions_internal.h"
-#include "builder_scene.h"
-#include "panel_scene.h"
 #include "search_scene.h"
-#include "ui.h"
 
-#include <stdio.h>
 #include <string.h>
 
 static void activate_context_menu(Scene *scene, const View *view, HitId id) {
@@ -15,7 +11,7 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
         return;
     }
 
-    CatalogItem item = scene->menu.item;
+    const CatalogItem item = scene->menu.item;
 
     switch (scene->menu.actions[idx]) {
     case CTX_PLAY:
@@ -127,11 +123,7 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
             return;
         }
 
-        if (item.album_title[0]) {
-            copy_utf8(scene->query, sizeof(scene->query), item.album_title);
-            scene->search_filter = SEARCH_ALBUMS;
-            scene_search(scene);
-        }
+        scene_search_for(scene, item.album_title, SEARCH_ALBUMS);
 
         return;
     case CTX_ARTIST:
@@ -143,11 +135,7 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
             return;
         }
 
-        if (item.detail[0]) {
-            copy_utf8(scene->query, sizeof(scene->query), item.detail);
-            scene->search_filter = SEARCH_ARTISTS;
-            scene_search(scene);
-        }
+        scene_search_for(scene, item.detail, SEARCH_ARTISTS);
 
         return;
     case CTX_LINK:
@@ -158,10 +146,10 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
         return;
     case CTX_OWNER_PROFILE:
         scene_open_section_query(scene, BROWSE_PROFILE_PLAYLISTS,
-                     strcmp(item.owner_id, view->profile.id) ? item.owner_id : NULL);
+                                 strcmp(item.owner_id, view->profile.id) ? item.owner_id : NULL);
         return;
     case CTX_SETTINGS:
-        scene_open_settings(scene);
+        scene_open_local_page(scene, BROWSE_SETTINGS);
         return;
     case CTX_LOGOUT:
         scene_activate(scene, view, HIT_ACCOUNT);
@@ -404,7 +392,7 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         } else if (route->kind == BROWSE_SONG_RADIO) {
             scene_open_song_radio(scene, &route->item);
         } else if (route->kind == BROWSE_SETTINGS) {
-            scene_open_settings(scene);
+            scene_open_local_page(scene, BROWSE_SETTINGS);
         } else if (route->kind == BROWSE_MIX_BUILDER) {
             scene_open_mix_builder(scene, view);
         } else if (route->kind == BROWSE_PROFILE_PLAYLISTS && route->query[0]) {

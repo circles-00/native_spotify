@@ -6,7 +6,8 @@
 void scene_record_route(Scene *scene, const SceneRoute *route);
 void scene_open_section_query(Scene *scene, BrowseKind kind, const char *query);
 void scene_open_artist_likes(Scene *scene, const CatalogItem *artist);
-void scene_open_settings(Scene *scene);
+void scene_open_local_page(Scene *scene, BrowseKind kind);
+void scene_search_for(Scene *scene, const char *query, SearchFilter filter);
 void scene_open_mix_builder(Scene *scene, const View *view);
 void scene_open_song_radio(Scene *scene, const CatalogItem *song);
 void scene_open_custom_mix(Scene *scene, unsigned index, const CatalogItem *item);

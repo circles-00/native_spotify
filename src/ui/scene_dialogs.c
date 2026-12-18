@@ -1,10 +1,7 @@
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
-#include "panel_scene.h"
 #include "search_scene.h"
-#include "ui.h"
 
-#include <stdio.h>
 #include <string.h>
 
 static void menu_add(ContextMenu *menu, ContextAction action, const char *label) {
@@ -130,7 +127,8 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
         if (item.playable) {
             menu_add(&scene->menu, CTX_PLAY, "Play");
             bool queued = scene_queued(view, item.id);
-            menu_add(&scene->menu, queued ? CTX_DEQUEUE : CTX_QUEUE, queued ? "Remove from queue" : "Add to queue");
+            menu_add(&scene->menu, queued ? CTX_DEQUEUE : CTX_QUEUE,
+                     queued ? "Remove from queue" : "Add to queue");
         }
 
         if (item.kind == ITEM_TRACK && spotify_id_valid(item.id)) {
@@ -221,8 +219,8 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
 
         return;
     case HIT_PLAYLIST_MORE: {
-        bool is_custom_mix = scene->section == BROWSE_SONG_RADIO &&
-                             !strncmp(view->list.request.id, "soundlabmix", 11);
+        bool is_custom_mix =
+            scene->section == BROWSE_SONG_RADIO && !strncmp(view->list.request.id, "soundlabmix", 11);
 
         if (!is_custom_mix &&
             (scene->section != BROWSE_PLAYLIST_TRACKS || !spotify_id_valid(view->list.request.id))) {
