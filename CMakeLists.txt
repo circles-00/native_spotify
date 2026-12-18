@@ -39,6 +39,9 @@ add_library(core STATIC
   src/core/app_content.c
   src/core/app_queue.c
   src/core/app_workers.c
+  src/core/app_worker_lanes.c
+  src/core/app_worker_updates.c
+  src/core/app_worker_player.c
   src/platform/loopback.c
 )
 target_include_directories(core PUBLIC src src/core src/platform)

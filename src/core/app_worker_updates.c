@@ -1,0 +1,242 @@
+#include "app_workers_internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+Playback worker_engine_target(void) {
+    Playback target;
+    playback_reset(&target);
+    target.has_device = true;
+    snprintf(target.device_id, sizeof(target.device_id), "%s", app_state.view.engine_device_id);
+    return target;
+}
+
+bool worker_engine_ready(void) {
+    return app_state.view.engine == ENGINE_READY && app_state.view.engine_device_id[0];
+}
+
+bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session) {
+    CatalogItem *tracks = malloc(BROWSE_PAGE_SIZE * sizeof(*tracks));
+    unsigned count = tracks ? spotify_radio_tracks(spotify, seed, tracks, BROWSE_PAGE_SIZE) : 0;
+
+    platform_lock();
+    bool current = session == app_state.view.session_revision;
+
+    if (current && count) {
+        app_append_up_next_locked(tracks, count);
+    }
+
+    if (current) {
+        snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s", seed->id);
+    }
+
+    platform_unlock();
+    free(tracks);
+    app_wake();
+    return current && count;
+}
+
+void worker_apply_restored_controls(Spotify *spotify, const Playback *target) {
+    if (!target || !target->has_device || !target->device_id[0]) {
+        return;
+    }
+
+    if (target->volume_percent >= 0 && target->supports_volume) {
+        spotify_volume(spotify, target, (unsigned)target->volume_percent);
+    }
+
+    spotify_options(spotify, target, true, target->shuffle ? 1u : 0u);
+    spotify_options(spotify, target, false, (unsigned)target->repeat);
+}
+
+void worker_playback_followup(Spotify *spotify, const Playback *playback, unsigned flags, unsigned session) {
+    app_up_next_sync(spotify, playback, flags & FOLLOW_TRACK_START ? "" : playback->uri, session);
+
+    if (!(flags & FOLLOW_RADIO)) {
+        return;
+    }
+
+    Queue upcoming = {0};
+
+    if (spotify_queue(spotify, &upcoming) && upcoming.count == 0) {
+        CatalogItem seed = {.kind = ITEM_TRACK, .playable = true};
+        copy_utf8(seed.id, sizeof(seed.id), playback->uri + 14);
+        copy_utf8(seed.title, sizeof(seed.title), playback->title);
+        copy_utf8(seed.detail, sizeof(seed.detail), playback->artist);
+
+        if (worker_queue_search_radio(spotify, &seed, session)) {
+            app_up_next_sync(spotify, playback, playback->uri, session);
+        }
+    }
+}
+
+void worker_run_devices(Spotify *spotify, const Job *job) {
+    Devices devices;
+    devices_reset(&devices);
+
+    platform_lock();
+    Devices previous = app_state.view.devices;
+    platform_unlock();
+
+    devices.selected = previous.selected;
+    bool ok = spotify_devices(spotify, &devices);
+    int engine = ok ? engine_find_device(&devices) : -1;
+    bool sync_restored = false;
+    Playback restored_target = {0};
+
+    platform_lock();
+
+    if (ok && job->session == app_state.view.session_revision) {
+        app_state.view.devices = devices;
+        ++app_state.view.devices_revision;
+        snprintf(app_state.view.engine_device_id, sizeof(app_state.view.engine_device_id), "%s",
+                 engine >= 0 ? devices.items[engine].id : "");
+
+        if (app_state.restored_pending && engine >= 0) {
+            const Device *dev = &devices.items[engine];
+
+            if (!app_state.view.playback.has_device || !app_state.view.playback.device_id[0]) {
+                app_state.view.playback.has_device = true;
+                snprintf(app_state.view.playback.device_id, sizeof(app_state.view.playback.device_id), "%s",
+                         dev->id);
+                copy_utf8(app_state.view.playback.device, sizeof(app_state.view.playback.device), dev->name);
+                app_state.view.playback.supports_volume = dev->supports_volume;
+                app_state.view.playback.restricted = dev->restricted;
+                ++app_state.view.playback_revision;
+            }
+
+            if (!app_state.restored_controls_synced) {
+                app_state.restored_controls_synced = true;
+                sync_restored = true;
+                restored_target = app_state.view.playback;
+            }
+        }
+    }
+
+    platform_unlock();
+
+    if (ok) {
+        engine_device_seen(engine >= 0);
+    }
+
+    if (sync_restored) {
+        worker_apply_restored_controls(spotify, &restored_target);
+        app_wake();
+    }
+}
+
+void worker_run_lyrics(const Job *job) {
+    platform_lock();
+    bool current = job->session == app_state.view.session_revision && app_state.lyrics_visible &&
+                   lyrics_match(&app_state.view.lyrics, &job->target) &&
+                   !strcmp(app_state.view.playback.uri, job->target.uri);
+    uint64_t next = app_state.lyrics_next_request_ms;
+    bool backed_off = next > platform_milliseconds() + 250;
+
+    if ((!current || backed_off) && job->session == app_state.view.session_revision &&
+        lyrics_match(&app_state.view.lyrics, &job->target)) {
+        app_state.view.lyrics = (Lyrics){0};
+    }
+
+    platform_unlock();
+
+    if (!current || backed_off) {
+        return;
+    }
+
+    Lyrics lyrics;
+    lyrics_fetch(&job->target, &lyrics, &next);
+    platform_lock();
+    app_state.lyrics_next_request_ms = next;
+
+    if (job->session == app_state.view.session_revision && lyrics_match(&app_state.view.lyrics, &job->target)) {
+        app_state.view.lyrics = lyrics;
+    }
+
+    platform_unlock();
+}
+
+void worker_run_friends(const Job *job) {
+    if (job->action == ACTION_FRIENDS_UNSUBSCRIBE) {
+        friends_unsubscribe();
+        return;
+    }
+
+    if (job->action == ACTION_FRIENDS_LOGOUT) {
+        friends_logout();
+
+        platform_lock();
+        app_state.view.friends = (Friends){
+            .state = friends_available() ? FRIENDS_NEEDS_LOGIN : FRIENDS_ERROR,
+            .revision = app_state.view.friends.revision + 1,
+        };
+        app_state.next_friends_ms = 0;
+        platform_unlock();
+        return;
+    }
+
+    if (job->action == ACTION_FRIENDS_LOGIN) {
+        char error[160] = {0};
+        bool cancelled = false;
+
+        if (!friends_login(error, sizeof(error), &cancelled)) {
+            platform_lock();
+            app_state.view.friends.connected = false;
+
+            if (cancelled) {
+                app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+                app_state.view.friends.error[0] = '\0';
+            } else {
+                app_state.view.friends.state = FRIENDS_ERROR;
+                copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error),
+                          error[0] ? error : "Could not connect Listening Activity.");
+            }
+
+            ++app_state.view.friends.revision;
+            platform_unlock();
+            return;
+        }
+    }
+
+    Friends *fetched = calloc(1, sizeof(*fetched));
+
+    if (!fetched) {
+        platform_lock();
+        app_state.view.friends.state = FRIENDS_ERROR;
+        snprintf(app_state.view.friends.error, sizeof(app_state.view.friends.error),
+                 "Out of memory loading Friend Activity.");
+        ++app_state.view.friends.revision;
+        platform_unlock();
+        return;
+    }
+
+    platform_lock();
+    fetched->revision = app_state.view.friends.revision;
+    platform_unlock();
+
+    bool needs_login = false;
+    bool ok = friends_fetch(fetched, &needs_login);
+
+    platform_lock();
+
+    if (ok) {
+        app_state.view.friends = *fetched;
+        app_state.next_friends_ms = platform_milliseconds() + 60000;
+    } else if (needs_login) {
+        app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+        app_state.view.friends.connected = false;
+        app_state.view.friends.count = 0;
+        copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error), fetched->error);
+        ++app_state.view.friends.revision;
+        app_state.next_friends_ms = 0;
+    } else {
+        app_state.view.friends.state = FRIENDS_ERROR;
+        copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error), fetched->error);
+        ++app_state.view.friends.revision;
+        app_state.next_friends_ms = platform_milliseconds() + 60000;
+    }
+
+    platform_unlock();
+    free(fetched);
+}
