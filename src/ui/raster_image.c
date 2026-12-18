@@ -90,23 +90,38 @@ static float sample_row_box(const uint32_t *row, unsigned width, float u0, float
     return sum_w;
 }
 
+typedef struct {
+    int first, second;
+    float fraction;
+} LinearSample;
+
+static LinearSample linear_sample(float position, unsigned extent) {
+    int first = raster_floor_int(position);
+    float fraction = position - (float)first;
+
+    if (first < 0) {
+        first = 0;
+        fraction = 0.0f;
+    }
+
+    if ((unsigned)first >= extent) {
+        first = (int)extent - 1;
+        fraction = 0.0f;
+    }
+
+    int second = (unsigned)(first + 1) < extent ? first + 1 : first;
+
+    return (LinearSample){first, second, fraction};
+}
+
 static float sample_row_linear(const uint32_t *row, unsigned width, float u_center, float *out_r,
                                float *out_g, float *out_b) {
     float u = u_center - 0.5f;
-    int sx0 = raster_floor_int(u);
-    float fx = u - (float)sx0;
+    const LinearSample x_sample = linear_sample(u, width);
+    const int sx0 = x_sample.first;
+    const int sx1 = x_sample.second;
+    const float fx = x_sample.fraction;
 
-    if (sx0 < 0) {
-        sx0 = 0;
-        fx = 0.0f;
-    }
-
-    if ((unsigned)sx0 >= width) {
-        sx0 = (int)width - 1;
-        fx = 0.0f;
-    }
-
-    int sx1 = (unsigned)(sx0 + 1) < width ? sx0 + 1 : sx0;
     uint32_t p0 = row[sx0];
     uint32_t p1 = row[sx1];
     float w0 = 1.0f - fx;
@@ -138,20 +153,11 @@ static void raster_image_bilinear(const RasterSurface *surface, const Image *ima
     for (int y = top; y < bottom; ++y) {
         float py = (float)y + 0.5f;
         float v = (py - ry) * inv_y - 0.5f;
-        int sy0 = raster_floor_int(v);
-        float fy = v - (float)sy0;
+        const LinearSample y_sample = linear_sample(v, image->height);
+        const int sy0 = y_sample.first;
+        const int sy1 = y_sample.second;
+        const float fy = y_sample.fraction;
 
-        if (sy0 < 0) {
-            sy0 = 0;
-            fy = 0.0f;
-        }
-
-        if ((unsigned)sy0 >= image->height) {
-            sy0 = (int)image->height - 1;
-            fy = 0.0f;
-        }
-
-        int sy1 = (unsigned)(sy0 + 1) < image->height ? sy0 + 1 : sy0;
         const uint32_t *row0 = image->pixels + (unsigned)sy0 * image->width;
         const uint32_t *row1 = image->pixels + (unsigned)sy1 * image->width;
 
@@ -164,20 +170,10 @@ static void raster_image_bilinear(const RasterSurface *surface, const Image *ima
             }
 
             float u = (px - rx) * inv_x - 0.5f;
-            int sx0 = raster_floor_int(u);
-            float fx = u - (float)sx0;
-
-            if (sx0 < 0) {
-                sx0 = 0;
-                fx = 0.0f;
-            }
-
-            if ((unsigned)sx0 >= image->width) {
-                sx0 = (int)image->width - 1;
-                fx = 0.0f;
-            }
-
-            int sx1 = (unsigned)(sx0 + 1) < image->width ? sx0 + 1 : sx0;
+            const LinearSample x_sample = linear_sample(u, image->width);
+            const int sx0 = x_sample.first;
+            const int sx1 = x_sample.second;
+            const float fx = x_sample.fraction;
 
             uint32_t p00 = row0[sx0];
             uint32_t p10 = row0[sx1];
@@ -228,20 +224,11 @@ static AreaRowSpan compute_area_row(const Image *image, int y, float ry, float i
     if (!area_y) {
         float py = (float)y + 0.5f;
         float v = (py - ry) * inv_y - 0.5f;
-        span.sy0 = raster_floor_int(v);
-        span.fy = v - (float)span.sy0;
+        const LinearSample rows = linear_sample(v, image->height);
+        span.sy0 = rows.first;
+        span.sy1 = rows.second;
+        span.fy = rows.fraction;
 
-        if (span.sy0 < 0) {
-            span.sy0 = 0;
-            span.fy = 0.0f;
-        }
-
-        if ((unsigned)span.sy0 >= image->height) {
-            span.sy0 = (int)image->height - 1;
-            span.fy = 0.0f;
-        }
-
-        span.sy1 = (unsigned)(span.sy0 + 1) < image->height ? span.sy0 + 1 : span.sy0;
         return span;
     }
 

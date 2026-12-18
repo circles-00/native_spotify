@@ -35,7 +35,8 @@ void canvas_raster_round_rect(const RasterSurface *surface, Rect rect, float rad
                 continue;
             }
 
-            raster_blend_pixel(&surface->pixels[y * surface->width + x], red, green, blue, coverage * opacity);
+            raster_blend_pixel(&surface->pixels[y * surface->width + x], red, green, blue,
+                               coverage * opacity);
         }
     }
 }
