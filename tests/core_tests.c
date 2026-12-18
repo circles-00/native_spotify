@@ -278,6 +278,27 @@ static CatalogItem make_rec_track(const char *id, const char *title, const char 
 }
 
 static void test_recommendation_engine(void) {
+    RecEngine invalid = {.discovery = 110, .seed_count = REC_SEED_LIMIT + 1};
+    rec_engine_normalize(&invalid);
+
+    CHECK(invalid.sources == REC_SOURCE_RECENT);
+    CHECK(invalid.discovery == 100);
+    CHECK(invalid.track_limit == 10);
+    CHECK(invalid.seed_count == REC_SEED_LIMIT);
+    CHECK(!strcmp(invalid.name, "My Custom Mix"));
+
+    const char *partial = "{\"engines\":[null,{\"discovery\":\"80\",\"allow_explicit\":false,"
+                          "\"skip_recent\":1,\"track_limit\":5}]}";
+    unsigned loaded = 0;
+
+    CHECK(rec_engines_parse(partial, &invalid, &loaded, 1));
+    CHECK(loaded == 1);
+    CHECK(!strcmp(invalid.id, "engine-1"));
+    CHECK(invalid.discovery == 55);
+    CHECK(!invalid.allow_explicit);
+    CHECK(!invalid.skip_recent);
+    CHECK(invalid.track_limit == 10);
+
     RecEngine engine;
     rec_engine_default(&engine);
     CHECK(engine.sources == (REC_SOURCE_RECENT | REC_SOURCE_LIKED));

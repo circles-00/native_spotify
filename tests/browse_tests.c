@@ -337,6 +337,10 @@ static void test_search_sections(void) {
 }
 
 static void test_search_top_context(void) {
+    CatalogItem sparse[6] = {[5] = {.kind = ITEM_TRACK, .title = "Post"}};
+    CHECK(!browse_search_top("Post", sparse, 6, NULL, 0, NULL, 0, NULL, 0));
+    CHECK(browse_search_top("Post", sparse + 1, 5, NULL, 0, NULL, 0, NULL, 0) == &sparse[5]);
+
     CatalogItem tracks[3] = {
         {.kind = ITEM_TRACK,
          .id = "0123456789abcdefghijk1",
