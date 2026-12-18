@@ -17,6 +17,9 @@
   required, including inside functions and control-flow blocks.
 - Expand error branches and avoid compressed multi-statement lines. Follow
   `.clang-format`; do not format vendored code.
+- Follow `docs/MODULARIZATION.md` when organizing or splitting C, Kotlin, and
+  Rust files (300 to 500 LOC soft target, 800 LOC review trigger, two-pass
+  behavior-preserving splits, and characterization tests before refactoring).
 - Never use em-dashes or double-dashes (`--`) as prose punctuation in code,
   comments, README, or markdown files (use commas, colons, or parentheses
   instead; CLI flags and language operators like `i--` are fine).
