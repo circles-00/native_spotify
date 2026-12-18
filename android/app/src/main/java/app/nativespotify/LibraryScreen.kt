@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -95,7 +94,7 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
                         Text(
                             label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (active) Color.Black else Palette.text,
+                            color = if (active) Palette.body else Palette.text,
                         )
                     }
                 }
@@ -201,7 +200,7 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
                         Text(
                             "By You",
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (core.libraryByYou) Color.Black else Palette.text,
+                            color = if (core.libraryByYou) Palette.body else Palette.text,
                         )
                     }
                 }

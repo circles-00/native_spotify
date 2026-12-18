@@ -42,7 +42,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -145,7 +144,7 @@ internal fun Chips(options: List<Pair<String, Int>>, selected: Int, select: (Int
         items(options) { (label, value) ->
             FilterChip(selected = selected == value, onClick = { select(value) }, label = { Text(label) },
                 colors = FilterChipDefaults.filterChipColors(containerColor = Palette.tile, labelColor = Palette.text,
-                    selectedContainerColor = Palette.accent, selectedLabelColor = Color.Black),
+                    selectedContainerColor = Palette.accent, selectedLabelColor = Palette.body),
                 border = null)
         }
     }
@@ -170,7 +169,7 @@ internal fun EmptyLine(text: String) {
 internal fun PlayButton(enabled: Boolean, play: () -> Unit) {
     IconButton(onClick = play, enabled = enabled, modifier = Modifier.size(56.dp).clip(CircleShape)
         .background(if (enabled) Palette.accent else Palette.control)) {
-        Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.Black, modifier = Modifier.size(32.dp))
+        Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Palette.body, modifier = Modifier.size(32.dp))
     }
 }
 
@@ -224,7 +223,7 @@ internal fun ArtistScreen(core: CoreState, actions: SongActions, open: (Item) ->
                         Cover(artist.artwork, fallbackIcon(PLACEHOLDER_ARTIST), Modifier.size(52.dp), radius = 26.dp)
                         Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(Palette.accent),
                             contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Favorite, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Filled.Favorite, contentDescription = null, tint = Palette.body, modifier = Modifier.size(12.dp))
                         }
                     }
                     Column {
@@ -254,7 +253,7 @@ internal fun ProfileScreen(core: CoreState, actions: SongActions, open: (Item) -
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(140.dp).clip(CircleShape).background(Palette.accent), contentAlignment = Alignment.Center) {
                     Text(profile.name.take(1).uppercase().ifBlank { "?" }, style = MaterialTheme.typography.displayMedium,
-                        color = Color.Black)
+                        color = Palette.body)
 
                     if (profile.artwork.isNotBlank()) {
                         Cover(profile.artwork, fallbackIcon(PLACEHOLDER_ARTIST), Modifier.size(140.dp), radius = 70.dp)
