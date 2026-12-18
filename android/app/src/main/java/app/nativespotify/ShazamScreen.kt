@@ -196,6 +196,18 @@ internal fun ShazamScreen(
         }
     }
 
+    fun saveMatch(match: ShazamMatch) {
+        withResolved(match) { _, item ->
+            if (item != null) {
+                Core.toggleLike(item)
+                deletedToast = null
+                infoToast = "Saved “${match.title}” to Liked Songs"
+            } else {
+                infoToast = "Could not find this track on Spotify"
+            }
+        }
+    }
+
     fun deleteMatch(match: ShazamMatch) {
         ShazamStore.remove(context, match.id)
         infoToast = null
@@ -231,17 +243,7 @@ internal fun ShazamScreen(
                     }
                 }
             },
-            onLike = {
-                withResolved(match) { _, item ->
-                    if (item != null) {
-                        Core.toggleLike(item)
-                        deletedToast = null
-                        infoToast = "Saved “${match.title}” to Liked Songs"
-                    } else {
-                        infoToast = "Could not find this track on Spotify"
-                    }
-                }
-            },
+            onLike = { saveMatch(match) },
             onAddToPlaylist = {
                 withResolved(match) { _, item ->
                     if (item != null) {
@@ -306,17 +308,7 @@ internal fun ShazamScreen(
                     state = uiState,
                     onToggle = ::toggleListen,
                     onOpenMatch = ::openMatch,
-                    onLikeMatch = { match ->
-                        withResolved(match) { _, item ->
-                            if (item != null) {
-                                Core.toggleLike(item)
-                                deletedToast = null
-                                infoToast = "Saved “${match.title}” to Liked Songs"
-                            } else {
-                                infoToast = "Could not find this track on Spotify"
-                            }
-                        }
-                    },
+                    onLikeMatch = ::saveMatch,
                     onMoreMatch = { menuMatch = it },
                 )
             } else {

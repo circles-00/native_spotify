@@ -3,6 +3,7 @@ package app.nativespotify
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -10,20 +11,17 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +36,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -46,15 +43,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 private class Frozen(var state: CoreState)
 
 @Composable
-internal fun MainActivity.Shell(
+internal fun ComponentActivity.Shell(
     core: CoreState,
     engineStatus: EngineStatus,
-    openIdentifyNonce: MutableStateFlow<Int>,
+    openIdentifyNonce: StateFlow<Int>,
     logOut: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf("Home") }
@@ -330,42 +327,14 @@ internal fun MainActivity.Shell(
     ) {
         Scaffold(containerColor = Palette.body, contentWindowInsets = WindowInsets(0), bottomBar = {
             Column {
-                if (playback.uri.isNotEmpty()) {
-                    val position = livePosition(playback, step = 1_000)
-                    val device = currentDevice(core)
-                    val remote = playback.hasDevice && device?.here != true && playback.deviceId != core.devices.engineId
-                    MiniPlayer(
-                        uri = playback.uri,
-                        title = playback.title,
-                        subtitle = if (remote) deviceName(core, device) else miniSubtitle(core),
-                        image = playback.artwork,
-                        nextTrack = core.queue.items.firstOrNull(),
-                        playing = playback.playing,
-                        preparing = core.playbackPreparing,
-                        liked = playback.liked,
-                        canLike = playback.item() != null,
-                        progress = if (playback.durationMs > 0) position.toFloat() / playback.durationMs else 0f,
-                        changingTrack = playback.changingTrack,
-                        deviceIcon = deviceIcon(device),
-                        remote = remote,
-                        open = {
-                            playerSubScreen = ""
-                            playerOpen = true
-                        },
-                        toggleLike = { playback.item()?.let(Core::toggleLike) },
-                        devices = { devicesOpen = true },
-                        toggle = { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) },
-                        onNext = { Core.action(BuildConfig.ACTION_NEXT) },
-                        onPrevious = { Core.action(BuildConfig.ACTION_PREVIOUS) },
-                        onRestart = {
-                            Core.seek(0)
-                            if (!playback.playing) {
-                                Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK)
-                            }
-                        },
-                    )
-                    Spacer(Modifier.height(4.dp))
-                }
+                MiniPlayerBar(
+                    core,
+                    openPlayer = {
+                        playerSubScreen = ""
+                        playerOpen = true
+                    },
+                    openDevices = { devicesOpen = true },
+                )
                 BottomTabs(tab, ::selectTab, onCreate = { createOpen = true })
             }
         }) { insets ->
@@ -469,7 +438,7 @@ internal fun MainActivity.Shell(
     }
 }
 
-internal fun showing(destination: Destination, list: ListState): Boolean {
+private fun showing(destination: Destination, list: ListState): Boolean {
     val item = itemFromJson(destination.item)
 
     return when (destination.request) {

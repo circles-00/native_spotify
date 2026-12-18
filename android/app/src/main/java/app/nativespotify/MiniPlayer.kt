@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -337,5 +337,48 @@ internal fun MiniPlayer(
             .background(Palette.track).clearAndSetSemantics { }) {
             Box(Modifier.fillMaxWidth(played).fillMaxHeight().background(Palette.progress))
         }
+    }
+}
+
+@Composable
+internal fun MiniPlayerBar(
+    core: CoreState,
+    openPlayer: () -> Unit,
+    openDevices: () -> Unit,
+) {
+    val playback = core.playback
+
+    if (playback.uri.isNotEmpty()) {
+        val position = livePosition(playback, step = 1_000)
+        val device = currentDevice(core)
+        val remote = playback.hasDevice && device?.here != true && playback.deviceId != core.devices.engineId
+        MiniPlayer(
+            uri = playback.uri,
+            title = playback.title,
+            subtitle = if (remote) deviceName(core, device) else miniSubtitle(core),
+            image = playback.artwork,
+            nextTrack = core.queue.items.firstOrNull(),
+            playing = playback.playing,
+            preparing = core.playbackPreparing,
+            liked = playback.liked,
+            canLike = playback.item() != null,
+            progress = if (playback.durationMs > 0) position.toFloat() / playback.durationMs else 0f,
+            changingTrack = playback.changingTrack,
+            deviceIcon = deviceIcon(device),
+            remote = remote,
+            open = openPlayer,
+            toggleLike = { playback.item()?.let(Core::toggleLike) },
+            devices = openDevices,
+            toggle = { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) },
+            onNext = { Core.action(BuildConfig.ACTION_NEXT) },
+            onPrevious = { Core.action(BuildConfig.ACTION_PREVIOUS) },
+            onRestart = {
+                Core.seek(0)
+                if (!playback.playing) {
+                    Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK)
+                }
+            },
+        )
+        Spacer(Modifier.height(4.dp))
     }
 }

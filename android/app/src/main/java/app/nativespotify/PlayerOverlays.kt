@@ -1,36 +1,55 @@
 package app.nativespotify
 
 import android.content.Intent
+import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 @Composable
-internal fun MainActivity.SelectedTrackActions(
+internal fun ComponentActivity.SelectedTrackActions(
     core: CoreState,
     screen: String,
     item: Item,
@@ -52,7 +71,7 @@ internal fun MainActivity.SelectedTrackActions(
 
     TrackActions(
         track = item,
-        dismiss = { dismiss() },
+        dismiss = dismiss,
         addToQueue = { Core.enqueue(item) },
         addToPlaylist = { addToPlaylist(item) },
         removeFromPlaylist = if (canRemoveFromPlaylist) {
@@ -77,7 +96,7 @@ internal fun MainActivity.SelectedTrackActions(
                 openItem(itemStub(BuildConfig.ITEM_ARTIST, id, item.detail, ""))
             }
         },
-        sleepTimer = { showTimer() },
+        sleepTimer = showTimer,
         share = {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/${kindName(item.kind)}/${item.id}"), null))
@@ -106,14 +125,14 @@ internal fun PlayerOverlay(
             Box(Modifier.fillMaxSize()) {
                 NowPlayingScreen(
                     core = core,
-                    back = { closePlayer() },
+                    back = closePlayer,
                     openArtist = { item ->
                         closePlayer()
                         openItem(item)
                     },
-                    openScreen = { dest -> selectScreen(dest) },
-                    more = { selectItem(it) },
-                    devices = { showDevices() },
+                    openScreen = selectScreen,
+                    more = selectItem,
+                    devices = showDevices,
                 )
 
                 AnimatedVisibility(
@@ -157,6 +176,89 @@ internal fun PlayerOverlay(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShazamFoundToast(
+    match: ShazamMatch?,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissThreshold = with(density) { 72.dp.toPx() }
+    val offsetX = remember(match?.id) { Animatable(0f) }
+
+    AnimatedVisibility(
+        visible = match != null,
+        enter = slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(220)),
+        exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(160)),
+        modifier = modifier,
+    ) {
+        if (match != null) {
+            val alpha = (1f - abs(offsetX.value) / (dismissThreshold * 2.2f)).coerceIn(0.15f, 1f)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationX = offsetX.value
+                        this.alpha = alpha
+                    }
+                    .pointerInput(match.id) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { _, delta ->
+                                scope.launch { offsetX.snapTo(offsetX.value + delta) }
+                            },
+                            onDragCancel = {
+                                scope.launch { offsetX.animateTo(0f, spring()) }
+                            },
+                            onDragEnd = {
+                                if (abs(offsetX.value) >= dismissThreshold) {
+                                    val target = if (offsetX.value > 0f) dismissThreshold * 3f else -dismissThreshold * 3f
+                                    scope.launch {
+                                        offsetX.animateTo(target, tween(140))
+                                        onDismiss()
+                                    }
+                                } else {
+                                    scope.launch { offsetX.animateTo(0f, spring()) }
+                                }
+                            },
+                        )
+                    }
+                    .shadow(16.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Palette.sheet)
+                    .pressable(label = "Open identified song", onClick = onOpen)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Cover(match.artwork, Icons.Filled.MusicNote, Modifier.size(44.dp), radius = 6.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("Song identified", style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+                    Text(
+                        match.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (match.artist.isNotBlank()) {
+                        Text(
+                            match.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text("View", style = MaterialTheme.typography.labelLarge, color = Palette.accent,
+                    modifier = Modifier.padding(horizontal = 6.dp))
             }
         }
     }

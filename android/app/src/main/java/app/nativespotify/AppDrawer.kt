@@ -233,6 +233,7 @@ internal fun AppDrawer(
                 },
         ) {
             content()
+
             if (drawerProgress > 0.001f) {
                 Box(
                     Modifier

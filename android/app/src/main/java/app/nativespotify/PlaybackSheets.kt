@@ -156,7 +156,13 @@ internal fun DeviceSheet(core: CoreState, setupReady: Boolean, openSetup: () -> 
 
             if (core.engine in setOf(BuildConfig.ENGINE_STARTING, BuildConfig.ENGINE_PAIRING, BuildConfig.ENGINE_READY)) {
                 item {
-                    TextButton(onClick = { Core.engineStop(); dismiss() }, Modifier.padding(top = 12.dp)) {
+                    TextButton(
+                        onClick = {
+                            Core.engineStop()
+                            dismiss()
+                        },
+                        modifier = Modifier.padding(top = 12.dp),
+                    ) {
                         Text("Stop playing on this phone", color = Palette.muted)
                     }
                 }

@@ -301,17 +301,27 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
                                 DropdownMenuItem(
                                     text = { Text("Add songs", color = Palette.text) },
                                     leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, tint = Palette.accent) },
-                                    onClick = { moreMenu = false; addSongsOpen = true },
+                                    onClick = {
+                                        moreMenu = false
+                                        addSongsOpen = true
+                                    },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Rename playlist", color = Palette.text) },
                                     leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = Palette.text) },
-                                    onClick = { moreMenu = false; renameDraft = list.title; renameOpen = true },
+                                    onClick = {
+                                        moreMenu = false
+                                        renameDraft = list.title
+                                        renameOpen = true
+                                    },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Remove playlist", color = Palette.error) },
                                     leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = Palette.error) },
-                                    onClick = { moreMenu = false; deleteOpen = true },
+                                    onClick = {
+                                        moreMenu = false
+                                        deleteOpen = true
+                                    },
                                 )
                             }
                         }

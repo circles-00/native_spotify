@@ -91,54 +91,8 @@ internal fun AddSongsSheet(core: CoreState, playlistId: String, playlistTitle: S
 
             LazyColumn(Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(browser.items.filter { it.kind == BuildConfig.ITEM_TRACK }, key = { "add:${it.id}" }) { track ->
-                    val status = core.additions.lastOrNull { it.playlistId == playlistId && it.trackId == track.id }?.state ?: 0
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Palette.tile)
-                            .pressable(onClick = {
-                                if (status != SONG_ADD_PENDING) {
-                                    Core.playlistAddTrack(playlistId, track.id)
-                                }
-                            })
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                    PlaylistAdditionRow(core, track.title, playlistId, track.id, track.detail) {
                         Cover(track.artwork, Icons.Filled.MusicNote, Modifier.size(40.dp), radius = 4.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                when (status) {
-                                    SONG_ADD_PENDING -> "Adding…"
-                                    SONG_ADD_DONE -> "Added"
-                                    SONG_ADD_FAILED -> "Failed — tap to retry"
-                                    else -> track.detail
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = when (status) {
-                                    SONG_ADD_DONE -> Palette.accent
-                                    SONG_ADD_FAILED -> Palette.error
-                                    else -> Palette.muted
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            when (status) {
-                                SONG_ADD_DONE -> Icons.Filled.Check
-                                SONG_ADD_FAILED -> Icons.Filled.Refresh
-                                else -> Icons.Filled.Add
-                            },
-                            contentDescription = null,
-                            tint = when (status) {
-                                SONG_ADD_DONE -> Palette.accent
-                                SONG_ADD_FAILED -> Palette.error
-                                else -> Palette.text
-                            },
-                        )
                     }
                 }
             }
@@ -164,56 +118,73 @@ internal fun AddToPlaylistSheet(core: CoreState, track: Item, dismiss: () -> Uni
             } else {
                 LazyColumn(Modifier.fillMaxWidth().height(300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(owned, key = { "pick:${it.id}" }) { pl ->
-                        val status = core.additions.lastOrNull { it.playlistId == pl.id && it.trackId == track.id }?.state ?: 0
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Palette.tile)
-                                .pressable(onClick = {
-                                    if (status != SONG_ADD_PENDING) {
-                                        Core.playlistAddTrack(pl.id, track.id)
-                                    }
-                                })
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
+                        PlaylistAdditionRow(core, pl.title, pl.id, track.id, "Playlist") {
                             Cover(pl.artwork, fallbackIcon(pl), Modifier.size(40.dp), radius = 4.dp, tint = Palette.coverPlaylist)
-                            Column(Modifier.weight(1f)) {
-                                Text(pl.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    when (status) {
-                                        SONG_ADD_PENDING -> "Adding…"
-                                        SONG_ADD_DONE -> "Added"
-                                        SONG_ADD_FAILED -> "Failed — tap to retry"
-                                        else -> "Playlist"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = when (status) {
-                                        SONG_ADD_DONE -> Palette.accent
-                                        SONG_ADD_FAILED -> Palette.error
-                                        else -> Palette.muted
-                                    },
-                                )
-                            }
-                            Icon(
-                                when (status) {
-                                    SONG_ADD_DONE -> Icons.Filled.Check
-                                    SONG_ADD_FAILED -> Icons.Filled.Refresh
-                                    else -> Icons.Filled.Add
-                                },
-                                contentDescription = null,
-                                tint = when (status) {
-                                    SONG_ADD_DONE -> Palette.accent
-                                    SONG_ADD_FAILED -> Palette.error
-                                    else -> Palette.text
-                                },
-                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaylistAdditionRow(
+    core: CoreState,
+    title: String,
+    playlistId: String,
+    trackId: String,
+    detail: String,
+    artwork: @Composable () -> Unit,
+) {
+    val status = core.additions.lastOrNull { it.playlistId == playlistId && it.trackId == trackId }?.state ?: 0
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.tile)
+            .pressable(onClick = {
+                if (status != SONG_ADD_PENDING) {
+                    Core.playlistAddTrack(playlistId, trackId)
+                }
+            })
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        artwork()
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (status) {
+                    SONG_ADD_PENDING -> "Adding…"
+                    SONG_ADD_DONE -> "Added"
+                    SONG_ADD_FAILED -> "Failed, tap to retry"
+                    else -> detail
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = when (status) {
+                    SONG_ADD_DONE -> Palette.accent
+                    SONG_ADD_FAILED -> Palette.error
+                    else -> Palette.muted
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            when (status) {
+                SONG_ADD_DONE -> Icons.Filled.Check
+                SONG_ADD_FAILED -> Icons.Filled.Refresh
+                else -> Icons.Filled.Add
+            },
+            contentDescription = null,
+            tint = when (status) {
+                SONG_ADD_DONE -> Palette.accent
+                SONG_ADD_FAILED -> Palette.error
+                else -> Palette.text
+            },
+        )
     }
 }

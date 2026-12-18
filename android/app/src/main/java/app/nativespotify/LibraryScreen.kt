@@ -46,7 +46,11 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
                            actions: SongActions, open: (Item) -> Unit) {
     val state = rememberLazyListState()
     val options = listOf("Playlists" to 0, "Albums" to 1, "Artists" to 2)
-    val selected = when (section) { LIBRARY_ALBUMS -> 1; LIBRARY_ARTISTS -> 2; else -> 0 }
+    val selected = when (section) {
+        LIBRARY_ALBUMS -> 1
+        LIBRARY_ARTISTS -> 2
+        else -> 0
+    }
     val wanted = if (section == LIBRARY_ALBUMS) BuildConfig.BROWSE_SAVED_ALBUMS else BuildConfig.BROWSE_FOLLOWED_ARTISTS
     val list = if (section == LIBRARY_PLAYLISTS) core.playlists else core.list
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted

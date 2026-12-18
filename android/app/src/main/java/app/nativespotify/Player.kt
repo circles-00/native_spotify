@@ -186,7 +186,12 @@ internal fun ThinSlider(fraction: Float, enabled: Boolean, label: String, scrub:
         .semantics {
             contentDescription = label
             progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
-            if (enabled) setProgress { currentSeek(it.coerceIn(0f, 1f)); true }
+            if (enabled) {
+                setProgress {
+                    currentSeek(it.coerceIn(0f, 1f))
+                    true
+                }
+            }
         },
         contentAlignment = Alignment.CenterStart) {
         Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Palette.track))
