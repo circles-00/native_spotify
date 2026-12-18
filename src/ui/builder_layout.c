@@ -1,14 +1,6 @@
 #include "builder_scene_internal.h"
 #include "builder_scene.h"
-#include "scene_internal.h"
-#include "dark_palette.h"
-#include "platform.h"
-#include "skeleton.h"
-
-#include <math.h>
-#include <stdio.h>
 #include <string.h>
-
 
 bool builder_rect_visible(const Scene *scene, Rect r) {
     return r.y + r.h > scene->content.y && r.y < scene->content.y + scene->content.h;
@@ -37,67 +29,64 @@ void builder_scene_ensure_draft(Scene *scene, const View *view) {
     }
 }
 
-unsigned builder_collect_browser_items(const Scene *scene, const View *view, RecSeedItem *out, unsigned limit) {
+unsigned builder_collect_browser_items(const Scene *scene, const View *view, RecSeedItem *out,
+                                       unsigned limit) {
     if (view->rec_seed_browser.drilled || scene->builder_search[0]) {
         return app_rec_seed_items(out, limit);
     }
 
+    const CatalogItem *items;
+    unsigned available;
+    ItemKind kind;
+    const char *fallback;
+
+    switch (scene->builder_search_filter) {
+    case SEARCH_SONGS:
+        items = view->recent;
+        available = view->recent_count;
+        kind = ITEM_TRACK;
+        fallback = "";
+        break;
+
+    case SEARCH_PLAYLISTS:
+        items = view->library[2].items;
+        available = view->library[2].count;
+        kind = ITEM_PLAYLIST;
+        fallback = "Playlist";
+        break;
+
+    case SEARCH_ALBUMS:
+        items = view->library[1].items;
+        available = view->library[1].count;
+        kind = ITEM_ALBUM;
+        fallback = "Album";
+        break;
+
+    default:
+        return 0;
+    }
+
     unsigned count = 0;
 
-    if (scene->builder_search_filter == SEARCH_SONGS) {
-        for (unsigned i = 0; i < view->recent_count && count < limit; ++i) {
-            const CatalogItem *src = &view->recent[i];
+    for (unsigned i = 0; i < available && count < limit; ++i) {
+        const CatalogItem *src = &items[i];
 
-            if (!spotify_id_valid(src->id)) {
-                continue;
-            }
+        if (!spotify_id_valid(src->id)) {
+            continue;
+        }
 
-            RecSeedItem *dst = &out[count++];
-            memset(dst, 0, sizeof(*dst));
-            dst->kind = ITEM_TRACK;
-            copy_utf8(dst->id, sizeof(dst->id), src->id);
-            copy_utf8(dst->title, sizeof(dst->title), src->title);
-            copy_utf8(dst->detail, sizeof(dst->detail), src->detail);
-            copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
+        RecSeedItem *dst = &out[count++];
+        memset(dst, 0, sizeof(*dst));
+        dst->kind = kind;
+        copy_utf8(dst->id, sizeof(dst->id), src->id);
+        copy_utf8(dst->title, sizeof(dst->title), src->title);
+        copy_utf8(dst->detail, sizeof(dst->detail), src->detail[0] ? src->detail : fallback);
+        copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
+
+        if (kind == ITEM_TRACK) {
             copy_utf8(dst->release_date, sizeof(dst->release_date), src->release_date);
             dst->duration_ms = src->duration_ms;
             dst->playable = src->playable;
-        }
-    } else if (scene->builder_search_filter == SEARCH_PLAYLISTS) {
-        const BrowsePage *pl = &view->library[2];
-
-        for (unsigned i = 0; i < pl->count && count < limit; ++i) {
-            const CatalogItem *src = &pl->items[i];
-
-            if (!spotify_id_valid(src->id)) {
-                continue;
-            }
-
-            RecSeedItem *dst = &out[count++];
-            memset(dst, 0, sizeof(*dst));
-            dst->kind = ITEM_PLAYLIST;
-            copy_utf8(dst->id, sizeof(dst->id), src->id);
-            copy_utf8(dst->title, sizeof(dst->title), src->title);
-            copy_utf8(dst->detail, sizeof(dst->detail), src->detail[0] ? src->detail : "Playlist");
-            copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
-        }
-    } else if (scene->builder_search_filter == SEARCH_ALBUMS) {
-        const BrowsePage *al = &view->library[1];
-
-        for (unsigned i = 0; i < al->count && count < limit; ++i) {
-            const CatalogItem *src = &al->items[i];
-
-            if (!spotify_id_valid(src->id)) {
-                continue;
-            }
-
-            RecSeedItem *dst = &out[count++];
-            memset(dst, 0, sizeof(*dst));
-            dst->kind = ITEM_ALBUM;
-            copy_utf8(dst->id, sizeof(dst->id), src->id);
-            copy_utf8(dst->title, sizeof(dst->title), src->title);
-            copy_utf8(dst->detail, sizeof(dst->detail), src->detail[0] ? src->detail : "Album");
-            copy_utf8(dst->artwork, sizeof(dst->artwork), src->artwork);
         }
     }
 
@@ -230,7 +219,8 @@ void builder_scene_layout(Scene *scene, const View *view) {
     float ty = y0 + m.y_tune;
     float slider_w = m.left_w - 40.0f;
     set_hit(scene, HIT_BUILDER_SLIDER_DISCOVERY, (Rect){m.left_x + 20.0f, ty + 46.0f, slider_w, 22.0f}, true);
-    set_hit(scene, HIT_BUILDER_SLIDER_DIVERSITY, (Rect){m.left_x + 20.0f, ty + 132.0f, slider_w, 22.0f}, true);
+    set_hit(scene, HIT_BUILDER_SLIDER_DIVERSITY, (Rect){m.left_x + 20.0f, ty + 132.0f, slider_w, 22.0f},
+            true);
     set_hit(scene, HIT_BUILDER_ADVANCED_TOGGLE, (Rect){m.left_x + 20.0f, ty + 184.0f, 126.0f, 28.0f}, true);
 
     float gen_y = ty + 226.0f;

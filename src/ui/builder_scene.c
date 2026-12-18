@@ -1,14 +1,8 @@
 #include "builder_scene_internal.h"
 #include "builder_scene.h"
 #include "scene_internal.h"
-#include "dark_palette.h"
 #include "platform.h"
-#include "skeleton.h"
-
-#include <math.h>
 #include <stdio.h>
-#include <string.h>
-
 
 void builder_scene_search_changed(Scene *scene) {
     if (!scene->builder_search[0]) {
@@ -170,8 +164,7 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
 
     if (id == HIT_BUILDER_GENERATE) {
         scene->builder_draft.sources =
-            scene->builder_draft.seed_count > 0 ? REC_SOURCE_SEEDS
-                                                : (REC_SOURCE_RECENT | REC_SOURCE_LIKED);
+            scene->builder_draft.seed_count > 0 ? REC_SOURCE_SEEDS : (REC_SOURCE_RECENT | REC_SOURCE_LIKED);
         app_rec_generate(&scene->builder_draft);
         return true;
     }

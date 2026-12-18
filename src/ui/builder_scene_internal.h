@@ -18,7 +18,8 @@ typedef struct {
 } LabMetrics;
 
 bool builder_rect_visible(const Scene *scene, Rect r);
-unsigned builder_collect_browser_items(const Scene *scene, const View *view, RecSeedItem *out, unsigned limit);
+unsigned builder_collect_browser_items(const Scene *scene, const View *view, RecSeedItem *out,
+                                       unsigned limit);
 float builder_selected_songs_height(unsigned count);
 LabMetrics builder_compute_metrics(const Scene *scene, const View *view, unsigned browser_count);
 

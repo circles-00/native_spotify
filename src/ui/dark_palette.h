@@ -42,4 +42,6 @@
 #define DARK_DANGER_HOVER 0xe84a5eu
 #define DARK_REMOVE_HOVER 0xdc2626u
 
+#define DARK_REMOVE_TINT 0x3f1b24u
+
 #endif

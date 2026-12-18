@@ -4,17 +4,15 @@
 #include "dark_palette.h"
 #include "platform.h"
 #include "skeleton.h"
-
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-
 
 static void label(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size, bold ? TEXT_BOLD : 0, color);
 }
 
-static void draw_slider(Scene *scene, Canvas *canvas, HitId id, const char *title, const char *badge,
+static void draw_slider(const Scene *scene, Canvas *canvas, HitId id, const char *title, const char *badge,
                         const char *left_label, const char *right_label, unsigned value) {
     Rect track = scene->hits[id].rect;
     float hover = scene->dragging == id ? 1.0f : scene->hover[id];
@@ -48,8 +46,8 @@ static void draw_slider(Scene *scene, Canvas *canvas, HitId id, const char *titl
         knob_x = rail.x + rail.w - knob_d;
     }
 
-    canvas->ellipse(canvas->context,
-                    (Rect){knob_x, track.y + (track.h - knob_d) * 0.5f, knob_d, knob_d}, true, 0, DARK_TEXT);
+    canvas->ellipse(canvas->context, (Rect){knob_x, track.y + (track.h - knob_d) * 0.5f, knob_d, knob_d},
+                    true, 0, DARK_TEXT);
 
     label(canvas, left_label, (Rect){track.x, track.y + 24.0f, 180.0f, 16.0f}, 11.5f, false, DARK_MUTED);
     float rw = canvas->measure ? canvas->measure(canvas->context, right_label, 11.5f) + 4.0f : 100.0f;
@@ -57,7 +55,7 @@ static void draw_slider(Scene *scene, Canvas *canvas, HitId id, const char *titl
           DARK_MUTED);
 }
 
-static void draw_tab(Scene *scene, Canvas *canvas, HitId id, const char *text_label, bool active) {
+static void draw_tab(const Scene *scene, Canvas *canvas, HitId id, const char *text_label, bool active) {
     Rect r = scene->hits[id].rect;
     float hover = scene->hover[id];
     Color bg = active ? DARK_TEXT : color_mix(DARK_CHROME, DARK_HOVER, hover);
@@ -159,10 +157,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                     DARK_TEXT);
         canvas->text(canvas->context, "Back", (Rect){back_r.x + 24.0f, back_r.y, back_r.w - 28.0f, back_r.h},
                      12, TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
-        canvas->text(canvas, view->rec_seed_browser.container_title,
-                     (Rect){back_r.x + back_r.w + 12.0f, back_r.y,
-                            browser_card.w - back_r.w - 48.0f, back_r.h},
-                     13, TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
+        canvas->text(
+            canvas, view->rec_seed_browser.container_title,
+            (Rect){back_r.x + back_r.w + 12.0f, back_r.y, browser_card.w - back_r.w - 48.0f, back_r.h}, 13,
+            TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
     }
 
     if (scene->builder_search_due || view->rec_seed_browser.loading) {
@@ -171,14 +169,16 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
     } else if (view->rec_seed_browser.error[0]) {
         label(canvas, view->rec_seed_browser.error,
-              (Rect){browser_card.x + 18.0f, browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
+              (Rect){browser_card.x + 18.0f,
+                     browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
                      browser_card.w - 36.0f, 22.0f},
               12.5f, false, DARK_ERROR);
     } else if (m.browser_rows == 0) {
         const char *empty_msg = scene->builder_search[0] ? "No matches found. Try a different search."
                                                          : "Search for songs, playlists or albums.";
         label(canvas, empty_msg,
-              (Rect){browser_card.x + 18.0f, browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
+              (Rect){browser_card.x + 18.0f,
+                     browser_card.y + (view->rec_seed_browser.drilled ? 152.0f : 116.0f),
                      browser_card.w - 36.0f, 22.0f},
               12.5f, false, DARK_MUTED);
     } else {
@@ -292,10 +292,10 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                  TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, view->rec_preview.loading ? DARK_MUTED : DARK_TEXT);
 
     if (view->rec_preview.error[0]) {
-        label(canvas, view->rec_preview.error,
-              (Rect){gen_btn.x + gen_btn.w + 16.0f, gen_btn.y + 10.0f,
-                     tune_card.w - gen_btn.w - 56.0f, 20.0f},
-              12, false, DARK_ERROR);
+        label(
+            canvas, view->rec_preview.error,
+            (Rect){gen_btn.x + gen_btn.w + 16.0f, gen_btn.y + 10.0f, tune_card.w - gen_btn.w - 56.0f, 20.0f},
+            12, false, DARK_ERROR);
     }
 
     Rect preview_card = {m.right_x, y0 + m.y_preview, m.right_w, m.h_preview};
@@ -310,8 +310,8 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         char stats[96];
         snprintf(stats, sizeof(stats), "%u tracks · %u artists", view->rec_preview.count,
                  view->rec_preview.unique_artists);
-        label(canvas, stats, (Rect){preview_card.x + 20.0f, preview_card.y + 40.0f, 220.0f, 18.0f}, 12,
-              false, DARK_MUTED);
+        label(canvas, stats, (Rect){preview_card.x + 20.0f, preview_card.y + 40.0f, 220.0f, 18.0f}, 12, false,
+              DARK_MUTED);
     }
 
     Rect play_btn = scene->hits[HIT_BUILDER_PLAY].rect;
@@ -413,8 +413,8 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         Rect icon_box = {preview_card.x + (preview_card.w - 48.0f) * 0.5f, preview_card.y + 112.0f, 48.0f,
                          48.0f};
         canvas->box(canvas->context, icon_box, 14.0f, DARK_CHROME);
-        canvas_icon(canvas, ICON_MIX_BUILDER,
-                    (Rect){icon_box.x + 12.0f, icon_box.y + 12.0f, 24.0f, 24.0f}, DARK_MUTED);
+        canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){icon_box.x + 12.0f, icon_box.y + 12.0f, 24.0f, 24.0f},
+                    DARK_MUTED);
         canvas->text(canvas->context, "Create a mix to preview the songs.",
                      (Rect){preview_card.x + 24.0f, preview_card.y + 174.0f, preview_card.w - 48.0f, 20.0f},
                      13, TEXT_CENTER, DARK_MUTED);
@@ -477,7 +477,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         if (hover > 0.05f || scene->hover[xid] > 0.05f) {
             if (scene->hover[xid] > 0.05f) {
                 canvas->box(canvas->context, rem_r, rem_r.h * 0.5f,
-                            color_mix(DARK_TILE, 0x3f1b24u, scene->hover[xid]));
+                            color_mix(DARK_TILE, DARK_REMOVE_TINT, scene->hover[xid]));
             }
 
             canvas_icon(canvas, ICON_CLOSE, (Rect){rem_r.x + 7.0f, rem_r.y + 7.0f, 12.0f, 12.0f},
