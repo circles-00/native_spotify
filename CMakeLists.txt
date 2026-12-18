@@ -67,18 +67,30 @@ add_library(presentation STATIC
   src/ui/scene.c
   src/ui/scene_actions.c
   src/ui/scene_input.c
+  src/ui/scene_widgets.c
+  src/ui/scene_sidebar.c
+  src/ui/list_scene.c
+  src/ui/scene_chrome.c
+  src/ui/scene_auth.c
+  src/ui/scene_overlays.c
   src/ui/scene_draw.c
   src/ui/search_scene.c
   src/ui/home_scene.c
+  src/ui/panel_devices.c
   src/ui/panel_scene.c
+  src/ui/panel_friends.c
   src/ui/lyrics_scene.c
   src/ui/mini_player.c
   src/ui/collection_scene.c
   src/ui/settings_scene.c
   src/ui/builder_scene.c
+  src/ui/builder_layout.c
+  src/ui/builder_draw.c
   src/ui/scroll.c
   src/ui/icons.c
   src/ui/canvas_raster.c
+  src/ui/raster_shapes.c
+  src/ui/raster_image.c
   src/ui/artwork_cache.c
   src/ui/artwork_store.c
   "${EMBEDDED_INTER_REGULAR}"
@@ -250,6 +262,12 @@ if(BUILD_TESTING)
   add_test(NAME engine_tests COMMAND engine_tests)
   set_tests_properties(engine_tests PROPERTIES TIMEOUT 30)
 
+  # Compile the intro renderer with a fixed animation clock for the golden frames.
+  add_executable(scene_draw_tests tests/scene_draw_tests.c src/ui/scene_auth.c)
+  target_compile_definitions(scene_draw_tests PRIVATE platform_milliseconds=fixture_milliseconds)
+  target_link_libraries(scene_draw_tests PRIVATE presentation)
+  add_test(NAME scene_draw_tests COMMAND scene_draw_tests)
+
   add_executable(interaction_tests tests/interaction_tests.c ${NATIVE_UI})
   target_link_libraries(interaction_tests PRIVATE presentation)
 
@@ -269,7 +287,7 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target core_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests)
+  foreach(target core_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()
