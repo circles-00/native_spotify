@@ -1,11 +1,6 @@
 #include "scene_input_internal.h"
-#include "builder_scene.h"
-#include "lyrics_scene.h"
 #include "collection_scene.h"
 #include "platform.h"
-
-#include <stdio.h>
-#include <string.h>
 
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl) {
     if (key == KEY_ESCAPE) {
@@ -198,13 +193,20 @@ static float wheel_distance(float notches, unsigned lines, bool page, float row,
     return notches * (page ? viewport : lines * row);
 }
 
+static void animate_scroll(Scene *scene, const Scroll *scroll, uint64_t now) {
+    if (scroll->active) {
+        scene->last_ms = now;
+        scene->animating = true;
+    }
+}
+
 void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, bool page) {
     if (scene->setup_popup || !notches || (!page && !lines)) {
         return;
     }
 
     uint64_t now = scene->last_ms ? scene->last_ms : platform_milliseconds();
-    bool smooth = scene->last_ms != 0;
+    const bool smooth = scene->last_ms != 0;
 
     if (scene->over_search_history && scene->search_history_open) {
         Scroll *scroll = &scene->search_history_scroll;
@@ -241,7 +243,8 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
             Scroll *scroll = &scene->panel_scroll;
             scene->lyrics_follow = false;
             float target = scroll->active ? scroll->target : scroll->offset;
-            scroll_to(scroll, target + wheel_distance(notches, lines, page, 36, scroll->viewport), now, smooth);
+            scroll_to(scroll, target + wheel_distance(notches, lines, page, 36, scroll->viewport), now,
+                      smooth);
             scene->animating = scene->animating || scroll->active;
         } else if (scene->panel == PANEL_QUEUE && !scene->panel_recent) {
             float target =
@@ -250,21 +253,16 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
             scroll_to(&scene->panel_scroll, target, now, smooth);
             scene->panel_first = (unsigned)(scene->panel_scroll.offset / QUEUE_ROW_HEIGHT);
 
-            if (scene->panel_scroll.active) {
-                scene->last_ms = now;
-                scene->animating = true;
-            }
-        } else if (scene->panel == PANEL_FRIENDS && scene->panel_scroll.extent > scene->panel_scroll.viewport) {
+            animate_scroll(scene, &scene->panel_scroll, now);
+        } else if (scene->panel == PANEL_FRIENDS &&
+                   scene->panel_scroll.extent > scene->panel_scroll.viewport) {
             float target =
                 (scene->panel_scroll.active ? scene->panel_scroll.target : scene->panel_scroll.offset) +
                 wheel_distance(notches, lines, page, FRIEND_ROW_HEIGHT, scene->panel_scroll.viewport);
             scroll_to(&scene->panel_scroll, target, now, smooth);
             scene->panel_first = (unsigned)(scene->panel_scroll.offset / FRIEND_ROW_HEIGHT);
 
-            if (scene->panel_scroll.active) {
-                scene->last_ms = now;
-                scene->animating = true;
-            }
+            animate_scroll(scene, &scene->panel_scroll, now);
         }
 
         return;
@@ -278,10 +276,7 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);
         app_library_viewport(scene->library_first);
 
-        if (scene->library_scroll.active) {
-            scene->last_ms = now;
-            scene->animating = true;
-        }
+        animate_scroll(scene, &scene->library_scroll, now);
 
         return;
     }
@@ -292,10 +287,7 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         scroll_to(&scene->main_scroll, target, now, smooth);
         scene->home_scroll = scene->main_scroll.offset;
 
-        if (scene->main_scroll.active) {
-            scene->last_ms = now;
-            scene->animating = true;
-        }
+        animate_scroll(scene, &scene->main_scroll, now);
 
         return;
     }
@@ -306,10 +298,7 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         scroll_to(&scene->main_scroll, target, now, smooth);
         scene->search_scroll = scene->main_scroll.offset;
 
-        if (scene->main_scroll.active) {
-            scene->last_ms = now;
-            scene->animating = true;
-        }
+        animate_scroll(scene, &scene->main_scroll, now);
 
         return;
     }
@@ -321,8 +310,8 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
     float row = scene->main_row_height > 0 ? scene->main_row_height : 56.0f;
     float delta = wheel_distance(notches, lines, page, scene->main_columns > 1 ? row / 3 : row,
                                  scene->main_scroll.viewport);
-    float target = (scene->main_scroll.active ? scene->main_scroll.target : scene->main_scroll.offset) +
-                   delta;
+    float target =
+        (scene->main_scroll.active ? scene->main_scroll.target : scene->main_scroll.offset) + delta;
     scroll_to(&scene->main_scroll, target, now, smooth);
 
     if (scene->main_row_height > 0 && scene->main_columns > 0) {
@@ -337,8 +326,5 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         app_viewport(scene->first_row);
     }
 
-    if (scene->main_scroll.active) {
-        scene->last_ms = now;
-        scene->animating = true;
-    }
+    animate_scroll(scene, &scene->main_scroll, now);
 }

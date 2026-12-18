@@ -1,10 +1,7 @@
 #include "scene_input_internal.h"
 #include "builder_scene.h"
-#include "lyrics_scene.h"
-#include "collection_scene.h"
 #include "platform.h"
 
-#include <stdio.h>
 #include <string.h>
 
 void scene_query_changed(Scene *scene) {
@@ -28,10 +25,10 @@ static unsigned utf8_prev(const char *s, unsigned pos) {
         return 0;
     }
 
-    --pos;
+    pos -= 1;
 
     while (pos > 0 && ((unsigned char)s[pos] & 0xc0) == 0x80) {
-        --pos;
+        pos -= 1;
     }
 
     return pos;
@@ -53,7 +50,7 @@ static unsigned utf8_next(const char *s, unsigned pos, unsigned len) {
 
 static unsigned word_prev(const char *s, unsigned pos) {
     while (pos > 0 && (s[pos - 1] == ' ' || s[pos - 1] == '\t')) {
-        --pos;
+        pos -= 1;
     }
 
     if (pos == 0) {
@@ -64,7 +61,7 @@ static unsigned word_prev(const char *s, unsigned pos) {
 
     while (pos > 0 && s[pos - 1] != ' ' && s[pos - 1] != '\t' &&
            is_word_byte((unsigned char)s[pos - 1]) == word) {
-        --pos;
+        pos -= 1;
     }
 
     return pos;
@@ -136,8 +133,8 @@ static bool active_input(Scene *scene, char **buffer, InputState **state) {
 
 static void sync_select_all(Scene *scene, const char *buffer, const InputState *state) {
     unsigned len = (unsigned)strlen(buffer);
-    unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
-    unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
+    const unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
+    const unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
     scene->select_all = len > 0 && start == 0 && end == len;
 }
 
@@ -186,8 +183,8 @@ static bool edit_input_replace(Scene *scene, char *buffer, InputState *state, co
     }
 
     unsigned len = (unsigned)strlen(buffer);
-    unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
-    unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
+    const unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
+    const unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
     size_t after_len = (size_t)len - (end - start) + size;
 
     if (after_len >= SEARCH_CAPACITY) {
@@ -237,8 +234,8 @@ bool scene_copy(Scene *scene, char *out, size_t capacity, bool cut) {
         return false;
     }
 
-    unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
-    unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
+    const unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
+    const unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
 
     if (start == end) {
         out[0] = 0;
@@ -278,8 +275,8 @@ bool scene_edit_key(Scene *scene, const View *view, SceneKey key, bool shift, bo
 
     if (active_input(scene, &buffer, &state)) {
         unsigned len = (unsigned)strlen(buffer);
-        unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
-        unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
+        const unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
+        const unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
 
         if (key == KEY_ENTER) {
             if (scene->focus == HIT_CLIENT_ID) {

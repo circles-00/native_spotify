@@ -1,11 +1,6 @@
-#include "scene_input_internal.h"
+#include "scene.h"
 #include "builder_scene.h"
 #include "lyrics_scene.h"
-#include "collection_scene.h"
-#include "platform.h"
-
-#include <stdio.h>
-#include <string.h>
 
 static Rect scrollbar_track(const Scene *scene, HitId id) {
     if (id == HIT_SCROLL_LIBRARY) {
@@ -56,7 +51,7 @@ void scene_motion(Scene *scene, float x) {
         return;
     }
 
-    Rect rect = scene->hits[scene->dragging].rect;
+    const Rect rect = scene->hits[scene->dragging].rect;
     float fraction = (x - rect.x) / rect.w;
 
     if (fraction < 0) {
@@ -263,11 +258,13 @@ void scene_release(Scene *scene, const View *view, float x, float y) {
 
         bool art = scene->pressed_song_art && scene_contains(scene_song_art(scene, scene->pressed), x, y);
 
-        if ((scene->double_click || art) && scene->pressed >= HIT_ROW_FIRST && scene->pressed <= HIT_ROW_LAST) {
+        if ((scene->double_click || art) && scene->pressed >= HIT_ROW_FIRST &&
+            scene->pressed <= HIT_ROW_LAST) {
             const CatalogItem *item =
                 list_row(&view->list, scene->first_row + (unsigned)(scene->pressed - HIT_ROW_FIRST));
 
-            if (item && item_can_play(item) && scene->section == BROWSE_QUEUE && scene_queued(view, item->id)) {
+            if (item && item_can_play(item) && scene->section == BROWSE_QUEUE &&
+                scene_queued(view, item->id)) {
                 app_play_queued(item->id);
             } else if (item && item_can_play(item)) {
                 app_open_item(item);
