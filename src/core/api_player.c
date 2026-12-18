@@ -1,18 +1,18 @@
 #include "api_internal.h"
-#include "catalog.h"
+#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 bool spotify_playback(Spotify *spotify, Playback *playback) {
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", "https://api.spotify.com/v1/me/player", NULL, false, &response)) {
+    if (!api_request_url(spotify, "https://api.spotify.com/v1/me/player", &response)) {
         return false;
     }
 
@@ -42,7 +42,7 @@ bool spotify_command(Spotify *spotify, const Playback *target, const char *comma
         return false;
     }
 
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -68,7 +68,7 @@ bool spotify_command(Spotify *spotify, const Playback *target, const char *comma
 }
 
 bool spotify_enqueue(Spotify *spotify, const Playback *target, const CatalogItem *item) {
-    if (!item_can_play(item) || !api_ensure_token(spotify)) {
+    if (!item_can_play(item) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -105,7 +105,7 @@ bool spotify_play_tracks(Spotify *spotify, const Playback *target, const char id
     char body[sizeof("{\"uris\":[]}") + SONG_RADIO_LIMIT * (sizeof("\"spotify:track:") + sizeof(ids[0]))] =
         "{\"uris\":[";
 
-    if (!count || count > SONG_RADIO_LIMIT || !api_ensure_token(spotify)) {
+    if (!count || count > SONG_RADIO_LIMIT || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -166,7 +166,7 @@ static bool valid_offset_context_uri(const char *uri) {
 
 bool spotify_play_restored(Spotify *spotify, const Playback *target, const Playback *restored,
                            const Queue *queue) {
-    if (!restored || !valid_track_or_episode_uri(restored->uri, NULL) || !api_ensure_token(spotify)) {
+    if (!restored || !valid_track_or_episode_uri(restored->uri, NULL) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -275,7 +275,7 @@ bool spotify_play_item(Spotify *spotify, const Playback *target, const CatalogIt
         return false;
     }
 
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -302,13 +302,13 @@ bool spotify_play_item(Spotify *spotify, const Playback *target, const CatalogIt
 }
 
 bool spotify_devices(Spotify *spotify, Devices *devices) {
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", "https://api.spotify.com/v1/me/player/devices", NULL, false, &response)) {
+    if (!api_request_url(spotify, "https://api.spotify.com/v1/me/player/devices", &response)) {
         return false;
     }
 
@@ -325,13 +325,13 @@ bool spotify_devices(Spotify *spotify, Devices *devices) {
 }
 
 bool spotify_queue(Spotify *spotify, Queue *queue) {
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", "https://api.spotify.com/v1/me/player/queue", NULL, false, &response)) {
+    if (!api_request_url(spotify, "https://api.spotify.com/v1/me/player/queue", &response)) {
         return false;
     }
 
@@ -353,7 +353,7 @@ bool spotify_queue(Spotify *spotify, Queue *queue) {
 }
 
 static bool player_put(Spotify *spotify, const char *url, const char *body) {
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 

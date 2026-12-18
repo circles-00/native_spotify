@@ -1,5 +1,4 @@
 #include "api_internal.h"
-#include "catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,13 +11,12 @@ void api_response_free(HttpResponse *response) {
     }
 }
 
-
 bool api_request_url(Spotify *spotify, const char *url, HttpResponse *response) {
     return api_request(spotify, "GET", url, NULL, false, response);
 }
 
 bool api_request(Spotify *spotify, const char *method, const char *url, const char *body, bool form,
-                    HttpResponse *response) {
+                 HttpResponse *response) {
     uint64_t now = platform_seconds();
 
     if (now < spotify->retry_at) {
@@ -42,7 +40,7 @@ bool api_request(Spotify *spotify, const char *method, const char *url, const ch
         *response = (HttpResponse){0};
         spotify->tokens.expires_at = 0;
 
-        if (!api_ensure_token(spotify)) {
+        if (!spotify_ensure_token(spotify)) {
             return false;
         }
 
@@ -137,7 +135,7 @@ static bool exchange(Spotify *spotify, const char *body) {
     return ok;
 }
 
-bool api_ensure_token(Spotify *spotify) {
+bool spotify_ensure_token(Spotify *spotify) {
     if (spotify->tokens.access[0] && spotify->tokens.expires_at > platform_seconds() + 30) {
         return true;
     }
@@ -147,6 +145,7 @@ bool api_ensure_token(Spotify *spotify) {
 
         return false;
     }
+
     char encoded[12288];
     char body[12544];
 
@@ -255,11 +254,7 @@ bool spotify_restore(Spotify *spotify) {
         return false;
     }
 
-    return api_ensure_token(spotify);
-}
-
-bool spotify_ensure_token(Spotify *spotify) {
-    return api_ensure_token(spotify);
+    return spotify_ensure_token(spotify);
 }
 
 bool spotify_disconnect(Spotify *spotify) {

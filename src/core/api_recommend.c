@@ -1,5 +1,4 @@
 #include "api_internal.h"
-#include "catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +43,7 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
     *playlist_count = 0;
     *track_count = 0;
 
-    if (!recent || !recent_count || !limit || !mask || !api_ensure_token(spotify)) {
+    if (!recent || !recent_count || !limit || !mask || !spotify_ensure_token(spotify)) {
         return;
     }
 
@@ -152,7 +151,7 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
     for (unsigned a = 0; a < artist_count; ++a) {
         if (pool) {
             api_rec_fetch_cooccurring_playlists(spotify, artists[a], NULL, 2, pool, &pool_count,
-                                            REC_CAND_PLAYLIST, 1u << a);
+                                                REC_CAND_PLAYLIST, 1u << a);
         }
 
         BrowseRequest search = {.kind = BROWSE_SEARCH, .filter = SEARCH_SONGS};
@@ -196,10 +195,8 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
         uint32_t rng = 1;
         platform_random((unsigned char *)&rng, sizeof(rng));
 
-        RecContext ctx = {.recent = recent,
-                          .recent_count = recent_count,
-                          .engine = &home_cfg,
-                          .random_seed = rng};
+        RecContext ctx = {
+            .recent = recent, .recent_count = recent_count, .engine = &home_cfg, .random_seed = rng};
         RecResult *ranked = calloc(1, sizeof(*ranked));
 
         if (ranked) {
@@ -245,7 +242,7 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
                                    const CatalogItem *albums, unsigned album_count, RecResult *result) {
     memset(result, 0, sizeof(*result));
 
-    if (!engine || !api_ensure_token(spotify)) {
+    if (!engine || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -304,7 +301,7 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
             if ((seed->kind == ITEM_TRACK || seed->kind == ITEM_ARTIST) && query[0]) {
                 unsigned pl_budget = cfg.seed_count <= 2 ? 3 : 2;
                 api_rec_fetch_cooccurring_playlists(spotify, query, song_title, pl_budget, pool, &pool_count,
-                                                REC_CAND_PLAYLIST, seed_bit);
+                                                    REC_CAND_PLAYLIST, seed_bit);
                 rec_fetch_artist_search(spotify, query, pool, &pool_count, REC_CAND_SEED | REC_CAND_SEARCH);
             }
         }
@@ -345,7 +342,7 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
 
         for (unsigned a = 0; a < search_artists; ++a) {
             api_rec_fetch_cooccurring_playlists(spotify, artists[a], NULL, 2, pool, &pool_count,
-                                            REC_CAND_PLAYLIST, 1u << a);
+                                                REC_CAND_PLAYLIST, 1u << a);
             rec_fetch_artist_search(spotify, artists[a], pool, &pool_count,
                                     REC_CAND_RECENT_ARTIST | REC_CAND_SEARCH);
         }

@@ -1,12 +1,11 @@
 #include "api_internal.h"
-#include "catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static bool radio_track_is_new(const CatalogItem *track, const CatalogItem *seed, const CatalogItem *tracks,
-                              unsigned count) {
+                               unsigned count) {
     if (track->kind != ITEM_TRACK || !item_can_play(track) || !strcmp(track->id, seed->id)) {
         return false;
     }
@@ -81,10 +80,9 @@ static bool ascii_contains_ci(const char *haystack, const char *needle) {
     return false;
 }
 
-void api_rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_name,
-                                            const char *track_title, unsigned max_playlists,
-                                            RecCandidate *pool, unsigned *pool_count, unsigned source_flags,
-                                            unsigned seed_bit) {
+void api_rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_name, const char *track_title,
+                                         unsigned max_playlists, RecCandidate *pool, unsigned *pool_count,
+                                         unsigned source_flags, unsigned seed_bit) {
     if (!artist_name || !artist_name[0] || !max_playlists || *pool_count >= REC_CANDIDATE_LIMIT) {
         return;
     }
@@ -104,7 +102,8 @@ void api_rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_na
     unsigned seen_count = 0;
     unsigned fetched = 0;
 
-    for (unsigned q = 0; q < query_count && fetched < max_playlists && *pool_count < REC_CANDIDATE_LIMIT; ++q) {
+    for (unsigned q = 0; q < query_count && fetched < max_playlists && *pool_count < REC_CANDIDATE_LIMIT;
+         ++q) {
         BrowseRequest search = {.kind = BROWSE_SEARCH, .filter = SEARCH_PLAYLISTS};
 
         if (!search_append(search.query, queries[q], strlen(queries[q]))) {
@@ -174,8 +173,8 @@ void api_rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_na
                             }
                         }
 
-                        rec_candidate_pool_add_signal(pool, pool_count, REC_CANDIDATE_LIMIT,
-                                                      &tpage->items[t], source_flags, seed_bit, is_neighbor);
+                        rec_candidate_pool_add_signal(pool, pool_count, REC_CANDIDATE_LIMIT, &tpage->items[t],
+                                                      source_flags, seed_bit, is_neighbor);
                     }
                 }
             }
@@ -187,7 +186,7 @@ void api_rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_na
 
 static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *seed, CatalogItem *tracks,
                                           unsigned limit, bool discover_mode) {
-    if (!seed || !tracks || !limit || !api_ensure_token(spotify)) {
+    if (!seed || !tracks || !limit || !spotify_ensure_token(spotify)) {
         return 0;
     }
 
@@ -205,7 +204,7 @@ static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *s
 
     if (artist_query[0] && pool_count < REC_CANDIDATE_LIMIT) {
         api_rec_fetch_cooccurring_playlists(spotify, artist_query, song_title, discover_mode ? 6 : 4, pool,
-                                        &pool_count, REC_CAND_PLAYLIST, 1u);
+                                            &pool_count, REC_CAND_PLAYLIST, 1u);
     }
 
     if (discover_mode && artist_query[0] && pool_count >= 25) {
@@ -288,7 +287,8 @@ static unsigned spotify_radio_tracks_mode(Spotify *spotify, const CatalogItem *s
     return out_count;
 }
 
-unsigned spotify_radio_tracks(Spotify *spotify, const CatalogItem *seed, CatalogItem *tracks, unsigned limit) {
+unsigned spotify_radio_tracks(Spotify *spotify, const CatalogItem *seed, CatalogItem *tracks,
+                              unsigned limit) {
     return spotify_radio_tracks_mode(spotify, seed, tracks, limit, false);
 }
 
@@ -299,18 +299,17 @@ bool spotify_song_radio(Spotify *spotify, const CatalogItem *seed, SongRadio *ra
     }
 
     bool is_daily_mix = !strncmp(seed->title, "Daily Mix ", 10);
-    bool is_discover_mix = !strncmp(seed->title, "Discover · ", 11) ||
-                           !strncmp(seed->title, "Deep Cuts · ", 12) ||
-                           !strncmp(seed->title, "Fresh Finds · ", 14) ||
-                           !strncmp(seed->title, "Hidden Gems · ", 14) ||
-                           !strncmp(seed->title, "Beyond · ", 9);
+    bool is_discover_mix =
+        !strncmp(seed->title, "Discover · ", 11) || !strncmp(seed->title, "Deep Cuts · ", 12) ||
+        !strncmp(seed->title, "Fresh Finds · ", 14) || !strncmp(seed->title, "Hidden Gems · ", 14) ||
+        !strncmp(seed->title, "Beyond · ", 9);
     bool is_mix = is_daily_mix || is_discover_mix;
 
     if (is_mix) {
         CatalogItem real_seed = *seed;
         real_seed.title[0] = 0;
-        radio->count = spotify_radio_tracks_mode(spotify, &real_seed, radio->tracks, SONG_RADIO_LIMIT,
-                                                 is_discover_mix);
+        radio->count =
+            spotify_radio_tracks_mode(spotify, &real_seed, radio->tracks, SONG_RADIO_LIMIT, is_discover_mix);
     } else {
         radio->tracks[0] = *seed;
         radio->count =

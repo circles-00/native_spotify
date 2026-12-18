@@ -1,8 +1,8 @@
 #include "api_internal.h"
+#include "yyjson.h"
 #include "catalog.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *page) {
@@ -13,13 +13,13 @@ bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *p
         return false;
     }
 
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
@@ -34,14 +34,14 @@ bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *p
 }
 
 bool spotify_recent_albums(Spotify *spotify, BrowsePage *page) {
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", "https://api.spotify.com/v1/me/player/recently-played?limit=50", NULL, false,
-                 &response)) {
+    if (!api_request_url(spotify, "https://api.spotify.com/v1/me/player/recently-played?limit=50",
+                         &response)) {
         return false;
     }
 
@@ -51,7 +51,8 @@ bool spotify_recent_albums(Spotify *spotify, BrowsePage *page) {
 }
 
 bool spotify_collection(Spotify *spotify, ItemKind kind, const char *id, CollectionInfo *info) {
-    if ((kind != ITEM_ALBUM && kind != ITEM_ARTIST) || !spotify_id_valid(id) || !api_ensure_token(spotify)) {
+    if ((kind != ITEM_ALBUM && kind != ITEM_ARTIST) || !spotify_id_valid(id) ||
+        !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -60,7 +61,7 @@ bool spotify_collection(Spotify *spotify, ItemKind kind, const char *id, Collect
              id);
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
@@ -70,7 +71,7 @@ bool spotify_collection(Spotify *spotify, ItemKind kind, const char *id, Collect
 }
 
 bool spotify_popular(Spotify *spotify, const char *id, CollectionInfo *info) {
-    if (!spotify_id_valid(id) || !api_ensure_token(spotify)) {
+    if (!spotify_id_valid(id) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -78,7 +79,7 @@ bool spotify_popular(Spotify *spotify, const char *id, CollectionInfo *info) {
     snprintf(url, sizeof(url), "https://api.spotify.com/v1/artists/%s/top-tracks", id);
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
@@ -89,7 +90,7 @@ bool spotify_popular(Spotify *spotify, const char *id, CollectionInfo *info) {
 
 bool spotify_collection_saved(Spotify *spotify, const CatalogItem *item, bool *saved) {
     if ((item->kind != ITEM_ALBUM && item->kind != ITEM_ARTIST) || !spotify_id_valid(item->id) ||
-        !api_ensure_token(spotify)) {
+        !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -99,7 +100,7 @@ bool spotify_collection_saved(Spotify *spotify, const CatalogItem *item, bool *s
              item->id, "");
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
@@ -118,7 +119,7 @@ bool spotify_collection_saved(Spotify *spotify, const CatalogItem *item, bool *s
 
 bool spotify_save_collection(Spotify *spotify, const CatalogItem *item, bool saved) {
     if ((item->kind != ITEM_ALBUM && item->kind != ITEM_ARTIST) || !spotify_id_valid(item->id) ||
-        !api_ensure_token(spotify)) {
+        !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -131,9 +132,9 @@ bool spotify_save_collection(Spotify *spotify, const CatalogItem *item, bool sav
     return ok;
 }
 
-static bool song_library_request(Spotify *spotify, const char *method, const char *id,
-                                 bool contains, HttpResponse *response) {
-    if (!spotify_id_valid(id) || !api_ensure_token(spotify)) {
+static bool song_library_request(Spotify *spotify, const char *method, const char *id, bool contains,
+                                 HttpResponse *response) {
+    if (!spotify_id_valid(id) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -149,8 +150,8 @@ static bool song_library_request(Spotify *spotify, const char *method, const cha
         return false;
     }
 
-    snprintf(url, sizeof(url), "https://api.spotify.com/v1/me/tracks%s?ids=%s",
-             contains ? "/contains" : "", id);
+    snprintf(url, sizeof(url), "https://api.spotify.com/v1/me/tracks%s?ids=%s", contains ? "/contains" : "",
+             id);
     return api_request(spotify, method, url, NULL, false, response);
 }
 
@@ -176,7 +177,7 @@ bool spotify_song_liked(Spotify *spotify, const char *id, bool *liked) {
 }
 
 bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count, bool *liked) {
-    if (!count || count > LIKE_CHECK_LIMIT || !api_ensure_token(spotify)) {
+    if (!count || count > LIKE_CHECK_LIMIT || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -194,7 +195,7 @@ bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count,
 
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
@@ -219,7 +220,7 @@ bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count,
 bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPage *page) {
     char url[256];
 
-    if (!browse_tracks_url(request, url, sizeof(url)) || !api_ensure_token(spotify)) {
+    if (!browse_tracks_url(request, url, sizeof(url)) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -243,7 +244,7 @@ bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size
     char url[160];
     snprintf(url, sizeof(url), "https://api.spotify.com/v1/playlists/%s?fields=snapshot_id", id);
 
-    if (!spotify_id_valid(id) || !api_ensure_token(spotify)) {
+    if (!spotify_id_valid(id) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -274,7 +275,7 @@ bool spotify_save_song(Spotify *spotify, const char *id, bool liked) {
 }
 
 bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item) {
-    if (!spotify_id_valid(id) || !api_ensure_token(spotify)) {
+    if (!spotify_id_valid(id) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -282,7 +283,7 @@ bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item) {
     snprintf(url, sizeof(url), "https://api.spotify.com/v1/tracks/%s", id);
     HttpResponse response = {0};
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
@@ -298,7 +299,7 @@ bool spotify_user_profile(Spotify *spotify, const char *id, ProfileInfo *profile
         return false;
     }
 
-    if (!api_ensure_token(spotify)) {
+    if (!spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -309,7 +310,7 @@ bool spotify_user_profile(Spotify *spotify, const char *id, ProfileInfo *profile
         snprintf(url, sizeof(url), "https://api.spotify.com/v1/users/%s", id);
     }
 
-    if (!api_request(spotify, "GET", url, NULL, false, &response)) {
+    if (!api_request_url(spotify, url, &response)) {
         return false;
     }
 
