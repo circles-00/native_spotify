@@ -1,11 +1,7 @@
 #include "app_session_internal.h"
-#include "track_order.h"
-#include "yyjson.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 bool app_selected_item(CatalogItem *item) {
     platform_lock();
@@ -32,7 +28,8 @@ static bool play_item_in_context(const CatalogItem *item, bool use_list) {
 bool app_play_upcoming(const CatalogItem *item) {
     platform_lock();
     BrowseRequest source = app_state.play_order_source;
-    bool context = app_state.play_order_context[0] && app_state.play_order_follow && app_state.play_order_count;
+    bool context =
+        app_state.play_order_context[0] && app_state.play_order_follow && app_state.play_order_count;
     platform_unlock();
 
     if (!item_can_play(item)) {
@@ -44,7 +41,8 @@ bool app_play_upcoming(const CatalogItem *item) {
 
 static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse, bool use_list) {
     platform_lock();
-    Job job = {.action = ACTION_PLAY_ITEM, .item = *item, .target = app_state.view.playback, .browse = *browse};
+    Job job = {
+        .action = ACTION_PLAY_ITEM, .item = *item, .target = app_state.view.playback, .browse = *browse};
 
     BrowseKind kind = job.browse.kind;
     bool arranged = use_list && (app_state.view.list.sort != LIST_SORT_NONE || app_state.view.list.filter[0]);
@@ -70,6 +68,7 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
             }
         }
     }
+
     bool local = !app_state.view.remote_selected && app_state.view.engine == ENGINE_READY &&
                  app_state.view.engine_device_id[0];
     bool remote = app_state.view.remote_selected && app_state.view.playback.has_device;
@@ -297,8 +296,8 @@ bool app_rec_play_preview(unsigned start_index) {
 
     platform_lock();
 
-    if (!app_state.view.authenticated || !app_state.view.rec_preview.ready ||
-        !app_state.rec_preview_tracks || start_index >= app_state.view.rec_preview.count) {
+    if (!app_state.view.authenticated || !app_state.view.rec_preview.ready || !app_state.rec_preview_tracks ||
+        start_index >= app_state.view.rec_preview.count) {
         platform_unlock();
         return false;
     }

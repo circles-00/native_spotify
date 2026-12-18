@@ -1,11 +1,8 @@
 #include "app_session_internal.h"
-#include "track_order.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 void app_optimistic(const Job *job) {
     uint64_t now = platform_milliseconds();
@@ -52,9 +49,10 @@ void app_optimistic(const Job *job) {
         playback->repeat = (RepeatMode)job->value;
         break;
     case ACTION_NEXT: {
-        const CatalogItem *next = !app_state.restored_pending && !app_command_pending() && playback->has_device
-                                      ? app_queue_next_locked()
-                                      : NULL;
+        const CatalogItem *next =
+            !app_state.restored_pending && !app_command_pending() && playback->has_device
+                ? app_queue_next_locked()
+                : NULL;
 
         if (next && (next->kind == ITEM_TRACK || next->kind == ITEM_EPISODE) && spotify_id_valid(next->id)) {
             snprintf(playback->uri, sizeof(playback->uri), "spotify:%s:%s",
@@ -161,6 +159,7 @@ bool app_submit_command(Job job) {
         snprintf(app_state.view.status, sizeof(app_state.view.status),
                  "Could not schedule playback control. Please try again.");
     }
+
     platform_unlock();
     app_wake();
     return false;
@@ -271,8 +270,7 @@ void app_action(Action action) {
 
         if (action == ACTION_RESTORE && app_state.view.settings.client_id[0]) {
             char probe[sizeof(app_state.tokens.refresh)];
-            has_saved_session =
-                platform_secret_load(app_state.view.settings.client_id, probe, sizeof(probe));
+            has_saved_session = platform_secret_load(app_state.view.settings.client_id, probe, sizeof(probe));
             platform_wipe(probe, sizeof(probe));
         }
 

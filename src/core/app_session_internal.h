@@ -3,6 +3,7 @@
 
 #include "app_internal.h"
 
+bool app_join_data_path(char path[PLATFORM_PATH_CAPACITY], const char *dir, const char *name);
 bool app_data_file_path(const char *name, char path[PLATFORM_PATH_CAPACITY]);
 void app_load_settings(void);
 void app_save_settings_locked(void);

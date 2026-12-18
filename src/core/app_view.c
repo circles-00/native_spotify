@@ -1,11 +1,9 @@
 #include "app_session_internal.h"
 #include "track_order.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 AppState app_state;
 
@@ -249,7 +247,7 @@ void app_snapshot_into(View *out) {
         CatalogItem *item = &out->list.rows[i];
         item->liked = item->kind == ITEM_TRACK &&
                       app_visible_song_like(item->id, out->list.request.kind == BROWSE_SAVED_TRACKS ||
-                                                      app_song_liked(item->id));
+                                                          app_song_liked(item->id));
     }
 
     for (unsigned i = 0; i < out->queue.count; ++i) {
@@ -267,8 +265,9 @@ void app_snapshot_into(View *out) {
         item->liked = app_visible_song_like(item->id, app_song_liked(item->id));
     }
 
-    out->playback_liked = !strncmp(out->playback.uri, "spotify:track:", 14) &&
-                          app_visible_song_like(out->playback.uri + 14, app_song_liked(out->playback.uri + 14));
+    out->playback_liked =
+        !strncmp(out->playback.uri, "spotify:track:", 14) &&
+        app_visible_song_like(out->playback.uri + 14, app_song_liked(out->playback.uri + 14));
 
     bool custom_library = app_state.library_filter[0] || app_state.view.library_by_you ||
                           app_state.view.library_sort != LIBRARY_SORT_RECENT;
@@ -340,6 +339,7 @@ void app_snapshot_into(View *out) {
         out->playlists.first = library_start;
         out->playlists.rows_count = library_rows;
     }
+
     platform_unlock();
 
     app_request_like_status(out);

@@ -1,11 +1,6 @@
 #include "app_session_internal.h"
-#include "track_order.h"
-#include "yyjson.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 static void lyrics_visible(bool visible, bool mini) {
     platform_lock();
@@ -78,15 +73,19 @@ void app_friends_visible(bool visible) {
     }
 }
 
+static void friends_loading_locked(void) {
+    app_state.view.friends.state = FRIENDS_LOADING;
+    app_state.view.friends.error[0] = '\0';
+    ++app_state.view.friends.revision;
+}
+
 void app_friends_login(void) {
     if (!friends_available()) {
         return;
     }
 
     platform_lock();
-    app_state.view.friends.state = FRIENDS_LOADING;
-    app_state.view.friends.error[0] = '\0';
-    ++app_state.view.friends.revision;
+    friends_loading_locked();
     platform_unlock();
 
     app_submit((Job){.action = ACTION_FRIENDS_LOGIN});
@@ -118,9 +117,7 @@ void app_friends_refresh(void) {
     }
 
     platform_lock();
-    app_state.view.friends.state = FRIENDS_LOADING;
-    app_state.view.friends.error[0] = '\0';
-    ++app_state.view.friends.revision;
+    friends_loading_locked();
     app_state.next_friends_ms = platform_milliseconds() + 60000;
     platform_unlock();
 
@@ -159,6 +156,7 @@ void app_engine_playback_changed(void) {
         ++app_state.sync.engine_revision;
         app_state.sync.next_ms = platform_milliseconds();
     }
+
     platform_unlock();
 
     if (ready) {
@@ -196,6 +194,7 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
             send_volume = true;
         }
     }
+
     bool poll = now >= app_state.sync.next_ms;
     bool queue = poll && app_state.view.list.loaded && app_state.view.list.request.kind == BROWSE_QUEUE &&
                  !app_state.view.list.loading;
@@ -245,8 +244,8 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         app_state.next_devices_ms = now + (waiting ? 3000 : 5000);
     }
 
-    bool watch_friends = app_state.friends_visible && friends_available() && app_state.view.friends.connected &&
-                         app_state.view.friends.state != FRIENDS_LOADING;
+    bool watch_friends = app_state.friends_visible && friends_available() &&
+                         app_state.view.friends.connected && app_state.view.friends.state != FRIENDS_LOADING;
     bool fetch_friends = watch_friends && (friends_has_update() || now >= app_state.next_friends_ms);
 
     if (fetch_friends) {

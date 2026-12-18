@@ -1,11 +1,8 @@
 #include "app_session_internal.h"
-#include "track_order.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 void app_initialize(void) {
     app_load_search_history();
@@ -25,7 +22,7 @@ void app_initialize(void) {
 
         if (platform_data_dir(data_dir, sizeof(data_dir))) {
             char friends_dir[PLATFORM_PATH_CAPACITY] = {0};
-            snprintf(friends_dir, sizeof(friends_dir), "%s/friends", data_dir);
+            app_join_data_path(friends_dir, data_dir, "friends");
             friends_init(friends_dir);
         }
 
@@ -133,10 +130,16 @@ bool app_transfer_to(int index) {
     return app_select_device(index) && app_transfer();
 }
 
-bool app_seek(unsigned fraction) {
+static Playback current_playback(void) {
     platform_lock();
     Playback playback = app_state.view.playback;
     platform_unlock();
+
+    return playback;
+}
+
+bool app_seek(unsigned fraction) {
+    const Playback playback = current_playback();
 
     unsigned position;
 
@@ -148,9 +151,7 @@ bool app_seek(unsigned fraction) {
 }
 
 bool app_seek_lyric(const char *uri, unsigned position_ms) {
-    platform_lock();
-    Playback playback = app_state.view.playback;
-    platform_unlock();
+    const Playback playback = current_playback();
 
     if (strcmp(uri, playback.uri) || !playback_can_seek(&playback) || position_ms >= playback.duration_ms) {
         return false;
@@ -160,9 +161,7 @@ bool app_seek_lyric(const char *uri, unsigned position_ms) {
 }
 
 bool app_volume(unsigned percent) {
-    platform_lock();
-    Playback playback = app_state.view.playback;
-    platform_unlock();
+    const Playback playback = current_playback();
 
     if (percent > 100 || !playback_can_volume(&playback)) {
         return false;

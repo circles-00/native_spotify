@@ -1,11 +1,9 @@
 #include "app_session_internal.h"
-#include "track_order.h"
 #include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 static bool valid_saved_media_uri(const char *uri) {
     if (!strncmp(uri, "spotify:track:", 14) && spotify_id_valid(uri + 14)) {

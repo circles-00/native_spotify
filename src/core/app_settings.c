@@ -1,11 +1,16 @@
 #include "app_session_internal.h"
-#include "track_order.h"
 #include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+bool app_join_data_path(char path[PLATFORM_PATH_CAPACITY], const char *dir, const char *name) {
+    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/%s", dir, name);
+
+    return length > 0 && length < PLATFORM_PATH_CAPACITY;
+}
 
 bool app_data_file_path(const char *name, char path[PLATFORM_PATH_CAPACITY]) {
     char dir[PLATFORM_PATH_CAPACITY];
@@ -14,8 +19,7 @@ bool app_data_file_path(const char *name, char path[PLATFORM_PATH_CAPACITY]) {
         return false;
     }
 
-    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/%s", dir, name);
-    return length > 0 && length < PLATFORM_PATH_CAPACITY;
+    return app_join_data_path(path, dir, name);
 }
 
 void app_load_settings(void) {
@@ -388,7 +392,7 @@ static void save_search_history(void) {
     yyjson_mut_doc_set_root(doc, rows);
 
     for (unsigned i = 0; rows && i < app_state.view.search_history_count; ++i) {
-        CatalogItem *item = &app_state.view.search_history[i];
+        const CatalogItem *item = &app_state.view.search_history[i];
         const char *fields[] = {item->id, item->title, item->detail, item->artwork};
         yyjson_mut_arr_append(rows, yyjson_mut_arr_with_str(doc, fields, 4));
     }
