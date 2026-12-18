@@ -15,6 +15,9 @@ add_library(core STATIC
   src/core/catalog.c
   src/core/collection.c
   src/core/browse.c
+  src/core/browse_parse.c
+  src/core/browse_rank.c
+  src/core/browse_text.c
   src/core/browse_cache.c
   src/core/recommend.c
   src/core/player.c
