@@ -1,13 +1,7 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 static void publish_details(const Job *job, const CollectionInfo *info) {
     platform_lock();
@@ -150,12 +144,12 @@ static void handle_queue(Spotify *spotify, const Job *job) {
 
 void app_run_content(Spotify *spotify, const Job *job) {
     if (job->action == ACTION_LIKES) {
-        handle_likes(spotify, job);
+        content_handle_likes(spotify, job);
         return;
     }
 
     if (job->action == ACTION_TOGGLE_LIKE) {
-        handle_toggle_like(spotify, job);
+        content_handle_toggle_like(spotify, job);
         return;
     }
 
@@ -174,47 +168,47 @@ void app_run_content(Spotify *spotify, const Job *job) {
     }
 
     if (job->action == ACTION_HOME) {
-        handle_home(spotify, job);
+        content_handle_home(spotify, job);
         return;
     }
 
     if (job->action == ACTION_REC_BUILD) {
-        handle_rec_build(spotify, job);
+        content_handle_rec_build(spotify, job);
         return;
     }
 
     if (job->action == ACTION_REC_SEED_SEARCH) {
-        handle_rec_seed_search(spotify, job);
+        content_handle_rec_seed_search(spotify, job);
         return;
     }
 
     if (job->action == ACTION_REC_SEED_OPEN) {
-        handle_rec_seed_open(spotify, job);
+        content_handle_rec_seed_open(spotify, job);
         return;
     }
 
     if (job->action == ACTION_REC_SAVE_PLAYLIST) {
-        handle_rec_save_playlist(spotify, job);
+        content_handle_rec_save_playlist(spotify, job);
         return;
     }
 
     if (job->action == ACTION_PLAYLIST_UPDATE) {
-        handle_playlist_update(spotify, job);
+        content_handle_playlist_update(spotify, job);
         return;
     }
 
     if (job->action == ACTION_PLAYLIST_REMOVE) {
-        handle_playlist_remove(spotify, job);
+        content_handle_playlist_remove(spotify, job);
         return;
     }
 
     if (job->action == ACTION_PLAYLIST_ADD_TRACK) {
-        handle_playlist_add_track(spotify, job);
+        content_handle_playlist_add_track(spotify, job);
         return;
     }
 
     if (job->action == ACTION_PLAYLIST_REMOVE_TRACK) {
-        handle_playlist_remove_track(spotify, job);
+        content_handle_playlist_remove_track(spotify, job);
         return;
     }
 
@@ -234,7 +228,7 @@ void app_run_content(Spotify *spotify, const Job *job) {
     }
 
     if (job->action == ACTION_LIBRARY) {
-        handle_library(spotify, job);
+        content_handle_library(spotify, job);
         return;
     }
 
@@ -254,6 +248,6 @@ void app_run_content(Spotify *spotify, const Job *job) {
     }
 
     if (job->action == ACTION_BROWSE || job->action == ACTION_MORE || job->action == ACTION_REFRESH) {
-        handle_browse(spotify, job);
+        content_handle_browse(spotify, job);
     }
 }

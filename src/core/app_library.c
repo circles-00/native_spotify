@@ -1,16 +1,10 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
-#include "track_order.h"
-
-bool fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page, bool fresh,
-                       unsigned session) {
+bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page, bool fresh,
+                        unsigned session) {
     platform_lock();
     bool current = session == app_state.view.session_revision;
 
@@ -63,7 +57,7 @@ static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session,
         BrowseRequest req = {.kind = BROWSE_PLAYLISTS, .offset = offset};
         BrowsePage page = {0};
 
-        if (!fetch_page(spotify, &req, &page, force, session)) {
+        if (!content_fetch_page(spotify, &req, &page, force, session)) {
             free(staged);
             return false;
         }
@@ -124,14 +118,11 @@ static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session,
             app_sort_playlists_locked(staged, staged_count);
         }
 
-        changed = app_state.view.playlists.count != staged_count ||
-                  app_state.view.playlists.total != total ||
-                  !app_state.view.playlists.loaded ||
-                  app_state.view.playlists.more ||
+        changed = app_state.view.playlists.count != staged_count || app_state.view.playlists.total != total ||
+                  !app_state.view.playlists.loaded || app_state.view.playlists.more ||
                   app_state.view.playlists.loading ||
-                  (staged_count > 0 &&
-                   (!app_state.playlists ||
-                    memcmp(app_state.playlists, staged, staged_count * sizeof(*staged)) != 0));
+                  (staged_count > 0 && (!app_state.playlists || memcmp(app_state.playlists, staged,
+                                                                       staged_count * sizeof(*staged)) != 0));
 
         if (staged) {
             free(app_state.playlists);
@@ -184,7 +175,7 @@ void app_load_library(Spotify *spotify, unsigned session) {
 
         BrowseRequest request = {.kind = kinds[i]};
         BrowsePage page;
-        bool loaded = fetch_page(spotify, &request, &page, false, session);
+        bool loaded = content_fetch_page(spotify, &request, &page, false, session);
 
         platform_lock();
 
@@ -198,7 +189,7 @@ void app_load_library(Spotify *spotify, unsigned session) {
             if (i == 2) {
                 playlist_loaded = true;
                 playlist_page = page;
-                store_library_playlists_locked(&page, 0, page.has_next);
+                content_store_library_playlists_locked(&page, 0, page.has_next);
             }
         }
 
@@ -224,7 +215,7 @@ void app_load_library(Spotify *spotify, unsigned session) {
     }
 }
 
-void handle_library(Spotify *spotify, const Job *job) {
+void content_handle_library(Spotify *spotify, const Job *job) {
     platform_lock();
     bool seamless_refresh = job->session == app_state.view.session_revision && job->browse.offset == 0 &&
                             app_state.view.playlists.loaded && app_state.view.playlists.count > 0;
@@ -236,13 +227,13 @@ void handle_library(Spotify *spotify, const Job *job) {
     }
 
     BrowsePage page;
-    bool ok = fetch_page(spotify, &job->browse, &page, job->value != 0, job->session);
+    bool ok = content_fetch_page(spotify, &job->browse, &page, job->value != 0, job->session);
     platform_lock();
     bool current = job->session == app_state.view.session_revision;
     unsigned start = job->browse.offset ? app_state.view.playlists.count : 0;
 
     if (current && ok) {
-        ok = store_library_playlists_locked(&page, start, page.has_next);
+        ok = content_store_library_playlists_locked(&page, start, page.has_next);
     }
 
     bool more = current && ok && app_state.view.playlists.more;

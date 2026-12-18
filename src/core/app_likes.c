@@ -1,13 +1,9 @@
 #include "app_content_internal.h"
 #include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 static unsigned like_index(const char *id) {
     for (unsigned i = 0; i < app_state.likes_count; ++i) {
@@ -91,8 +87,8 @@ void app_request_like_status(const View *view) {
     }
 
     if (view->list.request.kind != BROWSE_SAVED_TRACKS) {
-        unsigned visible = app_state.viewport_first > view->list.first ? app_state.viewport_first - view->list.first
-                                                                        : 0;
+        unsigned visible =
+            app_state.viewport_first > view->list.first ? app_state.viewport_first - view->list.first : 0;
 
         for (unsigned i = visible; i < view->list.rows_count; ++i) {
             request_like(&job, &view->list.rows[i]);
@@ -176,7 +172,7 @@ static bool reserve_likes(unsigned needed) {
     return true;
 }
 
-void publish_artist_likes(void) {
+void content_publish_artist_likes(void) {
     BrowseRequest request = app_state.view.list.request;
     bool playlist = request.kind == BROWSE_ARTIST_LIKES;
     unsigned total = 0;
@@ -289,14 +285,14 @@ bool app_browse_artist_likes(const CatalogItem *artist) {
     app_state.view.list = (ListView){.request = request, .revision = revision, .selected = -1};
     app_state.viewport_first = 0;
     app_state.view.status[0] = 0;
-    publish_artist_likes();
+    content_publish_artist_likes();
     platform_unlock();
     app_scan_likes();
     app_wake();
     return true;
 }
 
-void handle_likes(Spotify *spotify, const Job *job) {
+void content_handle_likes(Spotify *spotify, const Job *job) {
     platform_lock();
     unsigned offset = app_state.likes_offset;
     platform_unlock();
@@ -325,7 +321,7 @@ void handle_likes(Spotify *spotify, const Job *job) {
         more = has_next && !capped;
         app_state.likes_ready = !has_next;
         app_state.likes_scanning = more;
-        publish_artist_likes();
+        content_publish_artist_likes();
     }
 
     platform_unlock();
@@ -339,7 +335,7 @@ void handle_likes(Spotify *spotify, const Job *job) {
 
     if (current && (!stored || (has_next && !more && app_state.likes_count < LIKES_LIMIT))) {
         stop_likes_scan(job->session, ok ? "Could not finish loading liked songs. Refresh to try again."
-                                       : spotify->message);
+                                         : spotify->message);
         return;
     }
 
@@ -369,7 +365,7 @@ void app_finish_song_like(const Job *job, const char *error) {
     platform_unlock();
 }
 
-void handle_toggle_like(Spotify *spotify, const Job *job) {
+void content_handle_toggle_like(Spotify *spotify, const Job *job) {
     const char *id = job->item.id;
     bool desired = job->value != 0;
     platform_lock();
@@ -382,7 +378,8 @@ void handle_toggle_like(Spotify *spotify, const Job *job) {
     }
 
     if (!spotify_save_song(spotify, id, desired)) {
-        app_finish_song_like(job, spotify->message[0] ? spotify->message : "Could not update this song's like.");
+        app_finish_song_like(job,
+                             spotify->message[0] ? spotify->message : "Could not update this song's like.");
         return;
     }
 
@@ -479,7 +476,7 @@ void handle_toggle_like(Spotify *spotify, const Job *job) {
         app_arrange_list_locked();
     }
 
-    publish_artist_likes();
+    content_publish_artist_likes();
     finish_song_like_locked(job, metadata ? NULL : "Song liked, but Spotify could not load its details.");
     platform_unlock();
 }

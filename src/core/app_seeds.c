@@ -1,13 +1,7 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 unsigned app_rec_seed_items(RecSeedItem *out, unsigned limit) {
     if (!out || !limit) {
@@ -133,7 +127,7 @@ static void store_rec_seed_item(RecSeedItem *dst, const CatalogItem *src, const 
     dst->playable = src->playable;
 }
 
-void handle_rec_seed_search(Spotify *spotify, const Job *job) {
+void content_handle_rec_seed_search(Spotify *spotify, const Job *job) {
     BrowsePage page;
     bool ok = spotify_browse(spotify, &job->browse, &page);
 
@@ -173,7 +167,18 @@ void handle_rec_seed_search(Spotify *spotify, const Job *job) {
     app_wake();
 }
 
-void handle_rec_seed_open(Spotify *spotify, const Job *job) {
+static unsigned append_seed_tracks(CatalogItem *items, unsigned fetched, const CatalogItem *tracks,
+                                   unsigned count) {
+    for (unsigned i = 0; i < count && fetched < REC_SEED_RESULTS_LIMIT; ++i) {
+        if (spotify_id_valid(tracks[i].id)) {
+            items[fetched++] = tracks[i];
+        }
+    }
+
+    return fetched;
+}
+
+void content_handle_rec_seed_open(Spotify *spotify, const Job *job) {
     CatalogItem *items = calloc(REC_SEED_RESULTS_LIMIT, sizeof(*items));
     unsigned fetched = 0;
     bool ok = false;
@@ -185,11 +190,7 @@ void handle_rec_seed_open(Spotify *spotify, const Job *job) {
             if (tpage && spotify_tracks_page(spotify, &job->browse, tpage)) {
                 ok = true;
 
-                for (unsigned i = 0; i < tpage->count && fetched < REC_SEED_RESULTS_LIMIT; ++i) {
-                    if (spotify_id_valid(tpage->items[i].id)) {
-                        items[fetched++] = tpage->items[i];
-                    }
-                }
+                fetched = append_seed_tracks(items, fetched, tpage->items, tpage->count);
             }
 
             free(tpage);
@@ -205,11 +206,7 @@ void handle_rec_seed_open(Spotify *spotify, const Job *job) {
 
                 ok = true;
 
-                for (unsigned i = 0; i < page.count && fetched < REC_SEED_RESULTS_LIMIT; ++i) {
-                    if (spotify_id_valid(page.items[i].id)) {
-                        items[fetched++] = page.items[i];
-                    }
-                }
+                fetched = append_seed_tracks(items, fetched, page.items, page.count);
 
                 if (!page.has_next || !page.limit) {
                     break;

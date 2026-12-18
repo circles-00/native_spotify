@@ -1,13 +1,7 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 static unsigned mix_random_index(unsigned bound) {
     unsigned char bytes[4] = {0};
@@ -63,8 +57,8 @@ static void build_daily_mixes(const CatalogItem *recent, unsigned recent_count, 
 }
 
 static void build_discover_mixes(const CatalogItem *recent, unsigned recent_count,
-                                 const CatalogItem *daily_mixes, unsigned daily_count,
-                                 CatalogItem *discover, unsigned *discover_count) {
+                                 const CatalogItem *daily_mixes, unsigned daily_count, CatalogItem *discover,
+                                 unsigned *discover_count) {
     static const char *const prefixes[HOME_SUGGESTION_LIMIT] = {
         "Discover · ", "Fresh Finds · ", "Deep Cuts · ", "Hidden Gems · ", "Beyond · ",
     };
@@ -234,8 +228,8 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
         }
     }
 
-    save_home_suggestions_cache(mixes, mix_count, discover, discover_count, playlists, playlist_count,
-                                tracks, track_count);
+    content_save_home_suggestions_cache(mixes, mix_count, discover, discover_count, playlists, playlist_count,
+                                        tracks, track_count);
 
     platform_lock();
 
@@ -269,7 +263,7 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
     app_wake();
 }
 
-void handle_home(Spotify *spotify, const Job *job) {
+void content_handle_home(Spotify *spotify, const Job *job) {
     unsigned force_mask = job->value & HOME_CACHE_ALL;
     CatalogItem cached_mixes[HOME_SUGGESTION_LIMIT];
     CatalogItem cached_discover[HOME_SUGGESTION_LIMIT];
@@ -280,9 +274,9 @@ void handle_home(Spotify *spotify, const Job *job) {
     unsigned cached_playlist_count = 0;
     unsigned cached_track_count = 0;
     bool cache_hit =
-        !force_mask && load_home_suggestions_cache(cached_mixes, &cached_mix_count, cached_discover,
-                                                   &cached_discover_count, cached_playlists,
-                                                   &cached_playlist_count, cached_tracks, &cached_track_count);
+        !force_mask && content_load_home_suggestions_cache(
+                           cached_mixes, &cached_mix_count, cached_discover, &cached_discover_count,
+                           cached_playlists, &cached_playlist_count, cached_tracks, &cached_track_count);
 
     BrowsePage page;
     bool ok = spotify_recent_albums(spotify, &page);
@@ -297,9 +291,9 @@ void handle_home(Spotify *spotify, const Job *job) {
                                  &cached_discover_count);
         }
 
-        save_home_suggestions_cache(cached_mixes, cached_mix_count, cached_discover, cached_discover_count,
-                                    cached_playlists, cached_playlist_count, cached_tracks,
-                                    cached_track_count);
+        content_save_home_suggestions_cache(cached_mixes, cached_mix_count, cached_discover,
+                                            cached_discover_count, cached_playlists, cached_playlist_count,
+                                            cached_tracks, cached_track_count);
     }
 
     platform_lock();

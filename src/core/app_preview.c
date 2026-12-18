@@ -1,22 +1,16 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 bool app_rec_save_playlist(const char *name) {
     Job job = {.action = ACTION_REC_SAVE_PLAYLIST};
 
     platform_lock();
 
-    if (!app_state.view.authenticated || !app_state.view.rec_preview.ready ||
-        !app_state.rec_preview_tracks || app_state.view.rec_preview.count == 0 ||
-        app_state.view.rec_preview.saving_playlist) {
+    if (!app_state.view.authenticated || !app_state.view.rec_preview.ready || !app_state.rec_preview_tracks ||
+        app_state.view.rec_preview.count == 0 || app_state.view.rec_preview.saving_playlist) {
         platform_unlock();
         return false;
     }
@@ -43,7 +37,7 @@ bool app_rec_save_playlist(const char *name) {
     return app_submit(job);
 }
 
-void handle_rec_save_playlist(Spotify *spotify, const Job *job) {
+void content_handle_rec_save_playlist(Spotify *spotify, const Job *job) {
     char user_id[64] = {0};
     copy_utf8(user_id, sizeof(user_id), job->browse.owner_id);
 
@@ -208,7 +202,7 @@ unsigned app_rec_preview_tracks(RecPreviewTrack *out, unsigned limit) {
     return count;
 }
 
-void handle_rec_build(Spotify *spotify, const Job *job) {
+void content_handle_rec_build(Spotify *spotify, const Job *job) {
     RecEngine engine;
     CatalogItem recent[8];
     unsigned recent_count = 0;
@@ -274,7 +268,8 @@ void handle_rec_build(Spotify *spotify, const Job *job) {
             unsigned count = result->count < REC_RESULT_LIMIT ? result->count : REC_RESULT_LIMIT;
 
             if (!app_state.rec_preview_tracks) {
-                app_state.rec_preview_tracks = calloc(REC_RESULT_LIMIT, sizeof(*app_state.rec_preview_tracks));
+                app_state.rec_preview_tracks =
+                    calloc(REC_RESULT_LIMIT, sizeof(*app_state.rec_preview_tracks));
             }
 
             if (app_state.rec_preview_tracks) {

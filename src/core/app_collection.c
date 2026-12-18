@@ -1,16 +1,13 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "track_order.h"
 
-bool store_collection(const BrowseRequest *request, const BrowsePage *page, const CatalogItem *items,
-                             bool append) {
+bool content_store_collection(const BrowseRequest *request, const BrowsePage *page, const CatalogItem *items,
+                              bool append) {
     unsigned start = append ? app_state.collection_count : 0;
 
     if (append && page->offset != app_state.view.list.next_offset) {
@@ -27,7 +24,8 @@ bool store_collection(const BrowseRequest *request, const BrowsePage *page, cons
         free(app_state.collection);
         app_state.collection = NULL;
         app_state.collection_capacity = 0;
-    } else if (!append && app_state.collection_capacity > needed + 64 && app_state.collection_capacity > 128) {
+    } else if (!append && app_state.collection_capacity > needed + 64 &&
+               app_state.collection_capacity > 128) {
         unsigned target = needed > 64 ? needed + 32 : 64;
         CatalogItem *shrunk = realloc(app_state.collection, target * sizeof(*shrunk));
 
@@ -114,7 +112,7 @@ bool app_list_arrangeable(BrowseKind kind) {
            kind == BROWSE_SONG_RADIO;
 }
 
-bool list_arranged(void) {
+bool content_list_arranged(void) {
     return app_list_arrangeable(app_state.view.list.request.kind) &&
            (app_state.view.list.sort != LIST_SORT_NONE || app_state.view.list.filter[0]);
 }
@@ -124,7 +122,7 @@ CatalogItem *app_list_item(unsigned index) {
         return NULL;
     }
 
-    return &app_state.collection[list_arranged() ? app_state.order[index] : index];
+    return &app_state.collection[content_list_arranged() ? app_state.order[index] : index];
 }
 
 static int compare_rows(const void *left, const void *right) {
@@ -156,7 +154,7 @@ static int compare_rows(const void *left, const void *right) {
 void app_arrange_list_locked(void) {
     unsigned total = app_state.collection_count;
 
-    if (!list_arranged()) {
+    if (!content_list_arranged()) {
         if (app_state.order) {
             free(app_state.order);
             app_state.order = NULL;
@@ -220,7 +218,7 @@ static bool rearrange(void) {
     app_state.view.list.selected = -1;
     ++app_state.view.list.revision;
     app_arrange_list_locked();
-    bool load = list_arranged() && app_state.view.list.more;
+    bool load = content_list_arranged() && app_state.view.list.more;
     platform_unlock();
 
     if (load) {
@@ -257,12 +255,12 @@ bool app_list_filter(const char *text) {
 }
 
 bool app_collection_store(const BrowseRequest *request, const BrowsePage *page, bool append) {
-    return store_collection(request, page, page->items, append);
+    return content_store_collection(request, page, page->items, append);
 }
 
 bool app_collection_store_radio(const BrowseRequest *request, const SongRadio *radio) {
     BrowsePage page = {.count = radio->count, .limit = radio->count, .total = radio->count};
-    return store_collection(request, &page, radio->tracks, false);
+    return content_store_collection(request, &page, radio->tracks, false);
 }
 
 void app_store_library(const BrowseRequest *request, const BrowsePage *page) {
@@ -279,8 +277,10 @@ void app_store_library(const BrowseRequest *request, const BrowsePage *page) {
 
 bool app_load_more(void) {
     platform_lock();
-    Job job = {.action = ACTION_MORE, .browse = app_state.view.list.request,
-               .session = app_state.view.session_revision, .browse_seq = app_state.browse_seq};
+    Job job = {.action = ACTION_MORE,
+               .browse = app_state.view.list.request,
+               .session = app_state.view.session_revision,
+               .browse_seq = app_state.browse_seq};
     job.browse.offset = app_state.view.list.next_offset;
     snprintf(job.browse.after, sizeof(job.browse.after), "%s", app_state.view.list.next_after);
     bool ok = app_state.view.authenticated && app_state.view.list.loaded && app_state.view.list.more &&
@@ -308,7 +308,7 @@ bool app_load_more(void) {
     return ok;
 }
 
-bool store_library_playlists_locked(const BrowsePage *page, unsigned start, bool has_more) {
+bool content_store_library_playlists_locked(const BrowsePage *page, unsigned start, bool has_more) {
     unsigned needed = start + page->count;
 
     if (needed > PLAYLISTS_LIMIT) {

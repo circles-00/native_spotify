@@ -1,13 +1,8 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 static TrackCacheEntry *track_cache_find(const char *id) {
     for (unsigned i = 0; i < TRACK_CACHE_SLOTS; ++i) {
@@ -95,7 +90,7 @@ static void track_cache_store(const char *id, const char *snapshot) {
     copy_utf8(entry->snapshot, sizeof(entry->snapshot), snapshot);
 }
 
-bool show_cached_tracks(const BrowseRequest *request) {
+bool content_show_cached_tracks(const BrowseRequest *request) {
     const CatalogItem *items = NULL;
     unsigned count = 0;
 
@@ -126,7 +121,7 @@ bool show_cached_tracks(const BrowseRequest *request) {
     meta->count = count;
     meta->limit = count;
     meta->total = count;
-    bool stored = store_collection(request, meta, items, false);
+    bool stored = content_store_collection(request, meta, items, false);
     free(meta);
     return stored;
 }
@@ -145,10 +140,22 @@ static bool tracks_unchanged(const TrackPage *page) {
     return true;
 }
 
+static bool browse_current_locked(const Job *job) {
+    return job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq;
+}
+
+static void finish_browse_locked(bool ok, const char *error) {
+    app_state.view.list.loading = false;
+
+    if (!ok) {
+        snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", error);
+    }
+}
+
 static void handle_tracks(Spotify *spotify, const Job *job) {
     platform_lock();
 
-    if (job->session != app_state.view.session_revision || job->browse_seq != app_state.browse_seq) {
+    if (!browse_current_locked(job)) {
         platform_unlock();
         return;
     }
@@ -158,7 +165,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
     bool validate = job->action == ACTION_BROWSE && job->value == 1;
     bool playlist = request.kind == BROWSE_PLAYLIST_TRACKS;
     request.offset = append ? job->browse.offset : 0;
-    TrackCacheEntry *entry = playlist && validate ? track_cache_find(request.id) : NULL;
+    const TrackCacheEntry *entry = playlist && validate ? track_cache_find(request.id) : NULL;
     char cached_snapshot[128] = {0};
 
     if (entry) {
@@ -180,7 +187,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
     if (validate && playlist && snapshot[0] && !strcmp(snapshot, cached_snapshot)) {
         platform_lock();
 
-        if (job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
+        if (browse_current_locked(job)) {
             app_state.view.list.loading = false;
         }
 
@@ -199,7 +206,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
     }
 
     platform_lock();
-    bool current = job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq;
+    bool current = browse_current_locked(job);
     bool more = false;
 
     if (ok && current && validate && !playlist && tracks_unchanged(page)) {
@@ -219,7 +226,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
             meta->limit = page->scanned;
             meta->total = page->total;
             meta->has_next = page->has_next;
-            stored = store_collection(&request, meta, page->items, append);
+            stored = content_store_collection(&request, meta, page->items, append);
 
             if (stored && !append && !playlist) {
                 meta->count = page->count < BROWSE_PAGE_SIZE ? page->count : BROWSE_PAGE_SIZE;
@@ -240,17 +247,13 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
         }
 
         ok = stored;
-        snprintf(spotify->message, sizeof(spotify->message), "%s", stored ? "" : "Could not store playlist tracks.");
+        snprintf(spotify->message, sizeof(spotify->message), "%s",
+                 stored ? "" : "Could not store playlist tracks.");
         app_state.view.status[0] = 0;
     }
 
     if (current) {
-        app_state.view.list.loading = false;
-    }
-
-    if (!ok && current) {
-        snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
-                 page ? spotify->message : "Could not allocate playlist tracks.");
+        finish_browse_locked(ok, page ? spotify->message : "Could not allocate playlist tracks.");
     }
 
     platform_unlock();
@@ -265,7 +268,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
     app_wake();
 }
 
-void handle_browse(Spotify *spotify, const Job *job) {
+void content_handle_browse(Spotify *spotify, const Job *job) {
     if (job->browse.kind == BROWSE_PLAYLIST_TRACKS || job->browse.kind == BROWSE_SAVED_TRACKS) {
         handle_tracks(spotify, job);
         return;
@@ -280,8 +283,7 @@ void handle_browse(Spotify *spotify, const Job *job) {
     }
 
     bool use_sorted_library = !append && job->action != ACTION_REFRESH && request.kind == BROWSE_PLAYLISTS &&
-                              job->session == app_state.view.session_revision &&
-                              job->browse_seq == app_state.browse_seq && app_state.view.playlists.loaded &&
+                              browse_current_locked(job) && app_state.view.playlists.loaded &&
                               !app_state.view.playlists.more && app_state.playlists &&
                               app_state.view.playlists.count > 0;
 
@@ -344,9 +346,8 @@ void handle_browse(Spotify *spotify, const Job *job) {
         if (!spotify_user_profile(spotify, other_user ? request.query : NULL, &profile)) {
             platform_lock();
 
-            if (job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
-                app_state.view.list.loading = false;
-                snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", spotify->message);
+            if (browse_current_locked(job)) {
+                finish_browse_locked(false, spotify->message);
             }
 
             platform_unlock();
@@ -357,7 +358,7 @@ void handle_browse(Spotify *spotify, const Job *job) {
 
         platform_lock();
 
-        if (job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
+        if (browse_current_locked(job)) {
             if (other_user) {
                 copy_utf8(app_state.view.viewed_profile.name, sizeof(app_state.view.viewed_profile.name),
                           profile.name);
@@ -375,12 +376,13 @@ void handle_browse(Spotify *spotify, const Job *job) {
     BrowsePage page;
     bool is_radio = request.kind == BROWSE_SONG_RADIO;
     SongRadio *radio = is_radio ? malloc(sizeof(*radio)) : NULL;
-    bool ok = is_radio ? radio && spotify_song_radio(spotify, &job->item, radio)
-                       : fetch_page(spotify, &request, &page, job->action == ACTION_REFRESH, job->session);
+    bool ok = is_radio
+                  ? radio && spotify_song_radio(spotify, &job->item, radio)
+                  : content_fetch_page(spotify, &request, &page, job->action == ACTION_REFRESH, job->session);
 
     platform_lock();
 
-    bool current = job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq;
+    bool current = browse_current_locked(job);
 
     if (ok && current) {
         if (is_radio) {
@@ -400,15 +402,11 @@ void handle_browse(Spotify *spotify, const Job *job) {
     }
 
     if (current) {
-        app_state.view.list.loading = false;
+        finish_browse_locked(ok,
+                             is_radio && !radio ? "Could not load the radio playlist." : spotify->message);
     }
 
-    if (!ok && current) {
-        snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
-                 is_radio && !radio ? "Could not load the radio playlist." : spotify->message);
-    }
-
-    bool load_rest = ok && current && list_arranged() && app_state.view.list.more;
+    bool load_rest = ok && current && content_list_arranged() && app_state.view.list.more;
     platform_unlock();
     free(radio);
 

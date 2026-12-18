@@ -1,5 +1,4 @@
 #include "app_content_internal.h"
-#include "catalog.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -7,47 +6,34 @@
 #include <string.h>
 #include <time.h>
 
-#include "track_order.h"
-
 #define HOME_SUGGESTIONS_TTL_SECONDS (24u * 60u * 60u)
 #define HOME_SUGGESTIONS_FILE_LIMIT 32768u
 #define STARTUP_CACHE_FILE_LIMIT (256u * 1024u)
 
-static bool startup_cache_path(char path[PLATFORM_PATH_CAPACITY]) {
+bool content_cache_path(char path[PLATFORM_PATH_CAPACITY], const char *filename) {
     char dir[PLATFORM_PATH_CAPACITY];
 
     if (!platform_data_dir(dir, sizeof(dir))) {
         return false;
     }
 
-    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/startup_cache.json", dir);
+    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/%s", dir, filename);
     return length > 0 && length < PLATFORM_PATH_CAPACITY;
 }
 
-static bool suggestions_cache_path(char path[PLATFORM_PATH_CAPACITY]) {
-    char dir[PLATFORM_PATH_CAPACITY];
-
-    if (!platform_data_dir(dir, sizeof(dir))) {
-        return false;
-    }
-
-    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/home_suggestions.json", dir);
-    return length > 0 && length < PLATFORM_PATH_CAPACITY;
-}
-
-const char *json_str(yyjson_val *obj, const char *key) {
+const char *content_json_str(yyjson_val *obj, const char *key) {
     const char *value = yyjson_get_str(yyjson_obj_get(obj, key));
     return value ? value : "";
 }
 
-static void parse_cached_items_limit(yyjson_val *array, ItemKind default_kind, CatalogItem *out, unsigned *count,
-                                     unsigned limit) {
+static void parse_cached_items_limit(yyjson_val *array, ItemKind default_kind, CatalogItem *out,
+                                     unsigned *count, unsigned limit) {
     *count = 0;
 
     for (size_t i = 0; i < yyjson_arr_size(array) && *count < limit; ++i) {
         yyjson_val *entry = yyjson_arr_get(array, i);
-        const char *id = json_str(entry, "id");
-        const char *title = json_str(entry, "title");
+        const char *id = content_json_str(entry, "id");
+        const char *title = content_json_str(entry, "title");
 
         if (!spotify_id_valid(id) || !title[0]) {
             continue;
@@ -64,23 +50,23 @@ static void parse_cached_items_limit(yyjson_val *array, ItemKind default_kind, C
         *item = (CatalogItem){.kind = kind, .playable = true};
         snprintf(item->id, sizeof(item->id), "%s", id);
         copy_utf8(item->title, sizeof(item->title), title);
-        copy_utf8(item->detail, sizeof(item->detail), json_str(entry, "detail"));
-        copy_utf8(item->owner_id, sizeof(item->owner_id), json_str(entry, "owner_id"));
-        copy_utf8(item->album_title, sizeof(item->album_title), json_str(entry, "album_title"));
+        copy_utf8(item->detail, sizeof(item->detail), content_json_str(entry, "detail"));
+        copy_utf8(item->owner_id, sizeof(item->owner_id), content_json_str(entry, "owner_id"));
+        copy_utf8(item->album_title, sizeof(item->album_title), content_json_str(entry, "album_title"));
 
-        const char *artwork = json_str(entry, "artwork");
+        const char *artwork = content_json_str(entry, "artwork");
 
         if (artwork_url_valid(artwork)) {
             copy_utf8(item->artwork, sizeof(item->artwork), artwork);
         }
 
-        const char *artist_id = json_str(entry, "artist_id");
+        const char *artist_id = content_json_str(entry, "artist_id");
 
         if (spotify_id_valid(artist_id)) {
             snprintf(item->artist_id, sizeof(item->artist_id), "%s", artist_id);
         }
 
-        const char *album_id = json_str(entry, "album_id");
+        const char *album_id = content_json_str(entry, "album_id");
 
         if (spotify_id_valid(album_id)) {
             snprintf(item->album_id, sizeof(item->album_id), "%s", album_id);
@@ -102,9 +88,10 @@ static void parse_cached_items(yyjson_val *array, ItemKind kind, CatalogItem *ou
     parse_cached_items_limit(array, kind, out, count, HOME_SUGGESTION_LIMIT);
 }
 
-bool load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *discover,
-                                        unsigned *discover_count, CatalogItem *playlists,
-                                        unsigned *playlist_count, CatalogItem *tracks, unsigned *track_count) {
+bool content_load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *discover,
+                                         unsigned *discover_count, CatalogItem *playlists,
+                                         unsigned *playlist_count, CatalogItem *tracks,
+                                         unsigned *track_count) {
     *mix_count = 0;
     *discover_count = 0;
     *playlist_count = 0;
@@ -112,7 +99,7 @@ bool load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, Catalo
 
     char path[PLATFORM_PATH_CAPACITY];
 
-    if (!suggestions_cache_path(path)) {
+    if (!content_cache_path(path, "home_suggestions.json")) {
         return false;
     }
 
@@ -185,15 +172,15 @@ static void append_cached_items(yyjson_mut_doc *doc, yyjson_mut_val *root, const
     yyjson_mut_obj_add_val(doc, root, key, arr);
 }
 
-void save_home_suggestions_cache(const CatalogItem *mixes, unsigned mix_count,
-                                        const CatalogItem *discover, unsigned discover_count,
-                                        const CatalogItem *playlists, unsigned playlist_count,
-                                        const CatalogItem *tracks, unsigned track_count) {
+void content_save_home_suggestions_cache(const CatalogItem *mixes, unsigned mix_count,
+                                         const CatalogItem *discover, unsigned discover_count,
+                                         const CatalogItem *playlists, unsigned playlist_count,
+                                         const CatalogItem *tracks, unsigned track_count) {
     char path[PLATFORM_PATH_CAPACITY];
     time_t now = time(NULL);
 
     if ((!mix_count && !discover_count && !playlist_count && !track_count) || now <= 0 ||
-        !suggestions_cache_path(path)) {
+        !content_cache_path(path, "home_suggestions.json")) {
         return;
     }
 
@@ -231,7 +218,7 @@ typedef struct {
 void app_save_startup_cache(void) {
     char path[PLATFORM_PATH_CAPACITY];
 
-    if (!startup_cache_path(path)) {
+    if (!content_cache_path(path, "startup_cache.json")) {
         return;
     }
 
@@ -262,7 +249,8 @@ void app_save_startup_cache(void) {
 
     platform_unlock();
 
-    if (!authed || (!snap->playlists.count && !snap->albums.count && !snap->recent_count && !snap->profile.loaded)) {
+    if (!authed ||
+        (!snap->playlists.count && !snap->albums.count && !snap->recent_count && !snap->profile.loaded)) {
         free(snap);
         return;
     }
@@ -303,7 +291,7 @@ void app_save_startup_cache(void) {
 void app_load_startup_cache_locked(void) {
     char path[PLATFORM_PATH_CAPACITY];
 
-    if (startup_cache_path(path)) {
+    if (content_cache_path(path, "startup_cache.json")) {
         char *text = malloc(STARTUP_CACHE_FILE_LIMIT);
 
         if (text && platform_read_file(path, text, STARTUP_CACHE_FILE_LIMIT)) {
@@ -314,17 +302,18 @@ void app_load_startup_cache_locked(void) {
                 yyjson_val *prof = yyjson_obj_get(root, "profile");
 
                 if (yyjson_is_obj(prof)) {
-                    const char *name = json_str(prof, "name");
-                    const char *id = json_str(prof, "id");
+                    const char *name = content_json_str(prof, "name");
+                    const char *id = content_json_str(prof, "id");
 
                     if (name[0] || id[0]) {
                         app_state.view.profile.loaded = true;
                         copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), id);
                         copy_utf8(app_state.view.profile.name, sizeof(app_state.view.profile.name), name);
-                        const char *art = json_str(prof, "artwork");
+                        const char *art = content_json_str(prof, "artwork");
 
                         if (artwork_url_valid(art)) {
-                            copy_utf8(app_state.view.profile.artwork, sizeof(app_state.view.profile.artwork), art);
+                            copy_utf8(app_state.view.profile.artwork, sizeof(app_state.view.profile.artwork),
+                                      art);
                         }
                     }
                 }
@@ -338,19 +327,18 @@ void app_load_startup_cache_locked(void) {
                 BrowsePage *playlists = calloc(1, sizeof(*playlists));
 
                 if (playlists) {
-                    parse_cached_items_limit(yyjson_obj_get(root, "playlists"), ITEM_PLAYLIST, playlists->items,
-                                             &playlists->count, BROWSE_PAGE_SIZE);
+                    parse_cached_items_limit(yyjson_obj_get(root, "playlists"), ITEM_PLAYLIST,
+                                             playlists->items, &playlists->count, BROWSE_PAGE_SIZE);
                     yyjson_val *ptotal = yyjson_obj_get(root, "playlists_total");
-                    playlists->total =
-                        yyjson_is_uint(ptotal) && yyjson_get_uint(ptotal) >= playlists->count
-                            ? (unsigned)yyjson_get_uint(ptotal)
-                            : playlists->count;
+                    playlists->total = yyjson_is_uint(ptotal) && yyjson_get_uint(ptotal) >= playlists->count
+                                           ? (unsigned)yyjson_get_uint(ptotal)
+                                           : playlists->count;
                     playlists->limit = playlists->count;
 
                     if (playlists->count > 0) {
                         BrowseRequest req = {.kind = BROWSE_PLAYLISTS};
                         app_store_library(&req, playlists);
-                        store_library_playlists_locked(playlists, 0, false);
+                        content_store_library_playlists_locked(playlists, 0, false);
                     }
 
                     free(playlists);
@@ -397,8 +385,8 @@ void app_load_startup_cache_locked(void) {
     CatalogItem cached_tracks[HOME_SUGGESTION_LIMIT];
     unsigned cm = 0, cd = 0, cp = 0, ct = 0;
 
-    if (load_home_suggestions_cache(cached_mixes, &cm, cached_discover, &cd, cached_playlists, &cp, cached_tracks,
-                                    &ct)) {
+    if (content_load_home_suggestions_cache(cached_mixes, &cm, cached_discover, &cd, cached_playlists, &cp,
+                                            cached_tracks, &ct)) {
         if (cm) {
             app_state.view.daily_mix_count = cm;
             memcpy(app_state.view.daily_mixes, cached_mixes, cm * sizeof(*cached_mixes));

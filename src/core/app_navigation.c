@@ -1,13 +1,8 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 bool app_begin_browse(Job job) {
     BrowsePage page;
@@ -57,7 +52,7 @@ bool app_begin_browse(Job job) {
     app_state.view.search_playlist_count = 0;
     app_state.view.status[0] = 0;
     app_state.view.details = (CollectionInfo){0};
-    publish_artist_likes();
+    content_publish_artist_likes();
     bool details = job.browse.kind == BROWSE_ALBUM_TRACKS || job.browse.kind == BROWSE_ARTIST_ALBUMS;
     app_state.view.details.item.kind = job.browse.kind == BROWSE_ARTIST_ALBUMS ? ITEM_ARTIST : ITEM_ALBUM;
     snprintf(app_state.view.details.item.id, sizeof(app_state.view.details.item.id), "%s", job.browse.id);
@@ -77,12 +72,11 @@ bool app_begin_browse(Job job) {
 
     bool full_list = job.browse.kind == BROWSE_PLAYLIST_TRACKS || job.browse.kind == BROWSE_SAVED_TRACKS;
 
-    if (full_list && app_state.view.authenticated && show_cached_tracks(&job.browse)) {
+    if (full_list && app_state.view.authenticated && content_show_cached_tracks(&job.browse)) {
         job.value = 1;
     }
 
-    bool cached = app_state.view.authenticated && !full_list &&
-                  job.browse.kind != BROWSE_SONG_RADIO &&
+    bool cached = app_state.view.authenticated && !full_list && job.browse.kind != BROWSE_SONG_RADIO &&
                   (job.browse.kind != BROWSE_PROFILE_PLAYLISTS ||
                    (!job.browse.query[0] && app_state.view.profile.loaded)) &&
                   browse_cache_get(&app_state.browse_cache, &job.browse, platform_milliseconds(), &page);

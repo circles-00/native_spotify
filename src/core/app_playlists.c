@@ -1,13 +1,7 @@
 #include "app_content_internal.h"
-#include "catalog.h"
-#include "yyjson.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
 
 static void invalidate_playlist_caches_locked(const char *playlist_id) {
     BrowseRequest pls = {.kind = BROWSE_PLAYLISTS};
@@ -263,7 +257,7 @@ bool app_playlist_remove_track(const char *playlist_id, const char *track_id) {
     return app_submit(job);
 }
 
-void handle_playlist_update(Spotify *spotify, const Job *job) {
+void content_handle_playlist_update(Spotify *spotify, const Job *job) {
     int make_public = job->value == 2u ? -1 : (int)job->value;
     bool ok = spotify_update_playlist(spotify, job->browse.id, job->browse.title, make_public);
 
@@ -293,7 +287,7 @@ void handle_playlist_update(Spotify *spotify, const Job *job) {
     }
 }
 
-void handle_playlist_remove(Spotify *spotify, const Job *job) {
+void content_handle_playlist_remove(Spotify *spotify, const Job *job) {
     bool ok = spotify_unfollow_playlist(spotify, job->browse.id);
 
     platform_lock();
@@ -315,7 +309,7 @@ void handle_playlist_remove(Spotify *spotify, const Job *job) {
     }
 }
 
-void handle_playlist_add_track(Spotify *spotify, const Job *job) {
+void content_handle_playlist_add_track(Spotify *spotify, const Job *job) {
     bool ok = spotify_add_playlist_track(spotify, job->browse.id, job->item.id);
     const char *error = spotify->message[0] ? spotify->message : "Could not add song to playlist.";
     app_finish_playlist_add(job, ok ? NULL : error);
@@ -325,7 +319,7 @@ void handle_playlist_add_track(Spotify *spotify, const Job *job) {
     }
 }
 
-void handle_playlist_remove_track(Spotify *spotify, const Job *job) {
+void content_handle_playlist_remove_track(Spotify *spotify, const Job *job) {
     bool ok = spotify_remove_playlist_track(spotify, job->browse.id, job->item.id);
 
     platform_lock();

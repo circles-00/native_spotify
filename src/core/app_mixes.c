@@ -1,29 +1,14 @@
 #include "app_content_internal.h"
-#include "catalog.h"
 #include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
-#include "track_order.h"
-
-static bool custom_home_path(char path[PLATFORM_PATH_CAPACITY]) {
-    char dir[PLATFORM_PATH_CAPACITY];
-
-    if (!platform_data_dir(dir, sizeof(dir))) {
-        return false;
-    }
-
-    int length = snprintf(path, PLATFORM_PATH_CAPACITY, "%s/custom_home_mix.json", dir);
-    return length > 0 && length < PLATFORM_PATH_CAPACITY;
-}
 
 static void save_custom_home_locked(void) {
     char path[PLATFORM_PATH_CAPACITY];
 
-    if (!custom_home_path(path)) {
+    if (!content_cache_path(path, "custom_home_mix.json")) {
         return;
     }
 
@@ -92,7 +77,7 @@ static void save_custom_home_locked(void) {
 void app_load_custom_home(void) {
     char path[PLATFORM_PATH_CAPACITY];
 
-    if (!custom_home_path(path)) {
+    if (!content_cache_path(path, "custom_home_mix.json")) {
         return;
     }
 
@@ -124,9 +109,10 @@ void app_load_custom_home(void) {
 
                     CustomHomeMix *dst_mix = &loaded_mixes[count];
 
-                    for (size_t t = 0; t < yyjson_arr_size(tracks) && dst_mix->count < REC_RESULT_LIMIT; ++t) {
+                    for (size_t t = 0; t < yyjson_arr_size(tracks) && dst_mix->count < REC_RESULT_LIMIT;
+                         ++t) {
                         yyjson_val *tobj = yyjson_arr_get(tracks, t);
-                        const char *tid = json_str(tobj, "id");
+                        const char *tid = content_json_str(tobj, "id");
 
                         if (!spotify_id_valid(tid)) {
                             continue;
@@ -135,9 +121,9 @@ void app_load_custom_home(void) {
                         RecPreviewTrack *tr = &dst_mix->tracks[dst_mix->count++];
                         memset(tr, 0, sizeof(*tr));
                         copy_utf8(tr->id, sizeof(tr->id), tid);
-                        copy_utf8(tr->title, sizeof(tr->title), json_str(tobj, "title"));
-                        copy_utf8(tr->detail, sizeof(tr->detail), json_str(tobj, "detail"));
-                        copy_utf8(tr->artwork, sizeof(tr->artwork), json_str(tobj, "artwork"));
+                        copy_utf8(tr->title, sizeof(tr->title), content_json_str(tobj, "title"));
+                        copy_utf8(tr->detail, sizeof(tr->detail), content_json_str(tobj, "detail"));
+                        copy_utf8(tr->artwork, sizeof(tr->artwork), content_json_str(tobj, "artwork"));
                         tr->duration_ms = (unsigned)yyjson_get_uint(yyjson_obj_get(tobj, "duration_ms"));
                         yyjson_val *pl = yyjson_obj_get(tobj, "playable");
                         tr->playable = yyjson_is_bool(pl) ? yyjson_get_bool(pl) : true;
@@ -153,9 +139,9 @@ void app_load_custom_home(void) {
                     card->kind = ITEM_PLAYLIST;
                     snprintf(card->id, sizeof(card->id), "soundlabmix00000000%02u", (count + 1) % 100u);
                     copy_utf8(card->owner_id, sizeof(card->owner_id), "soundlab");
-                    copy_utf8(card->title, sizeof(card->title), json_str(entry, "title"));
-                    copy_utf8(card->detail, sizeof(card->detail), json_str(entry, "detail"));
-                    copy_utf8(card->artwork, sizeof(card->artwork), json_str(entry, "artwork"));
+                    copy_utf8(card->title, sizeof(card->title), content_json_str(entry, "title"));
+                    copy_utf8(card->detail, sizeof(card->detail), content_json_str(entry, "detail"));
+                    copy_utf8(card->artwork, sizeof(card->artwork), content_json_str(entry, "artwork"));
 
                     if (!card->title[0]) {
                         snprintf(card->title, sizeof(card->title), "Mixtape %u", count + 1);
@@ -394,28 +380,29 @@ bool app_remove_custom_mix(unsigned index) {
     return removed;
 }
 
-bool app_remove_custom_mix_by_id(const char *id, const char *title) {
-    platform_lock();
-    int found = -1;
-
+static int find_mix_locked(const char *id, const char *title) {
     if (id && id[0]) {
         for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
             if (!strcmp(app_state.view.custom_home[i].id, id)) {
-                found = (int)i;
-                break;
+                return (int)i;
             }
         }
     }
 
-    if (found < 0 && title && title[0]) {
+    if (title && title[0]) {
         for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
             if (!strcmp(app_state.view.custom_home[i].title, title)) {
-                found = (int)i;
-                break;
+                return (int)i;
             }
         }
     }
 
+    return -1;
+}
+
+bool app_remove_custom_mix_by_id(const char *id, const char *title) {
+    platform_lock();
+    int found = find_mix_locked(id, title);
     bool removed = found >= 0 && remove_custom_mix_locked((unsigned)found);
     platform_unlock();
 
@@ -432,25 +419,7 @@ bool app_custom_mix_remove_track(const char *mix_id, const char *mix_title, cons
     }
 
     platform_lock();
-    int found = -1;
-
-    if (mix_id && mix_id[0]) {
-        for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
-            if (!strcmp(app_state.view.custom_home[i].id, mix_id)) {
-                found = (int)i;
-                break;
-            }
-        }
-    }
-
-    if (found < 0 && mix_title && mix_title[0]) {
-        for (unsigned i = 0; i < app_state.view.custom_home_count; ++i) {
-            if (!strcmp(app_state.view.custom_home[i].title, mix_title)) {
-                found = (int)i;
-                break;
-            }
-        }
-    }
+    int found = find_mix_locked(mix_id, mix_title);
 
     if (found < 0 || !app_state.custom_home_mixes) {
         platform_unlock();
