@@ -12,7 +12,7 @@ int raster_floor_int(float value) {
     int whole = (int)value;
 
     if ((float)whole > value) {
-        --whole;
+        whole -= 1;
     }
 
     return whole;

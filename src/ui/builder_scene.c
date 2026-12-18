@@ -97,7 +97,7 @@ bool builder_scene_activate(Scene *scene, const View *view, HitId id) {
                 scene->builder_draft.seeds[j - 1] = scene->builder_draft.seeds[j];
             }
 
-            --scene->builder_draft.seed_count;
+            scene->builder_draft.seed_count -= 1;
         }
 
         return true;
