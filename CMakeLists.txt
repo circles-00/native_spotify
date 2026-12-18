@@ -118,6 +118,8 @@ if(WIN32)
     src/platform/win32_frame.c
     src/platform/win32_mini.c
     src/platform/win32_canvas.c
+    src/platform/win32_canvas_text.c
+    src/platform/win32_canvas_buffer.c
     src/platform/win32_media.c
   )
   set(NATIVE_RC "${CMAKE_CURRENT_BINARY_DIR}/native_spotify.rc")
