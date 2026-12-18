@@ -1,9 +1,6 @@
 #include "browse_internal.h"
-#include "catalog.h"
 #include "core.h"
-#include "yyjson.h"
 
-#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -23,12 +20,12 @@ bool spotify_id_valid(const char *id) {
     return true;
 }
 
-unsigned maximum_offset(BrowseKind kind) {
+unsigned browse_maximum_offset(BrowseKind kind) {
     return kind == BROWSE_SEARCH ? 1000 : 100000;
 }
 
 bool browse_url(const BrowseRequest *request, char *out, size_t capacity) {
-    if (request->offset > maximum_offset(request->kind)) {
+    if (request->offset > browse_maximum_offset(request->kind)) {
         return false;
     }
 
@@ -238,10 +235,12 @@ bool item_context_body(const CatalogItem *item, const BrowseRequest *context, ch
         return size > 0 && (size_t)size < capacity;
     }
 
-    if (context->kind == BROWSE_SAVED_TRACKS && item_can_play(item) && browse_user_id_valid(context->owner_id)) {
-        int size = snprintf(out, capacity,
-                            "{\"context_uri\":\"spotify:user:%s:collection\",\"offset\":{\"uri\":\"spotify:%s:%s\"}}",
-                            context->owner_id, item_type(item->kind), item->id);
+    if (context->kind == BROWSE_SAVED_TRACKS && item_can_play(item) &&
+        browse_user_id_valid(context->owner_id)) {
+        int size = snprintf(
+            out, capacity,
+            "{\"context_uri\":\"spotify:user:%s:collection\",\"offset\":{\"uri\":\"spotify:%s:%s\"}}",
+            context->owner_id, item_type(item->kind), item->id);
         return size > 0 && (size_t)size < capacity;
     }
 

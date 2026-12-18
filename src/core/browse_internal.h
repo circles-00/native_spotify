@@ -21,11 +21,11 @@ typedef struct {
     bool hint_track;
 } SearchContext;
 
-unsigned maximum_offset(BrowseKind kind);
+unsigned browse_maximum_offset(BrowseKind kind);
 
-void normalize_text(const char *src, char *out, size_t capacity);
-void normalize_core_title(const char *title, char *out, size_t capacity);
-unsigned split_words(char *text, const char **words, unsigned limit);
-void parse_query_context(const char *query, SearchContext *ctx);
+void browse_normalize_text(const char *src, char *out, size_t capacity);
+void browse_normalize_core_title(const char *title, char *out, size_t capacity);
+unsigned browse_split_words(char *text, const char **words, unsigned limit);
+void browse_parse_query_context(const char *query, SearchContext *ctx);
 
 #endif

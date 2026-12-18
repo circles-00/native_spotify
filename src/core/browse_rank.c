@@ -1,13 +1,12 @@
 #include "browse_internal.h"
 #include "catalog.h"
 #include "core.h"
-#include "yyjson.h"
 
 #include <limits.h>
-#include <stdio.h>
 #include <string.h>
 
-static unsigned word_match_score(const char *token, bool is_last, const char **words, unsigned word_count) {
+static unsigned word_match_score(const char *token, bool is_last, const char *const *words,
+                                 unsigned word_count) {
     size_t len = strlen(token);
     unsigned best = 0;
 
@@ -60,7 +59,7 @@ static unsigned artist_coherence(const CatalogItem *artist, const char *norm_art
         }
 
         char norm_detail[256];
-        normalize_text(tracks[i].detail, norm_detail, sizeof(norm_detail));
+        browse_normalize_text(tracks[i].detail, norm_detail, sizeof(norm_detail));
 
         if (norm_artist[0] && !strcmp(norm_detail, norm_artist)) {
             ++track_hits;
@@ -74,7 +73,7 @@ static unsigned artist_coherence(const CatalogItem *artist, const char *norm_art
         }
 
         char norm_detail[256];
-        normalize_text(albums[i].detail, norm_detail, sizeof(norm_detail));
+        browse_normalize_text(albums[i].detail, norm_detail, sizeof(norm_detail));
 
         if (norm_artist[0] && !strcmp(norm_detail, norm_artist)) {
             ++album_hits;
@@ -96,8 +95,8 @@ static unsigned album_coherence(const CatalogItem *album, const char *norm_album
         } else {
             char t_album[256];
             char t_artist[256];
-            normalize_text(tracks[i].album_title, t_album, sizeof(t_album));
-            normalize_text(tracks[i].detail, t_artist, sizeof(t_artist));
+            browse_normalize_text(tracks[i].album_title, t_album, sizeof(t_album));
+            browse_normalize_text(tracks[i].detail, t_artist, sizeof(t_artist));
 
             if (norm_album[0] && !strcmp(t_album, norm_album) &&
                 (!norm_detail[0] || !strcmp(t_artist, norm_detail))) {
@@ -108,8 +107,8 @@ static unsigned album_coherence(const CatalogItem *album, const char *norm_album
         if (i < 3 && !strcmp(album->album_type, "single")) {
             char t_core[256];
             char t_artist[256];
-            normalize_core_title(tracks[i].title, t_core, sizeof(t_core));
-            normalize_text(tracks[i].detail, t_artist, sizeof(t_artist));
+            browse_normalize_core_title(tracks[i].title, t_core, sizeof(t_core));
+            browse_normalize_text(tracks[i].detail, t_artist, sizeof(t_artist));
 
             if (norm_album[0] && !strcmp(t_core, norm_album) &&
                 (!norm_detail[0] || !t_artist[0] || !strcmp(t_artist, norm_detail))) {
@@ -132,11 +131,11 @@ static int score_search_candidate(const SearchContext *ctx, const CatalogItem *i
     char norm_guests[256];
     char norm_album[256];
 
-    normalize_text(item->title, norm_title, sizeof(norm_title));
-    normalize_core_title(item->title, core_title, sizeof(core_title));
-    normalize_text(item->detail, norm_detail, sizeof(norm_detail));
-    normalize_text(item->guest_artists, norm_guests, sizeof(norm_guests));
-    normalize_text(item->album_title, norm_album, sizeof(norm_album));
+    browse_normalize_text(item->title, norm_title, sizeof(norm_title));
+    browse_normalize_core_title(item->title, core_title, sizeof(core_title));
+    browse_normalize_text(item->detail, norm_detail, sizeof(norm_detail));
+    browse_normalize_text(item->guest_artists, norm_guests, sizeof(norm_guests));
+    browse_normalize_text(item->album_title, norm_album, sizeof(norm_album));
 
     char title_buf[256], detail_buf[256], guest_buf[256], album_buf[256];
     copy_utf8(title_buf, sizeof(title_buf), norm_title);
@@ -148,10 +147,10 @@ static int score_search_candidate(const SearchContext *ctx, const CatalogItem *i
     const char *detail_words[SEARCH_WORD_LIMIT];
     const char *guest_words[SEARCH_WORD_LIMIT];
     const char *album_words[SEARCH_WORD_LIMIT];
-    unsigned n_title = split_words(title_buf, title_words, SEARCH_WORD_LIMIT);
-    unsigned n_detail = split_words(detail_buf, detail_words, SEARCH_WORD_LIMIT);
-    unsigned n_guest = split_words(guest_buf, guest_words, SEARCH_WORD_LIMIT);
-    unsigned n_album = split_words(album_buf, album_words, SEARCH_WORD_LIMIT);
+    unsigned n_title = browse_split_words(title_buf, title_words, SEARCH_WORD_LIMIT);
+    unsigned n_detail = browse_split_words(detail_buf, detail_words, SEARCH_WORD_LIMIT);
+    unsigned n_guest = browse_split_words(guest_buf, guest_words, SEARCH_WORD_LIMIT);
+    unsigned n_album = browse_split_words(album_buf, album_words, SEARCH_WORD_LIMIT);
 
     int score = 0;
 
@@ -299,13 +298,13 @@ const CatalogItem *browse_search_top(const char *query, const CatalogItem *track
                                      const CatalogItem *albums, unsigned album_count,
                                      const CatalogItem *playlists, unsigned playlist_count) {
     SearchContext ctx;
-    parse_query_context(query, &ctx);
+    browse_parse_query_context(query, &ctx);
 
     const CatalogItem *best = NULL;
     int best_score = INT_MIN;
 
-    const CatalogItem *groups[] = {tracks, artists, albums, playlists};
-    unsigned counts[] = {track_count, artist_count, album_count, playlist_count};
+    const CatalogItem *const groups[] = {tracks, artists, albums, playlists};
+    const unsigned counts[] = {track_count, artist_count, album_count, playlist_count};
 
     for (unsigned g = 0; g < 4; ++g) {
         unsigned limit = counts[g] < 5 ? counts[g] : 5;

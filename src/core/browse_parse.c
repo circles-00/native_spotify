@@ -40,9 +40,10 @@ bool browse_parse_tracks(const char *json, const BrowseRequest *request, TrackPa
     yyjson_val *total = yyjson_obj_get(root, "total");
     yyjson_val *next = yyjson_obj_get(root, "next");
     yyjson_val *offset = yyjson_obj_get(root, "offset");
-    bool valid = yyjson_is_arr(items) && yyjson_arr_size(items) <= TRACKS_PAGE_SIZE && yyjson_is_uint(total) &&
-                 yyjson_get_uint(total) <= UINT_MAX && yyjson_is_uint(offset) &&
-                 yyjson_get_uint(offset) == request->offset && request->offset <= UINT_MAX - TRACKS_PAGE_SIZE &&
+    bool valid = yyjson_is_arr(items) && yyjson_arr_size(items) <= TRACKS_PAGE_SIZE &&
+                 yyjson_is_uint(total) && yyjson_get_uint(total) <= UINT_MAX && yyjson_is_uint(offset) &&
+                 yyjson_get_uint(offset) == request->offset &&
+                 request->offset <= UINT_MAX - TRACKS_PAGE_SIZE &&
                  (yyjson_is_null(next) || yyjson_is_str(next));
 
     page->count = 0;
@@ -65,7 +66,7 @@ static bool read_paging(yyjson_val *root, const BrowseRequest *request, BrowsePa
     if (request->kind < BROWSE_SEARCH ||
         (request->kind > BROWSE_PLAYLIST_TRACKS && request->kind != BROWSE_ARTIST_ALBUMS &&
          request->kind != BROWSE_PROFILE_PLAYLISTS && request->kind != BROWSE_FOLLOWED_ARTISTS) ||
-        request->offset > maximum_offset(request->kind)) {
+        request->offset > browse_maximum_offset(request->kind)) {
         return false;
     }
 
@@ -100,7 +101,7 @@ static bool read_paging(yyjson_val *root, const BrowseRequest *request, BrowsePa
     page->limit = (unsigned)yyjson_get_uint(limit);
     page->total = total_optional ? (unsigned)yyjson_arr_size(items) : (unsigned)yyjson_get_uint(total);
     page->has_next = yyjson_is_str(next) && yyjson_get_len(next) > 0 &&
-                     page->offset <= maximum_offset(request->kind) - page->limit;
+                     page->offset <= browse_maximum_offset(request->kind) - page->limit;
 
     if (request->kind == BROWSE_FOLLOWED_ARTISTS && page->has_next) {
         const char *after = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(root, "cursors"), "after"));
@@ -117,6 +118,19 @@ static bool read_paging(yyjson_val *root, const BrowseRequest *request, BrowsePa
     }
 
     return true;
+}
+
+static unsigned parse_search_section(yyjson_val *response, const char *key, ItemKind kind, CatalogItem *out) {
+    yyjson_val *items = yyjson_obj_get(yyjson_obj_get(response, key), "items");
+    unsigned count = 0;
+
+    for (size_t i = 0; i < yyjson_arr_size(items) && count < 5; ++i) {
+        if (catalog_item_parse(yyjson_arr_get(items, i), kind, &out[count])) {
+            ++count;
+        }
+    }
+
+    return count;
 }
 
 bool browse_parse(const char *json, const BrowseRequest *request, BrowsePage *page) {
@@ -166,35 +180,16 @@ bool browse_parse(const char *json, const BrowseRequest *request, BrowsePage *pa
                     snprintf(item.album_id, sizeof(item.album_id), "%s", request->id);
                     copy_utf8(item.album_title, sizeof(item.album_title), request->title);
                 }
+
                 parsed.items[parsed.count++] = item;
             }
         }
 
         if (request->kind == BROWSE_SEARCH && request->filter == SEARCH_ALL && !request->offset) {
-            yyjson_val *artists = yyjson_obj_get(yyjson_obj_get(response, "artists"), "items");
-            yyjson_val *albums = yyjson_obj_get(yyjson_obj_get(response, "albums"), "items");
-            yyjson_val *playlists = yyjson_obj_get(yyjson_obj_get(response, "playlists"), "items");
-
-            for (size_t i = 0; i < yyjson_arr_size(artists) && parsed.artist_count < 5; ++i) {
-                if (catalog_item_parse(yyjson_arr_get(artists, i), ITEM_ARTIST,
-                                       &parsed.artists[parsed.artist_count])) {
-                    ++parsed.artist_count;
-                }
-            }
-
-            for (size_t i = 0; i < yyjson_arr_size(albums) && parsed.album_count < 5; ++i) {
-                if (catalog_item_parse(yyjson_arr_get(albums, i), ITEM_ALBUM,
-                                       &parsed.albums[parsed.album_count])) {
-                    ++parsed.album_count;
-                }
-            }
-
-            for (size_t i = 0; i < yyjson_arr_size(playlists) && parsed.playlist_count < 5; ++i) {
-                if (catalog_item_parse(yyjson_arr_get(playlists, i), ITEM_PLAYLIST,
-                                       &parsed.playlists[parsed.playlist_count])) {
-                    ++parsed.playlist_count;
-                }
-            }
+            parsed.artist_count = parse_search_section(response, "artists", ITEM_ARTIST, parsed.artists);
+            parsed.album_count = parse_search_section(response, "albums", ITEM_ALBUM, parsed.albums);
+            parsed.playlist_count =
+                parse_search_section(response, "playlists", ITEM_PLAYLIST, parsed.playlists);
         }
 
         *page = parsed;
@@ -243,7 +238,7 @@ bool browser_page_request(const Browser *browser, int direction, BrowseRequest *
 
     if (direction == 1 &&
         (!browser->page.has_next ||
-         browser->request.offset > maximum_offset(browser->request.kind) - browser->page.limit)) {
+         browser->request.offset > browse_maximum_offset(browser->request.kind) - browser->page.limit)) {
         return false;
     }
 

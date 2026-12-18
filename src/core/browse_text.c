@@ -1,10 +1,6 @@
 #include "browse_internal.h"
-#include "catalog.h"
 #include "core.h"
-#include "yyjson.h"
 
-#include <limits.h>
-#include <stdio.h>
 #include <string.h>
 
 static char fold_latin1(unsigned char b) {
@@ -133,7 +129,7 @@ static char fold_latin_ext(unsigned char c1, unsigned char c2) {
     return 0;
 }
 
-void normalize_text(const char *src, char *out, size_t capacity) {
+void browse_normalize_text(const char *src, char *out, size_t capacity) {
     if (!capacity) {
         return;
     }
@@ -278,9 +274,9 @@ void normalize_text(const char *src, char *out, size_t capacity) {
 
 static bool has_edition_keyword(const char *suffix) {
     char norm[256];
-    normalize_text(suffix, norm, sizeof(norm));
+    browse_normalize_text(suffix, norm, sizeof(norm));
 
-    static const char *keywords[] = {
+    static const char *const keywords[] = {
         "remaster", "remastered", "deluxe", "live",   "acoustic", "version",  "edit",        "mix",
         "remix",    "feat",       "ft",     "mono",   "stereo",   "explicit", "anniversary", "expanded",
         "bonus",    "edition",    "radio",  "single", "sped up",  "slowed",   "instrumental"};
@@ -301,7 +297,7 @@ static bool has_edition_keyword(const char *suffix) {
     return false;
 }
 
-void normalize_core_title(const char *title, char *out, size_t capacity) {
+void browse_normalize_core_title(const char *title, char *out, size_t capacity) {
     char trimmed[256];
     copy_utf8(trimmed, sizeof(trimmed), title);
 
@@ -322,10 +318,10 @@ void normalize_core_title(const char *title, char *out, size_t capacity) {
         trimmed[cut - trimmed] = 0;
     }
 
-    normalize_text(trimmed, out, capacity);
+    browse_normalize_text(trimmed, out, capacity);
 }
 
-unsigned split_words(char *text, const char **words, unsigned limit) {
+unsigned browse_split_words(char *text, const char **words, unsigned limit) {
     unsigned count = 0;
 
     for (char *p = text; *p && count < limit;) {
@@ -374,7 +370,7 @@ static bool has_prefix_ci(const char *text, const char *prefix, size_t len) {
 
 static void append_clean_words(SearchContext *ctx, const char *raw) {
     char norm[SEARCH_CAPACITY];
-    normalize_text(raw, norm, sizeof(norm));
+    browse_normalize_text(raw, norm, sizeof(norm));
 
     if (!norm[0]) {
         return;
@@ -389,7 +385,7 @@ static void append_clean_words(SearchContext *ctx, const char *raw) {
     copy_utf8(ctx->clean + used, sizeof(ctx->clean) - used, norm);
 }
 
-void parse_query_context(const char *query, SearchContext *ctx) {
+void browse_parse_query_context(const char *query, SearchContext *ctx) {
     memset(ctx, 0, sizeof(*ctx));
 
     if (!query || !query[0]) {
@@ -447,7 +443,7 @@ void parse_query_context(const char *query, SearchContext *ctx) {
     }
 
     copy_utf8(ctx->storage, sizeof(ctx->storage), ctx->clean);
-    ctx->count = split_words(ctx->storage, ctx->tokens, SEARCH_TOKEN_LIMIT);
+    ctx->count = browse_split_words(ctx->storage, ctx->tokens, SEARCH_TOKEN_LIMIT);
 
     if (ctx->count > 1) {
         for (unsigned i = 0; i < ctx->count; ++i) {
