@@ -1,0 +1,482 @@
+package app.nativespotify
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+
+private class Frozen(var state: CoreState)
+
+@Composable
+internal fun MainActivity.Shell(
+    core: CoreState,
+    engineStatus: EngineStatus,
+    openIdentifyNonce: MutableStateFlow<Int>,
+    logOut: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableStateOf("Home") }
+    var stacksText by rememberSaveable { mutableStateOf("{}") }
+    val stacks = remember(stacksText) { decodeStacks(stacksText) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(BuildConfig.SEARCH_ALL) }
+    var librarySection by rememberSaveable { mutableStateOf(LIBRARY_PLAYLISTS) }
+    var selected by remember { mutableStateOf<Item?>(null) }
+    var addingToPlaylist by remember { mutableStateOf<Item?>(null) }
+    var sleepTimerOpen by rememberSaveable { mutableStateOf(false) }
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
+    var selectedFriendIndex by remember { mutableStateOf<Int?>(null) }
+    var confirmFriendsDisconnect by remember { mutableStateOf(false) }
+    var createOpen by remember { mutableStateOf(false) }
+    var devicesOpen by remember { mutableStateOf(false) }
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var playerSubScreen by rememberSaveable { mutableStateOf("") }
+    val homeList = rememberLazyListState()
+
+    var backNav by remember { mutableStateOf(false) }
+    var backProgress by remember { mutableStateOf(0f) }
+    var backFromLeft by remember { mutableStateOf(true) }
+
+    fun stack(name: String) = stacks[name].orEmpty()
+
+    fun setStack(name: String, entries: List<Destination>) {
+        stacksText = encodeStacks(stacks + (name to entries))
+    }
+
+    val top = stack(tab).lastOrNull()
+    val screen = top?.screen.orEmpty()
+
+    fun replayRoot(name: String) {
+        if (name == "Search" && query.isNotBlank() && spotifyUri(query) == null) {
+            Core.search(query.trim(), filter)
+        }
+
+        if (name == "Library" && librarySection != LIBRARY_PLAYLISTS) {
+            Core.browse(if (librarySection == LIBRARY_ALBUMS) BuildConfig.BROWSE_SAVED_ALBUMS else BuildConfig.BROWSE_FOLLOWED_ARTISTS)
+        }
+    }
+
+    fun restore(destination: Destination?) {
+        if (destination == null) {
+            replayRoot(tab)
+            return
+        }
+
+        if (!showing(destination, Core.state.value.list)) {
+            destination.replay()
+        }
+    }
+
+    fun push(destination: Destination) {
+        backNav = false
+        setStack(tab, stack(tab) + destination)
+        destination.replay()
+    }
+
+    fun navigate(name: String) = push(Destination(name))
+
+    fun openItem(item: Item) {
+        push(Destination(if (item.kind == BuildConfig.ITEM_ARTIST) "Artist" else "Collection", "open", item.json))
+    }
+
+    fun back() {
+        backNav = true
+        val entries = stack(tab)
+
+        if (entries.isEmpty()) {
+            tab = "Home"
+            restore(stack("Home").lastOrNull())
+            return
+        }
+
+        val rest = entries.dropLast(1)
+        setStack(tab, rest)
+        restore(rest.lastOrNull())
+    }
+
+    fun selectTab(name: String) {
+        backNav = false
+
+        if (name == tab) {
+            if (stack(name).isNotEmpty()) {
+                setStack(name, emptyList())
+                replayRoot(name)
+            }
+            return
+        }
+
+        tab = name
+        restore(stack(name).lastOrNull())
+    }
+
+    fun playLink(uri: String) {
+        val (kind, id) = uri.split(':').let { it[1] to it[2] }
+
+        when (kind) {
+            "track" -> Core.play(itemStub(BuildConfig.ITEM_TRACK, id, "", ""))
+            "episode" -> Core.play(itemStub(BuildConfig.ITEM_EPISODE, id, "", ""))
+            "album" -> openItem(itemStub(BuildConfig.ITEM_ALBUM, id, "", ""))
+            else -> openItem(itemStub(BuildConfig.ITEM_PLAYLIST, id, "", ""))
+        }
+    }
+
+    val actions = SongActions(play = Core::play, more = { selected = it })
+
+    val openIdentify by openIdentifyNonce.collectAsState()
+    LaunchedEffect(openIdentify) {
+        if (openIdentify > 0) {
+            drawerOpen = false
+            playerOpen = false
+            playerSubScreen = ""
+            ShazamController.clearBanner()
+            if (screen != "Identify") {
+                navigate("Identify")
+            }
+        }
+    }
+
+    val bannerMatch by ShazamController.bannerMatch.collectAsState()
+    LaunchedEffect(bannerMatch) {
+        if (bannerMatch != null) {
+            delay(5_500)
+            ShazamController.clearBanner()
+        }
+    }
+
+    LaunchedEffect(drawerOpen, core.authenticated) {
+        if (core.authenticated) {
+            Core.friendsVisible(drawerOpen)
+        }
+    }
+
+    PredictiveBackHandler(!playerOpen && (stack(tab).isNotEmpty() || tab != "Home")) { events ->
+        try {
+            events.collect { event ->
+                backFromLeft = event.swipeEdge == BackEventCompat.EDGE_LEFT
+                backProgress = event.progress
+            }
+            back()
+        } finally {
+            backProgress = 0f
+        }
+    }
+
+    BackHandler(enabled = drawerOpen && !playerOpen) {
+        drawerOpen = false
+    }
+
+    BackHandler(enabled = playerOpen) {
+        if (playerSubScreen.isNotEmpty()) {
+            playerSubScreen = ""
+        } else {
+            playerOpen = false
+        }
+    }
+
+    selected?.let { item ->
+        SelectedTrackActions(
+            core, screen, item,
+            dismiss = { selected = null },
+            addToPlaylist = { addingToPlaylist = it },
+            closePlayer = {
+                playerOpen = false
+                playerSubScreen = ""
+            },
+            push = ::push,
+            openItem = ::openItem,
+            showTimer = { sleepTimerOpen = true },
+        )
+    }
+
+    addingToPlaylist?.let { track ->
+        AddToPlaylistSheet(core, track) { addingToPlaylist = null }
+    }
+
+    if (sleepTimerOpen) {
+        SleepTimerDialog(Core.sleepTimer) { sleepTimerOpen = false }
+    }
+
+    selectedFriendIndex?.let { idx ->
+        val friend = core.friends.items.getOrNull(idx)
+        if (friend != null) {
+            FriendActivitySheet(
+                friend = friend,
+                onDismiss = { selectedFriendIndex = null },
+                onPlay = { Core.friendsPlay(idx) },
+                onEnqueue = { Core.enqueue(it) },
+                onOpenItem = { item ->
+                    drawerOpen = false
+                    openItem(item)
+                },
+                onOpenProfile = { userId ->
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/user/$userId")))
+                    }
+                },
+            )
+        } else {
+            selectedFriendIndex = null
+        }
+    }
+
+    if (confirmFriendsDisconnect) {
+        FriendsDisconnectDialog(
+            onConfirm = {
+                confirmFriendsDisconnect = false
+                Core.friendsLogout()
+            },
+            onDismiss = { confirmFriendsDisconnect = false },
+        )
+    }
+
+    val playback = core.playback
+
+    if (createOpen) {
+        CreateSheet(
+            dismiss = { createOpen = false },
+            onMixtape = { navigate("Mixtape") },
+            onIdentify = { navigate("Identify") },
+            onRefreshMixes = {
+                Core.regenerateHome()
+                selectTab("Home")
+            },
+        )
+    }
+
+    if (devicesOpen) {
+        DeviceSheet(core, engineStatus.step == EngineStep.Ready, openSetup = {
+            devicesOpen = false
+            Core.transferHere()
+        }, dismiss = { devicesOpen = false })
+    }
+
+    AppDrawer(
+        core, screen, drawerOpen,
+        closeDrawer = { drawerOpen = false },
+        push = ::push,
+        navigate = ::navigate,
+        selectFriend = { selectedFriendIndex = it },
+        logOut = logOut,
+        overlays = {
+            ShazamFoundToast(
+                match = bannerMatch,
+                onOpen = {
+                    ShazamController.clearBanner()
+                    drawerOpen = false
+                    playerOpen = false
+                    playerSubScreen = ""
+                    if (screen != "Identify") {
+                        navigate("Identify")
+                    }
+                },
+                onDismiss = ShazamController::clearBanner,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = if (playback.uri.isNotEmpty()) 128.dp else 70.dp),
+            )
+
+            PlayerOverlay(
+                core, actions, playerOpen, playerSubScreen,
+                closePlayer = { playerOpen = false },
+                openItem = ::openItem,
+                selectScreen = { playerSubScreen = it },
+                selectItem = { selected = it },
+                showDevices = { devicesOpen = true },
+            )
+        },
+    ) {
+        Scaffold(containerColor = Palette.body, contentWindowInsets = WindowInsets(0), bottomBar = {
+            Column {
+                if (playback.uri.isNotEmpty()) {
+                    val position = livePosition(playback, step = 1_000)
+                    val device = currentDevice(core)
+                    val remote = playback.hasDevice && device?.here != true && playback.deviceId != core.devices.engineId
+                    MiniPlayer(
+                        uri = playback.uri,
+                        title = playback.title,
+                        subtitle = if (remote) deviceName(core, device) else miniSubtitle(core),
+                        image = playback.artwork,
+                        nextTrack = core.queue.items.firstOrNull(),
+                        playing = playback.playing,
+                        preparing = core.playbackPreparing,
+                        liked = playback.liked,
+                        canLike = playback.item() != null,
+                        progress = if (playback.durationMs > 0) position.toFloat() / playback.durationMs else 0f,
+                        changingTrack = playback.changingTrack,
+                        deviceIcon = deviceIcon(device),
+                        remote = remote,
+                        open = {
+                            playerSubScreen = ""
+                            playerOpen = true
+                        },
+                        toggleLike = { playback.item()?.let(Core::toggleLike) },
+                        devices = { devicesOpen = true },
+                        toggle = { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) },
+                        onNext = { Core.action(BuildConfig.ACTION_NEXT) },
+                        onPrevious = { Core.action(BuildConfig.ACTION_PREVIOUS) },
+                        onRestart = {
+                            Core.seek(0)
+                            if (!playback.playing) {
+                                Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK)
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                BottomTabs(tab, ::selectTab, onCreate = { createOpen = true })
+            }
+        }) { insets ->
+            SideEffect { backNav = false }
+            val density = LocalDensity.current
+
+            AnimatedContent(Nav(tab, screen, stack(tab).size), Modifier.fillMaxSize().padding(insets).graphicsLayer {
+                val shrink = 1f - 0.08f * backProgress
+                scaleX = shrink
+                scaleY = shrink
+                translationX = (if (backFromLeft) 1f else -1f) * backProgress * with(density) { 24.dp.toPx() }
+                shape = RoundedCornerShape(28.dp * backProgress)
+                clip = backProgress > 0f
+            }, transitionSpec = { navTransition(initialState, targetState, backNav) }, label = "screen") { nav ->
+                val frozen = remember { Frozen(core) }
+
+                if (transition.targetState == EnterExitState.Visible) {
+                    frozen.state = core
+                }
+
+                val page = frozen.state
+
+                Column(Modifier.fillMaxSize().background(Palette.body).statusBarsPadding()
+                    .padding(horizontal = 16.dp)) {
+                    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (nav.depth > 0) {
+                            IconButton(onClick = ::back) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        } else {
+                            Avatar(page.profile) { drawerOpen = true }
+                        }
+                        val title = when {
+                            nav.screen in setOf("Collection", "Artist", "Profile") -> ""
+                            nav.screen.isNotEmpty() -> nav.screen
+                            nav.tab == "Home" -> greeting()
+                            nav.tab == "Library" -> "Your Library"
+                            else -> nav.tab
+                        }
+                        Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    when (nav.screen) {
+                        "Queue" -> QueueScreen(page, actions)
+                        "Lyrics" -> LyricsScreen(page)
+                        "Mixtape" -> MixtapeScreen(page)
+                        "Identify" -> ShazamScreen(
+                            onPlayUri = ::playLink,
+                            onSearchTrack = { q ->
+                                query = q
+                                filter = BuildConfig.SEARCH_ALL
+                                setStack("Search", emptyList())
+                                tab = "Search"
+                                Core.search(q, BuildConfig.SEARCH_ALL)
+                            },
+                            onAddToPlaylist = { addingToPlaylist = it },
+                            onStartRadio = { push(Destination("Collection", "radio", it.json)) },
+                            onShare = { text ->
+                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_TEXT, text), null))
+                            },
+                        )
+                        "Settings" -> Settings(
+                            page,
+                            engineStatus,
+                            page.searchRadio,
+                            Core::setSearchRadio,
+                            logOut,
+                            onDisconnectFriends = { confirmFriendsDisconnect = true },
+                        )
+                        "Profile" -> ProfileScreen(page, actions, ::openItem)
+                        "Artist" -> ArtistScreen(page, actions, ::openItem,
+                            openLikes = { push(Destination("Collection", "likes", it.json)) })
+                        "Collection" -> CollectionScreen(page, actions, ::openItem, onDeleted = ::back)
+                        else -> when (nav.tab) {
+                            "Search" -> SearchScreen(page, query, { query = it }, filter, { filter = it }, actions, ::openItem,
+                                playLink = ::playLink)
+                            "Library" -> LibraryScreen(page, librarySection, { librarySection = it },
+                                openLiked = { push(Destination("Collection", "browse:${BuildConfig.BROWSE_SAVED_TRACKS}")) },
+                                actions, ::openItem)
+                            else -> HomeScreen(
+                                core = page,
+                                list = homeList,
+                                openLiked = { push(Destination("Collection", "browse:${BuildConfig.BROWSE_SAVED_TRACKS}")) },
+                                open = ::openItem,
+                                openMix = { push(Destination("Collection", "radio", it.json)) },
+                                openTab = ::selectTab,
+                                openMixtape = { navigate("Mixtape") },
+                                openCustomMix = { index ->
+                                    Core.openCustomMix(index)
+                                    push(Destination("Collection"))
+                                },
+                                actions = actions,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun showing(destination: Destination, list: ListState): Boolean {
+    val item = itemFromJson(destination.item)
+
+    return when (destination.request) {
+        "" -> true
+        "likes" -> list.kind == BuildConfig.BROWSE_ARTIST_LIKES && list.id == item?.id
+        "radio" -> list.kind == BuildConfig.BROWSE_SONG_RADIO && list.id == item?.id
+        "open" -> list.id == item?.id && list.kind != BuildConfig.BROWSE_ARTIST_LIKES && list.kind != BuildConfig.BROWSE_SONG_RADIO
+        else -> list.kind == destination.request.removePrefix("browse:").toIntOrNull()
+    }
+}
