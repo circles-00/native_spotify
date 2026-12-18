@@ -2,12 +2,8 @@
 #include "panel_scene.h"
 #include "dark_palette.h"
 #include "lyrics_scene.h"
-#include "skeleton.h"
-
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
-
 
 void panel_scene_toggle(Scene *scene, SidePanel panel) {
     scene->panel = scene->panel == panel ? PANEL_NONE : panel;
@@ -91,7 +87,8 @@ void panel_scene_layout(Scene *scene, const View *view) {
                 (Hit){{rect.x + rect.w - 76, y + 8, 25, 26}, y + 8 >= first && y + 34 <= end};
         }
         scene->hits[HIT_SCROLL_PANEL] = (Hit){thumb, thumb.h > 0};
-        scene->hits[HIT_QUEUE_CLEAR] = (Hit){{rect.x + rect.w - 98, rect.y + 172, 86, 26}, view->queue.queued > 0};
+        scene->hits[HIT_QUEUE_CLEAR] =
+            (Hit){{rect.x + rect.w - 98, rect.y + 172, 86, 26}, view->queue.queued > 0};
         return;
     }
 
@@ -159,11 +156,11 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     if (scene->panel == PANEL_QUEUE && scene->panel_recent) {
         panel_label(canvas, "Recently played", (Rect){rect.x + 11, rect.y + 54, rect.w - 22, 22}, 13, true,
-              DARK_TEXT);
+                    DARK_TEXT);
 
         if (!view->recent_count) {
-            panel_label(canvas, "Play a song to see it here.", (Rect){rect.x + 11, rect.y + 87, rect.w - 22, 48},
-                  12, false, DARK_MUTED);
+            panel_label(canvas, "Play a song to see it here.",
+                        (Rect){rect.x + 11, rect.y + 87, rect.w - 22, 48}, 12, false, DARK_MUTED);
         }
 
         for (unsigned i = 0; i < view->recent_count && i <= HIT_PANEL_RECENT_LAST - HIT_PANEL_RECENT_FIRST;
@@ -178,9 +175,10 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             const CatalogItem *item = &view->recent[i];
             canvas->box(canvas->context, row, 6, color_mix(DARK_CHROME, DARK_HOVER, scene->hover[id]));
             canvas_cover(canvas, item->artwork, (Rect){row.x + 7, row.y + 5, 32, 32}, 4, ICON_SONG);
-            panel_label(canvas, item->title, (Rect){row.x + 45, row.y + 5, row.w - 55, 19}, 13, false, DARK_TEXT);
+            panel_label(canvas, item->title, (Rect){row.x + 45, row.y + 5, row.w - 55, 19}, 13, false,
+                        DARK_TEXT);
             panel_label(canvas, item->detail, (Rect){row.x + 45, row.y + 23, row.w - 55, 17}, 11, false,
-                  DARK_MUTED);
+                        DARK_MUTED);
         }
     }
 
@@ -204,34 +202,37 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
 
         if (source && source[0]) {
-            panel_label(canvas, "Playing from", (Rect){rect.x + 11, rect.y + 55, 74, 20}, 12, false, DARK_MUTED);
-            panel_label(canvas, source, (Rect){rect.x + 86, rect.y + 55, rect.w - 98, 20}, 12, true, DARK_TEXT);
+            panel_label(canvas, "Playing from", (Rect){rect.x + 11, rect.y + 55, 74, 20}, 12, false,
+                        DARK_MUTED);
+            panel_label(canvas, source, (Rect){rect.x + 86, rect.y + 55, rect.w - 98, 20}, 12, true,
+                        DARK_TEXT);
         }
 
-        panel_label(canvas, "Now playing", (Rect){rect.x + 11, rect.y + 90, rect.w - 24, 20}, 12, true, DARK_TEXT);
+        panel_label(canvas, "Now playing", (Rect){rect.x + 11, rect.y + 90, rect.w - 24, 20}, 12, true,
+                    DARK_TEXT);
 
         if (view->playback.title[0]) {
             Rect now_art = {rect.x + 19, rect.y + 119, 32, 32};
             canvas_cover(canvas, view->playback.artwork, now_art, 4, ICON_SONG);
             panel_label(canvas, view->playback.title, (Rect){rect.x + 57, rect.y + 118, rect.w - 108, 19}, 13,
-                  false, DARK_ACCENT);
-            panel_label(canvas, view->playback.artist, (Rect){rect.x + 57, rect.y + 136, rect.w - 108, 16}, 11,
-                  false, DARK_MUTED);
+                        false, DARK_ACCENT);
+            panel_label(canvas, view->playback.artist, (Rect){rect.x + 57, rect.y + 136, rect.w - 108, 16},
+                        11, false, DARK_MUTED);
 
             if (view->playback.duration_ms > 0) {
                 char now_dur[24];
                 snprintf(now_dur, sizeof(now_dur), "%u:%02u", view->playback.duration_ms / 60000,
                          view->playback.duration_ms / 1000 % 60);
                 panel_label(canvas, now_dur, (Rect){rect.x + rect.w - 48, rect.y + 128, 34, 17}, 12, false,
-                      DARK_MUTED);
+                            DARK_MUTED);
             }
         } else {
-            panel_label(canvas, "Nothing playing", (Rect){rect.x + 19, rect.y + 119, rect.w - 24, 20}, 12, false,
-                  DARK_MUTED);
+            panel_label(canvas, "Nothing playing", (Rect){rect.x + 19, rect.y + 119, rect.w - 24, 20}, 12,
+                        false, DARK_MUTED);
         }
 
         panel_label(canvas, view->queue.queued ? "Next in queue" : "Next up",
-              (Rect){rect.x + 11, rect.y + 175, rect.w - 120, 20}, 12, true, DARK_TEXT);
+                    (Rect){rect.x + 11, rect.y + 175, rect.w - 120, 20}, 12, true, DARK_TEXT);
 
         Rect clear = scene->hits[HIT_QUEUE_CLEAR].rect;
 
@@ -264,19 +265,21 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             canvas_song_play(canvas, cover, 4, scene->hover[id], item_can_play(item));
 
             if (scene->panel_first + i < view->queue.queued) {
-                canvas->box(canvas->context, (Rect){rect.x + 10, cover.y + 4, 3, cover.h - 8}, 1.5f, DARK_ACCENT);
+                canvas->box(canvas->context, (Rect){rect.x + 10, cover.y + 4, 3, cover.h - 8}, 1.5f,
+                            DARK_ACCENT);
             }
             float text_w = rect.w - 137;
             HitId like = (HitId)(HIT_QUEUE_LIKE_FIRST + i);
             Rect heart = scene->hits[like].rect;
 
-            if (scene->hits[like].enabled &&
-                (scene->hot == (HitId)(HIT_QUEUE_ROW_FIRST + i) || scene->hot == like || scene->focus == like)) {
+            if (scene->hits[like].enabled && (scene->hot == (HitId)(HIT_QUEUE_ROW_FIRST + i) ||
+                                              scene->hot == like || scene->focus == like)) {
                 canvas_icon(canvas, item->liked ? ICON_HEART : ICON_HEART_OUTLINE,
                             (Rect){heart.x + 4, heart.y + 4, 18, 18},
                             item->liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[like]));
             }
-            panel_label(canvas, item->title, (Rect){rect.x + 57, cover.y - 1, text_w, 19}, 13, false, DARK_TEXT);
+            panel_label(canvas, item->title, (Rect){rect.x + 57, cover.y - 1, text_w, 19}, 13, false,
+                        DARK_TEXT);
 
             float sub_x = rect.x + 57;
             float sub_w = text_w;
@@ -295,15 +298,16 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 char dur[24];
                 snprintf(dur, sizeof(dur), "%u:%02u", item->duration_ms / 60000,
                          item->duration_ms / 1000 % 60);
-                panel_label(canvas, dur, (Rect){rect.x + rect.w - 48, cover.y + 9, 34, 17}, 12, false, DARK_MUTED);
+                panel_label(canvas, dur, (Rect){rect.x + rect.w - 48, cover.y + 9, 34, 17}, 12, false,
+                            DARK_MUTED);
             }
         }
 
         canvas->unclip(canvas->context);
 
         if (!view->queue.total) {
-            panel_label(canvas, "Your queue is empty.", (Rect){rect.x + 12, top + 6, rect.w - 24, 54}, 12, false,
-                  DARK_MUTED);
+            panel_label(canvas, "Your queue is empty.", (Rect){rect.x + 12, top + 6, rect.w - 24, 54}, 12,
+                        false, DARK_MUTED);
         }
     }
 

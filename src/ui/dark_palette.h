@@ -44,4 +44,6 @@
 
 #define DARK_REMOVE_TINT 0x3f1b24u
 
+#define DARK_WHITE 0xffffffu
+
 #endif

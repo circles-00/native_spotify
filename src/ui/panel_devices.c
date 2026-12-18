@@ -1,13 +1,8 @@
 #include "panel_scene_internal.h"
 #include "panel_scene.h"
 #include "dark_palette.h"
-#include "lyrics_scene.h"
-#include "skeleton.h"
-
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
-
 
 Icon panel_device_icon(const View *view, const Device *device) {
     if (view->engine_device_id[0] && !strcmp(device->id, view->engine_device_id)) {
@@ -103,7 +98,7 @@ void panel_devices_layout(Scene *scene, const View *view, Rect rect) {
     }
 }
 
-void panel_devices_draw(Scene *scene, const View *view, Canvas *canvas, Rect rect) {
+void panel_devices_draw(const Scene *scene, const View *view, Canvas *canvas, Rect rect) {
     Rect card = device_card(rect);
     int current = current_device(view);
     bool connected = view->playback.has_device;
@@ -112,25 +107,28 @@ void panel_devices_draw(Scene *scene, const View *view, Canvas *canvas, Rect rec
     if (!connected) {
         canvas_icon(canvas, ICON_SPEAKER, (Rect){card.x + 16, card.y + 18, 28, 28}, DARK_MUTED);
         panel_label(canvas, "No active device", (Rect){card.x + 56, card.y + 14, card.w - 68, 20}, 14, true,
-              DARK_TEXT);
+                    DARK_TEXT);
         panel_label(canvas, "Choose a device below to start listening.",
-              (Rect){card.x + 56, card.y + 36, card.w - 68, 36}, 12, false, DARK_MUTED);
+                    (Rect){card.x + 56, card.y + 36, card.w - 68, 36}, 12, false, DARK_MUTED);
     } else {
         const Device *device = current >= 0 ? &view->devices.items[current] : NULL;
         bool local = view->engine_device_id[0] && !strcmp(view->playback.device_id, view->engine_device_id);
         Icon icon = device ? panel_device_icon(view, device) : local ? ICON_DEVICE : ICON_SPEAKER;
-        const char *name = local ? "This computer" : view->playback.device[0] ? view->playback.device : "Device";
+        const char *name = local                      ? "This computer"
+                           : view->playback.device[0] ? view->playback.device
+                                                      : "Device";
 
         canvas_icon(canvas, icon, (Rect){card.x + 16, card.y + 18, 28, 28}, DARK_ACCENT);
         panel_label(canvas, view->playback.playing ? "Playing on" : "Current device",
-              (Rect){card.x + 56, card.y + 12, card.w - 68, 18}, 11, false, DARK_MUTED);
+                    (Rect){card.x + 56, card.y + 12, card.w - 68, 18}, 11, false, DARK_MUTED);
         panel_label(canvas, name, (Rect){card.x + 56, card.y + 30, card.w - 68, 24}, 15, true, DARK_ACCENT);
 
         if (view->playback.title[0]) {
             char now[1100];
             snprintf(now, sizeof(now), "%s%s%s", view->playback.title, view->playback.artist[0] ? " · " : "",
                      view->playback.artist);
-            panel_label(canvas, now, (Rect){card.x + 56, card.y + 54, card.w - 68, 20}, 12, false, DARK_MUTED);
+            panel_label(canvas, now, (Rect){card.x + 56, card.y + 54, card.w - 68, 20}, 12, false,
+                        DARK_MUTED);
         }
     }
 
@@ -146,27 +144,30 @@ void panel_devices_draw(Scene *scene, const View *view, Canvas *canvas, Rect rec
 
         if (play) {
             canvas->box(canvas->context, button, button.h / 2,
-                        enabled ? color_mix(DARK_TEXT, 0xffffff, scene->hover[id]) : DARK_HOVER);
+                        enabled ? color_mix(DARK_TEXT, DARK_WHITE, scene->hover[id]) : DARK_HOVER);
         } else if (scene->hover[id] > .01f) {
-            canvas->box(canvas->context, button, button.h / 2, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
+            canvas->box(canvas->context, button, button.h / 2,
+                        color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
         }
 
         Color color = play      ? DARK_BODY
                       : enabled ? color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id])
                                 : DARK_DISABLED;
-        canvas_icon(canvas, icons[i], (Rect){button.x + inset, button.y + inset, button.w - 2 * inset,
-                                             button.h - 2 * inset}, color);
+        canvas_icon(canvas, icons[i],
+                    (Rect){button.x + inset, button.y + inset, button.w - 2 * inset, button.h - 2 * inset},
+                    color);
     }
 
     panel_label(canvas, "Select another device", (Rect){rect.x + 16, rect.y + 206, rect.w - 32, 22}, 14, true,
-          DARK_TEXT);
+                DARK_TEXT);
 
     int entries[DEVICE_LIMIT + 1];
     unsigned count = other_devices(view, entries);
 
     if (!count) {
-        panel_label(canvas, "No other devices found. Open Spotify on your phone, speaker or TV to see it here.",
-              (Rect){rect.x + 16, device_list_top(rect) + 4, rect.w - 32, 54}, 12, false, DARK_MUTED);
+        panel_label(canvas,
+                    "No other devices found. Open Spotify on your phone, speaker or TV to see it here.",
+                    (Rect){rect.x + 16, device_list_top(rect) + 4, rect.w - 32, 54}, 12, false, DARK_MUTED);
         return;
     }
 
@@ -184,10 +185,10 @@ void panel_devices_draw(Scene *scene, const View *view, Canvas *canvas, Rect rec
         bool local = !device || (view->engine_device_id[0] && !strcmp(device->id, view->engine_device_id));
         Icon icon = device ? panel_device_icon(view, device) : ICON_DEVICE;
         const char *name = local ? "This computer" : device->name;
-        const char *detail = !device                ? "Set up Spotify Soloist to play here"
-                             : device->restricted   ? "Can't be controlled from this app"
-                             : local                ? "This app"
-                                                    : "Spotify Connect";
+        const char *detail = !device              ? "Set up Spotify Soloist to play here"
+                             : device->restricted ? "Can't be controlled from this app"
+                             : local              ? "This app"
+                                                  : "Spotify Connect";
         Color color = enabled ? DARK_TEXT : DARK_DISABLED;
 
         canvas_icon(canvas, icon, (Rect){row.x + 10, row.y + 13, 26, 26}, color);
