@@ -1,14 +1,12 @@
 #include "recommend_internal.h"
 
 #include <ctype.h>
-#include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "yyjson.h"
 
-void copy_text(char *out, size_t capacity, const char *value) {
+void rec_copy_text(char *out, size_t capacity, const char *value) {
     if (!capacity) {
         return;
     }
@@ -41,8 +39,8 @@ static unsigned clamp_u(unsigned value, unsigned minimum, unsigned maximum) {
 }
 
 const char *rec_preset_name(unsigned preset_index) {
-    static const char *names[REC_PRESET_COUNT] = {"Balanced Mix", "Fresh Discovery", "Comfort Rotation",
-                                                  "Deep Cuts"};
+    static const char *const names[REC_PRESET_COUNT] = {"Balanced Mix", "Fresh Discovery", "Comfort Rotation",
+                                                        "Deep Cuts"};
 
     return preset_index < REC_PRESET_COUNT ? names[preset_index] : names[0];
 }
@@ -61,7 +59,7 @@ unsigned rec_parse_year(const char *release_date) {
 
 void rec_engine_default(RecEngine *engine) {
     memset(engine, 0, sizeof(*engine));
-    copy_text(engine->name, sizeof(engine->name), "My Custom Mix");
+    rec_copy_text(engine->name, sizeof(engine->name), "My Custom Mix");
     engine->sources = REC_SOURCE_RECENT | REC_SOURCE_LIKED;
     engine->discovery = 55;
     engine->diversity = 65;
@@ -75,7 +73,7 @@ void rec_engine_default(RecEngine *engine) {
 
 void rec_engine_preset(RecEngine *engine, unsigned preset_index) {
     rec_engine_default(engine);
-    copy_text(engine->name, sizeof(engine->name), rec_preset_name(preset_index));
+    rec_copy_text(engine->name, sizeof(engine->name), rec_preset_name(preset_index));
 
     switch (preset_index) {
     case 0:
@@ -125,7 +123,7 @@ void rec_engine_preset(RecEngine *engine, unsigned preset_index) {
 
 void rec_engine_normalize(RecEngine *engine) {
     if (!engine->name[0]) {
-        copy_text(engine->name, sizeof(engine->name), "My Custom Mix");
+        rec_copy_text(engine->name, sizeof(engine->name), "My Custom Mix");
     }
 
     engine->sources &= REC_SOURCE_ALL;
@@ -182,9 +180,9 @@ bool rec_engine_toggle_seed(RecEngine *engine, const CatalogItem *item) {
     RecSeed *slot = &engine->seeds[engine->seed_count++];
     memset(slot, 0, sizeof(*slot));
     slot->kind = item->kind;
-    copy_text(slot->id, sizeof(slot->id), item->id);
-    copy_text(slot->title, sizeof(slot->title), item->title);
-    copy_text(slot->detail, sizeof(slot->detail), item->detail);
+    rec_copy_text(slot->id, sizeof(slot->id), item->id);
+    rec_copy_text(slot->title, sizeof(slot->title), item->title);
+    rec_copy_text(slot->detail, sizeof(slot->detail), item->detail);
     slot->year = rec_parse_year(item->release_date);
     engine->sources |= REC_SOURCE_SEEDS;
     return true;
@@ -243,6 +241,22 @@ static const char *seed_kind_name(ItemKind kind) {
     }
 }
 
+static void read_unsigned(yyjson_val *entry, const char *key, unsigned *out) {
+    yyjson_val *value = yyjson_obj_get(entry, key);
+
+    if (yyjson_is_uint(value)) {
+        *out = (unsigned)yyjson_get_uint(value);
+    }
+}
+
+static void read_boolean(yyjson_val *entry, const char *key, bool *out) {
+    yyjson_val *value = yyjson_obj_get(entry, key);
+
+    if (yyjson_is_bool(value)) {
+        *out = yyjson_get_bool(value);
+    }
+}
+
 bool rec_engines_parse(const char *json, RecEngine *engines, unsigned *count, unsigned limit) {
     if (!count) {
         return false;
@@ -281,44 +295,21 @@ bool rec_engines_parse(const char *json, RecEngine *engines, unsigned *count, un
         yyjson_val *v = NULL;
 
         if ((v = yyjson_obj_get(entry, "id")) && yyjson_is_str(v)) {
-            copy_text(engine.id, sizeof(engine.id), yyjson_get_str(v));
+            rec_copy_text(engine.id, sizeof(engine.id), yyjson_get_str(v));
         }
 
         if ((v = yyjson_obj_get(entry, "name")) && yyjson_is_str(v)) {
-            copy_text(engine.name, sizeof(engine.name), yyjson_get_str(v));
+            rec_copy_text(engine.name, sizeof(engine.name), yyjson_get_str(v));
         }
 
-        if ((v = yyjson_obj_get(entry, "sources")) && yyjson_is_uint(v)) {
-            engine.sources = (unsigned)yyjson_get_uint(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "discovery")) && yyjson_is_uint(v)) {
-            engine.discovery = (unsigned)yyjson_get_uint(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "diversity")) && yyjson_is_uint(v)) {
-            engine.diversity = (unsigned)yyjson_get_uint(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "popularity")) && yyjson_is_uint(v)) {
-            engine.popularity = (unsigned)yyjson_get_uint(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "track_limit")) && yyjson_is_uint(v)) {
-            engine.track_limit = (unsigned)yyjson_get_uint(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "allow_explicit")) && yyjson_is_bool(v)) {
-            engine.allow_explicit = yyjson_get_bool(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "skip_recent")) && yyjson_is_bool(v)) {
-            engine.skip_recent = yyjson_get_bool(v);
-        }
-
-        if ((v = yyjson_obj_get(entry, "prefer_unheard")) && yyjson_is_bool(v)) {
-            engine.prefer_unheard = yyjson_get_bool(v);
-        }
+        read_unsigned(entry, "sources", &engine.sources);
+        read_unsigned(entry, "discovery", &engine.discovery);
+        read_unsigned(entry, "diversity", &engine.diversity);
+        read_unsigned(entry, "popularity", &engine.popularity);
+        read_unsigned(entry, "track_limit", &engine.track_limit);
+        read_boolean(entry, "allow_explicit", &engine.allow_explicit);
+        read_boolean(entry, "skip_recent", &engine.skip_recent);
+        read_boolean(entry, "prefer_unheard", &engine.prefer_unheard);
 
         yyjson_val *seeds = yyjson_obj_get(entry, "seeds");
 
@@ -334,9 +325,10 @@ bool rec_engines_parse(const char *json, RecEngine *engines, unsigned *count, un
                 RecSeed *dst = &engine.seeds[engine.seed_count++];
                 memset(dst, 0, sizeof(*dst));
                 dst->kind = parse_seed_kind(yyjson_get_str(yyjson_obj_get(seed, "kind")));
-                copy_text(dst->id, sizeof(dst->id), yyjson_get_str(sid));
-                copy_text(dst->title, sizeof(dst->title), yyjson_get_str(yyjson_obj_get(seed, "title")));
-                copy_text(dst->detail, sizeof(dst->detail), yyjson_get_str(yyjson_obj_get(seed, "detail")));
+                rec_copy_text(dst->id, sizeof(dst->id), yyjson_get_str(sid));
+                rec_copy_text(dst->title, sizeof(dst->title), yyjson_get_str(yyjson_obj_get(seed, "title")));
+                rec_copy_text(dst->detail, sizeof(dst->detail),
+                              yyjson_get_str(yyjson_obj_get(seed, "detail")));
             }
         }
 

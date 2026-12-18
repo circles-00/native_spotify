@@ -1,14 +1,9 @@
 #include "recommend_internal.h"
 
 #include <ctype.h>
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-#include "yyjson.h"
-
-void normalize_primary_artist(const char *detail, char *out, size_t capacity) {
+void rec_normalize_primary_artist(const char *detail, char *out, size_t capacity) {
     size_t pos = 0;
 
     if (!capacity) {
@@ -90,8 +85,8 @@ static bool same_track_identity(const CatalogItem *a, const CatalogItem *b) {
 
     normalize_title(a->title, title_a, sizeof(title_a));
     normalize_title(b->title, title_b, sizeof(title_b));
-    normalize_primary_artist(a->detail, artist_a, sizeof(artist_a));
-    normalize_primary_artist(b->detail, artist_b, sizeof(artist_b));
+    rec_normalize_primary_artist(a->detail, artist_a, sizeof(artist_a));
+    rec_normalize_primary_artist(b->detail, artist_b, sizeof(artist_b));
 
     if (!title_a[0] || !artist_a[0]) {
         return false;
@@ -106,14 +101,14 @@ static bool artist_matches_item(const char *artist_key, const CatalogItem *item)
     }
 
     char item_artist[96];
-    normalize_primary_artist(item->detail, item_artist, sizeof(item_artist));
+    rec_normalize_primary_artist(item->detail, item_artist, sizeof(item_artist));
 
     if (item_artist[0] && !strcmp(artist_key, item_artist)) {
         return true;
     }
 
     char item_title[96];
-    normalize_primary_artist(item->title, item_title, sizeof(item_title));
+    rec_normalize_primary_artist(item->title, item_title, sizeof(item_title));
 
     return item->kind == ITEM_ARTIST && item_title[0] && !strcmp(artist_key, item_title);
 }
@@ -144,11 +139,12 @@ void rec_candidate_pool_add_signal(RecCandidate *pool, unsigned *count, unsigned
             }
 
             if (!pool[i].track.release_date[0] && track->release_date[0]) {
-                copy_text(pool[i].track.release_date, sizeof(pool[i].track.release_date), track->release_date);
+                rec_copy_text(pool[i].track.release_date, sizeof(pool[i].track.release_date),
+                              track->release_date);
             }
 
             if (!pool[i].track.artwork[0] && track->artwork[0]) {
-                copy_text(pool[i].track.artwork, sizeof(pool[i].track.artwork), track->artwork);
+                rec_copy_text(pool[i].track.artwork, sizeof(pool[i].track.artwork), track->artwork);
             }
 
             return;
@@ -172,7 +168,7 @@ void rec_candidate_pool_add(RecCandidate *pool, unsigned *count, unsigned limit,
     rec_candidate_pool_add_signal(pool, count, limit, track, source_flag, 0, false);
 }
 
-bool item_in_list(const CatalogItem *list, unsigned count, const CatalogItem *track) {
+bool rec_item_in_list(const CatalogItem *list, unsigned count, const CatalogItem *track) {
     for (unsigned i = 0; i < count; ++i) {
         if (same_track_identity(&list[i], track)) {
             return true;
@@ -182,7 +178,7 @@ bool item_in_list(const CatalogItem *list, unsigned count, const CatalogItem *tr
     return false;
 }
 
-unsigned count_artist_affinity(const char *artist_key, const CatalogItem *list, unsigned count) {
+unsigned rec_count_artist_affinity(const char *artist_key, const CatalogItem *list, unsigned count) {
     unsigned matches = 0;
 
     for (unsigned i = 0; i < count; ++i) {
@@ -194,7 +190,7 @@ unsigned count_artist_affinity(const char *artist_key, const CatalogItem *list, 
     return matches;
 }
 
-bool artist_matches_seeds(const char *artist_key, const RecEngine *engine) {
+bool rec_artist_matches_seeds(const char *artist_key, const RecEngine *engine) {
     if (!artist_key[0] || !engine) {
         return false;
     }
@@ -203,7 +199,7 @@ bool artist_matches_seeds(const char *artist_key, const RecEngine *engine) {
         char seed_artist[96];
         const char *text =
             engine->seeds[i].kind == ITEM_ARTIST ? engine->seeds[i].title : engine->seeds[i].detail;
-        normalize_primary_artist(text, seed_artist, sizeof(seed_artist));
+        rec_normalize_primary_artist(text, seed_artist, sizeof(seed_artist));
 
         if (seed_artist[0] && !strcmp(artist_key, seed_artist)) {
             return true;

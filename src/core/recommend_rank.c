@@ -1,12 +1,7 @@
 #include "recommend_internal.h"
 
-#include <ctype.h>
 #include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-
-#include "yyjson.h"
 
 static uint32_t mix_hash(uint32_t seed, const char *text) {
     uint32_t h = seed ^ 2166136261u;
@@ -53,11 +48,12 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
     ScoredCandidate scored[REC_CANDIDATE_LIMIT];
     unsigned eligible = 0;
-    unsigned capped_count = candidate_count < REC_CANDIDATE_LIMIT ? candidate_count : REC_CANDIDATE_LIMIT;
+    const unsigned capped_count =
+        candidate_count < REC_CANDIDATE_LIMIT ? candidate_count : REC_CANDIDATE_LIMIT;
 
-    float discovery = (float)cfg.discovery / 100.0f;
-    float target_pop = (float)cfg.popularity;
-    float era_factor = (float)cfg.era_weight / 100.0f;
+    const float discovery = (float)cfg.discovery / 100.0f;
+    const float target_pop = (float)cfg.popularity;
+    const float era_factor = (float)cfg.era_weight / 100.0f;
 
     unsigned year_sum = 0;
     unsigned year_count = 0;
@@ -80,7 +76,7 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
         }
     }
 
-    float target_year = year_count > 0 ? (float)year_sum / (float)year_count : 0.0f;
+    const float target_year = year_count > 0 ? (float)year_sum / (float)year_count : 0.0f;
 
     for (unsigned i = 0; i < capped_count; ++i) {
         const RecCandidate *cand = &candidates[i];
@@ -94,25 +90,27 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             continue;
         }
 
-        bool is_recent = item_in_list(context->recent, context->recent_count, track);
+        const bool is_recent = rec_item_in_list(context->recent, context->recent_count, track);
 
         if (cfg.skip_recent && is_recent) {
             continue;
         }
 
-        bool is_liked = track->liked || (cand->source_flags & REC_CAND_LIKED) != 0 ||
-                        item_in_list(context->liked, context->liked_count, track);
+        const bool is_liked = track->liked || (cand->source_flags & REC_CAND_LIKED) != 0 ||
+                              rec_item_in_list(context->liked, context->liked_count, track);
 
         if (cfg.prefer_unheard && is_liked) {
             continue;
         }
 
         char artist_key[96];
-        normalize_primary_artist(track->detail, artist_key, sizeof(artist_key));
+        rec_normalize_primary_artist(track->detail, artist_key, sizeof(artist_key));
 
-        unsigned recent_artist_hits = count_artist_affinity(artist_key, context->recent, context->recent_count);
-        unsigned liked_artist_hits = count_artist_affinity(artist_key, context->liked, context->liked_count);
-        bool seed_artist_match = artist_matches_seeds(artist_key, &cfg);
+        unsigned recent_artist_hits =
+            rec_count_artist_affinity(artist_key, context->recent, context->recent_count);
+        unsigned liked_artist_hits =
+            rec_count_artist_affinity(artist_key, context->liked, context->liked_count);
+        bool seed_artist_match = rec_artist_matches_seeds(artist_key, &cfg);
 
         float score = 50.0f;
 
@@ -200,7 +198,7 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
         scored[eligible].index = i;
         scored[eligible].score = score;
-        copy_text(scored[eligible].artist_key, sizeof(scored[eligible].artist_key), artist_key);
+        rec_copy_text(scored[eligible].artist_key, sizeof(scored[eligible].artist_key), artist_key);
         scored[eligible].picked = false;
         ++eligible;
     }
@@ -278,8 +276,8 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
                 ++popularity_items;
             }
 
-            copy_text(prev_artist_2, sizeof(prev_artist_2), prev_artist_1);
-            copy_text(prev_artist_1, sizeof(prev_artist_1), scored[best].artist_key);
+            rec_copy_text(prev_artist_2, sizeof(prev_artist_2), prev_artist_1);
+            rec_copy_text(prev_artist_1, sizeof(prev_artist_1), scored[best].artist_key);
 
             if (scored[best].artist_key[0]) {
                 bool found = false;
@@ -293,8 +291,8 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
                 }
 
                 if (!found && unique_artists < REC_RESULT_LIMIT) {
-                    copy_text(picked_artists[unique_artists], sizeof(picked_artists[unique_artists]),
-                              scored[best].artist_key);
+                    rec_copy_text(picked_artists[unique_artists], sizeof(picked_artists[unique_artists]),
+                                  scored[best].artist_key);
                     artist_counts[unique_artists] = 1;
                     ++unique_artists;
                 }
