@@ -89,6 +89,8 @@ add_library(presentation STATIC
   src/ui/scroll.c
   src/ui/icons.c
   src/ui/canvas_raster.c
+  src/ui/raster_shapes.c
+  src/ui/raster_image.c
   src/ui/artwork_cache.c
   src/ui/artwork_store.c
   "${EMBEDDED_INTER_REGULAR}"
