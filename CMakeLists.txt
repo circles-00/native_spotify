@@ -20,6 +20,8 @@ add_library(core STATIC
   src/core/browse_text.c
   src/core/browse_cache.c
   src/core/recommend.c
+  src/core/recommend_pool.c
+  src/core/recommend_rank.c
   src/core/player.c
   src/core/lyrics.c
   src/core/friends.c
