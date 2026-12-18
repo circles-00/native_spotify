@@ -17,6 +17,9 @@
   required, including inside functions and control-flow blocks.
 - Expand error branches and avoid compressed multi-statement lines. Follow
   `.clang-format`; do not format vendored code.
+- Never use em-dashes or double-dashes (`--`) as prose punctuation in code,
+  comments, README, or markdown files (use commas, colons, or parentheses
+  instead; CLI flags and language operators like `i--` are fine).
 - Never log tokens. Windows and Android use the OS credential store with no
   plaintext fallback; Linux intentionally stores credentials as 0600 plain text
   files under `$XDG_CACHE_HOME/native-spotify/credentials` (owner's choice).

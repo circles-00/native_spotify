@@ -105,7 +105,7 @@ Download the latest binaries directly from [GitHub Releases](https://github.com/
 
 Independent hobby project, not affiliated with Spotify. No offline downloads or direct Wayland support.
 
-OAuth PKCE tokens — including the separate opt-in Listening Activity session — use Windows Credential Manager and Android Keystore (no plaintext fallback); Linux stores them as mode `0600` files under `$XDG_CACHE_HOME/native-spotify/credentials`. Lyrics lookup sends track metadata to LRCLIB, and Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery.
+OAuth PKCE tokens (including the separate opt-in Listening Activity session) use Windows Credential Manager and Android Keystore (no plaintext fallback); Linux stores them as mode `0600` files under `$XDG_CACHE_HOME/native-spotify/credentials`. Lyrics lookup sends track metadata to LRCLIB, and Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery.
 
 ## Development & License
 
