@@ -1,18 +1,15 @@
 #define _POSIX_C_SOURCE 200809L
 #include "linux_media_internal.h"
 #include "app_name.h"
-#include "platform.h"
 #include "ui.h"
 
-#include <gio/gio.h>
-#include <pthread.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static void handle_root_method(GDBusConnection *connection, const gchar *sender, const gchar *object_path,
                                const gchar *interface_name, const gchar *method_name, GVariant *parameters,
                                GDBusMethodInvocation *invocation, gpointer user_data) {
+    MediaShared *shared = linux_media_shared();
+
     (void)connection;
     (void)sender;
     (void)object_path;
@@ -21,9 +18,9 @@ static void handle_root_method(GDBusConnection *connection, const gchar *sender,
     (void)user_data;
 
     if (!strcmp(method_name, "Raise")) {
-        pthread_mutex_lock(&linux_media_shared()->lock);
-        linux_media_shared()->raise_pending = true;
-        pthread_mutex_unlock(&linux_media_shared()->lock);
+        pthread_mutex_lock(&shared->lock);
+        shared->raise_pending = true;
+        pthread_mutex_unlock(&shared->lock);
         ui_wake();
     }
 
@@ -92,9 +89,7 @@ static void handle_player_method(GDBusConnection *connection, const gchar *sende
         gint64 offset_us = 0;
         g_variant_get(parameters, "(x)", &offset_us);
 
-        pthread_mutex_lock(&linux_media_shared()->lock);
-        MediaState snapshot = linux_media_shared()->current;
-        pthread_mutex_unlock(&linux_media_shared()->lock);
+        const MediaState snapshot = mpris_snapshot();
 
         if (snapshot.enabled && snapshot.can_seek && snapshot.duration_ms > 0) {
             int64_t target_us = mpris_interpolated_position_us(&snapshot) + offset_us;
@@ -116,9 +111,7 @@ static void handle_player_method(GDBusConnection *connection, const gchar *sende
         gint64 position_us = 0;
         g_variant_get(parameters, "(&ox)", &track_id, &position_us);
 
-        pthread_mutex_lock(&linux_media_shared()->lock);
-        MediaState snapshot = linux_media_shared()->current;
-        pthread_mutex_unlock(&linux_media_shared()->lock);
+        const MediaState snapshot = mpris_snapshot();
 
         if (snapshot.enabled && snapshot.can_seek && track_id && !strcmp(track_id, snapshot.track_path) &&
             position_us >= 0 && snapshot.duration_ms > 0) {
@@ -143,9 +136,7 @@ static GVariant *handle_player_get(GDBusConnection *connection, const gchar *sen
     (void)error;
     (void)user_data;
 
-    pthread_mutex_lock(&linux_media_shared()->lock);
-    MediaState snapshot = linux_media_shared()->current;
-    pthread_mutex_unlock(&linux_media_shared()->lock);
+    const MediaState snapshot = mpris_snapshot();
 
     if (!strcmp(property_name, "PlaybackStatus")) {
         return g_variant_new_string(mpris_playback_status_str(&snapshot));
@@ -207,6 +198,8 @@ static GVariant *handle_player_get(GDBusConnection *connection, const gchar *sen
 static gboolean handle_player_set(GDBusConnection *connection, const gchar *sender, const gchar *object_path,
                                   const gchar *interface_name, const gchar *property_name, GVariant *value,
                                   GError **error, gpointer user_data) {
+    MediaShared *shared = linux_media_shared();
+
     (void)connection;
     (void)sender;
     (void)object_path;
@@ -232,9 +225,9 @@ static gboolean handle_player_set(GDBusConnection *connection, const gchar *send
     if (!strcmp(property_name, "Shuffle")) {
         bool desired = g_variant_get_boolean(value) != FALSE;
 
-        pthread_mutex_lock(&linux_media_shared()->lock);
-        bool current = linux_media_shared()->current.shuffle;
-        pthread_mutex_unlock(&linux_media_shared()->lock);
+        pthread_mutex_lock(&shared->lock);
+        bool current = shared->current.shuffle;
+        pthread_mutex_unlock(&shared->lock);
 
         if (desired != current) {
             app_action(ACTION_SHUFFLE);
@@ -246,9 +239,9 @@ static gboolean handle_player_set(GDBusConnection *connection, const gchar *send
     if (!strcmp(property_name, "LoopStatus")) {
         const gchar *desired = g_variant_get_string(value, NULL);
 
-        pthread_mutex_lock(&linux_media_shared()->lock);
-        const char *current = mpris_loop_status_str(linux_media_shared()->current.repeat);
-        pthread_mutex_unlock(&linux_media_shared()->lock);
+        pthread_mutex_lock(&shared->lock);
+        const char *current = mpris_loop_status_str(shared->current.repeat);
+        pthread_mutex_unlock(&shared->lock);
 
         if (desired && strcmp(desired, current)) {
             app_action(ACTION_REPEAT);
@@ -271,7 +264,6 @@ static const GDBusInterfaceVTable player_vtable = {
     .get_property = handle_player_get,
     .set_property = handle_player_set,
 };
-
 
 const GDBusInterfaceVTable *mpris_root_vtable(void) {
     return &root_vtable;

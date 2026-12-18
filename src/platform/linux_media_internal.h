@@ -8,7 +8,6 @@
 
 #define MPRIS_BUS_NAME "org.mpris.MediaPlayer2.native_spotify"
 #define MPRIS_OBJECT_PATH "/org/mpris/MediaPlayer2"
-#define MPRIS_ROOT_IFACE "org.mpris.MediaPlayer2"
 #define MPRIS_PLAYER_IFACE "org.mpris.MediaPlayer2.Player"
 #define MPRIS_NO_TRACK_PATH "/org/mpris/MediaPlayer2/TrackList/NoTrack"
 
@@ -41,6 +40,9 @@ typedef struct {
 } MediaShared;
 
 MediaShared *linux_media_shared(void);
+MediaState mpris_snapshot(void);
+bool mpris_metadata_changed(const MediaState *next, const MediaState *previous);
+bool mpris_position_jumped(const MediaState *next, const MediaState *previous);
 const GDBusInterfaceVTable *mpris_root_vtable(void);
 const GDBusInterfaceVTable *mpris_player_vtable(void);
 

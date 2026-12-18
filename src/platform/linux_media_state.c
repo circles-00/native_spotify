@@ -1,13 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "linux_media_internal.h"
-#include "app_name.h"
 #include "platform.h"
-#include "ui.h"
 
-#include <gio/gio.h>
-#include <pthread.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static MediaShared shared = {.lock = PTHREAD_MUTEX_INITIALIZER};
@@ -128,6 +123,33 @@ GVariant *mpris_build_metadata(const MediaState *state) {
     return g_variant_builder_end(&builder);
 }
 
+MediaState mpris_snapshot(void) {
+    pthread_mutex_lock(&shared.lock);
+    const MediaState snapshot = shared.current;
+    pthread_mutex_unlock(&shared.lock);
+
+    return snapshot;
+}
+
+bool mpris_metadata_changed(const MediaState *next, const MediaState *previous) {
+    return next->enabled != previous->enabled || next->duration_ms != previous->duration_ms ||
+           strcmp(next->uri, previous->uri) != 0 || strcmp(next->title, previous->title) != 0 ||
+           strcmp(next->artist, previous->artist) != 0 || strcmp(next->album, previous->album) != 0 ||
+           strcmp(next->artwork, previous->artwork) != 0;
+}
+
+bool mpris_position_jumped(const MediaState *next, const MediaState *previous) {
+    if (!next->enabled || !previous->enabled || strcmp(next->uri, previous->uri)) {
+        return false;
+    }
+
+    const int64_t expected_us = mpris_interpolated_position_us(previous);
+    const int64_t actual_us = (int64_t)next->position_ms * 1000;
+    const int64_t diff_us = actual_us > expected_us ? actual_us - expected_us : expected_us - actual_us;
+
+    return diff_us > 2000000;
+}
+
 gboolean mpris_emit_changes_on_thread(gpointer user_data) {
     (void)user_data;
 
@@ -135,11 +157,10 @@ gboolean mpris_emit_changes_on_thread(gpointer user_data) {
         return G_SOURCE_REMOVE;
     }
 
-    pthread_mutex_lock(&shared.lock);
-    MediaState next = shared.current;
-    pthread_mutex_unlock(&shared.lock);
+    const MediaState next = mpris_snapshot();
 
-    bool status_changed = next.enabled != shared.published.enabled || next.playing != shared.published.playing;
+    bool status_changed =
+        next.enabled != shared.published.enabled || next.playing != shared.published.playing;
     bool prev_changed = next.previous != shared.published.previous;
     bool next_changed = next.next != shared.published.next;
     bool seek_cap_changed = next.can_seek != shared.published.can_seek;
@@ -147,13 +168,7 @@ gboolean mpris_emit_changes_on_thread(gpointer user_data) {
     bool shuffle_changed = next.shuffle != shared.published.shuffle;
     bool loop_changed = next.repeat != shared.published.repeat;
     bool volume_changed = next.volume_percent != shared.published.volume_percent;
-    bool metadata_changed = next.enabled != shared.published.enabled ||
-                            next.duration_ms != shared.published.duration_ms ||
-                            strcmp(next.uri, shared.published.uri) != 0 ||
-                            strcmp(next.title, shared.published.title) != 0 ||
-                            strcmp(next.artist, shared.published.artist) != 0 ||
-                            strcmp(next.album, shared.published.album) != 0 ||
-                            strcmp(next.artwork, shared.published.artwork) != 0;
+    const bool metadata_changed = mpris_metadata_changed(&next, &shared.published);
 
     bool any_changed = status_changed || prev_changed || next_changed || seek_cap_changed ||
                        play_cap_changed || shuffle_changed || loop_changed || volume_changed ||
@@ -205,23 +220,15 @@ gboolean mpris_emit_changes_on_thread(gpointer user_data) {
                                   g_variant_new_double((double)next.volume_percent / 100.0));
         }
 
-        g_dbus_connection_emit_signal(shared.bus, NULL, MPRIS_OBJECT_PATH, "org.freedesktop.DBus.Properties",
-                                      "PropertiesChanged",
-                                      g_variant_new("(sa{sv}as)", MPRIS_PLAYER_IFACE, &changed, &invalidated),
-                                      NULL);
+        g_dbus_connection_emit_signal(
+            shared.bus, NULL, MPRIS_OBJECT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+            g_variant_new("(sa{sv}as)", MPRIS_PLAYER_IFACE, &changed, &invalidated), NULL);
     }
 
-    bool same_track = next.enabled && shared.published.enabled && !strcmp(next.uri, shared.published.uri);
-
-    if (same_track) {
-        int64_t expected_us = mpris_interpolated_position_us(&shared.published);
-        int64_t actual_us = (int64_t)next.position_ms * 1000;
-        int64_t diff_us = actual_us > expected_us ? actual_us - expected_us : expected_us - actual_us;
-
-        if (diff_us > 2000000) {
-            g_dbus_connection_emit_signal(shared.bus, NULL, MPRIS_OBJECT_PATH, MPRIS_PLAYER_IFACE, "Seeked",
-                                          g_variant_new("(x)", actual_us), NULL);
-        }
+    if (mpris_position_jumped(&next, &shared.published)) {
+        const int64_t actual_us = (int64_t)next.position_ms * 1000;
+        g_dbus_connection_emit_signal(shared.bus, NULL, MPRIS_OBJECT_PATH, MPRIS_PLAYER_IFACE, "Seeked",
+                                      g_variant_new("(x)", actual_us), NULL);
     }
 
     shared.published = next;
