@@ -188,6 +188,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux_mini.c
     src/platform/linux_canvas.c
     src/platform/linux_media.c
+    src/platform/linux_media_controls.c
+    src/platform/linux_media_state.c
   )
   add_executable(native_spotify src/main.c ${NATIVE_UI})
   target_link_libraries(native_spotify PRIVATE presentation PkgConfig::UI)
