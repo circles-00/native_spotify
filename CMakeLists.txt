@@ -25,7 +25,18 @@ add_library(core STATIC
   src/core/artwork.c
   src/core/engine.c
   src/core/app.c
+  src/core/app_cache.c
+  src/core/app_collection.c
   src/core/app_content.c
+  src/core/app_home.c
+  src/core/app_library.c
+  src/core/app_likes.c
+  src/core/app_mixes.c
+  src/core/app_navigation.c
+  src/core/app_playlists.c
+  src/core/app_preview.c
+  src/core/app_seeds.c
+  src/core/app_tracks.c
   src/core/app_queue.c
   src/core/app_workers.c
   src/platform/loopback.c
