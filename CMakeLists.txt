@@ -15,8 +15,13 @@ add_library(core STATIC
   src/core/catalog.c
   src/core/collection.c
   src/core/browse.c
+  src/core/browse_parse.c
+  src/core/browse_rank.c
+  src/core/browse_text.c
   src/core/browse_cache.c
   src/core/recommend.c
+  src/core/recommend_pool.c
+  src/core/recommend_rank.c
   src/core/player.c
   src/core/lyrics.c
   src/core/friends.c
@@ -25,7 +30,18 @@ add_library(core STATIC
   src/core/artwork.c
   src/core/engine.c
   src/core/app.c
+  src/core/app_cache.c
+  src/core/app_collection.c
   src/core/app_content.c
+  src/core/app_home.c
+  src/core/app_library.c
+  src/core/app_likes.c
+  src/core/app_mixes.c
+  src/core/app_navigation.c
+  src/core/app_playlists.c
+  src/core/app_preview.c
+  src/core/app_seeds.c
+  src/core/app_tracks.c
   src/core/app_queue.c
   src/core/app_workers.c
   src/platform/loopback.c
@@ -266,6 +282,10 @@ if(BUILD_TESTING)
   add_test(NAME core_tests COMMAND core_tests)
   set_tests_properties(core_tests PROPERTIES TIMEOUT 15)
 
+  add_executable(content_tests tests/content_tests.c)
+  target_link_libraries(content_tests PRIVATE core)
+  add_test(NAME content_tests COMMAND content_tests)
+
   add_executable(browse_tests tests/browse_tests.c)
   target_link_libraries(browse_tests PRIVATE core)
   add_test(NAME browse_tests COMMAND browse_tests)
@@ -312,7 +332,7 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target core_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
+  foreach(target core_tests content_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()
