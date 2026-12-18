@@ -1,32 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 #include "linux_window_internal.h"
-#include "app.h"
 #include "app_name.h"
-#include "canvas.h"
-#include "controller.h"
 #include "dark_palette.h"
-#include "linux_canvas.h"
-#include "linux_media.h"
-#include "mini_player.h"
-#include "ui.h"
 
-#include <X11/XF86keysym.h>
-#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 #include <X11/extensions/shape.h>
-#include <X11/keysym.h>
 #include <cairo/cairo-xlib.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <locale.h>
-#include <poll.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include <unistd.h>
 
 void linux_draw_mini(NativeWindow *window) {
     cairo_t *paint = cairo_create(window->mini_surface);
@@ -283,8 +264,8 @@ bool linux_mini_event(NativeWindow *window, XEvent *event, bool *dirty) {
             int root_x, root_y, x, y;
             unsigned mask;
 
-            if (XQueryPointer(window->display, window->mini_handle, &root, &child, &root_x, &root_y,
-                              &x, &y, &mask)) {
+            if (XQueryPointer(window->display, window->mini_handle, &root, &child, &root_x, &root_y, &x, &y,
+                              &mask)) {
                 mini_player_motion(mini, x, y);
                 mini_resize_cursor(window, mini_player_frame_hit(mini, x, y));
             } else {

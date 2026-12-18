@@ -1,32 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 #include "linux_window_internal.h"
 #include "app.h"
-#include "app_name.h"
-#include "canvas.h"
-#include "controller.h"
-#include "dark_palette.h"
-#include "linux_canvas.h"
-#include "linux_media.h"
-#include "mini_player.h"
-#include "ui.h"
 
 #include <X11/XF86keysym.h>
-#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
-#include <X11/cursorfont.h>
-#include <X11/extensions/shape.h>
 #include <X11/keysym.h>
-#include <cairo/cairo-xlib.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <locale.h>
-#include <poll.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
 
 uint64_t linux_milliseconds(void) {
     struct timespec now;
@@ -43,9 +24,7 @@ void linux_input_focus(NativeWindow *window) {
 
     if (active) {
         XSetICFocus(window->input);
-    }
-
-    if (!active) {
+    } else {
         XUnsetICFocus(window->input);
     }
 
@@ -139,7 +118,7 @@ static void copy_text(NativeWindow *window, Time when, const char *utf8) {
     XFlush(window->display);
 }
 
-void linux_respond_selection(NativeWindow *window, XSelectionRequestEvent *request) {
+void linux_respond_selection(NativeWindow *window, const XSelectionRequestEvent *request) {
     XEvent reply = {0};
     reply.xselection.type = SelectionNotify;
     reply.xselection.requestor = request->requestor;
@@ -248,42 +227,15 @@ void linux_key(NativeWindow *window, XKeyEvent *event) {
         return;
     }
 
-    if (ctrl && ui_controller_is_editing(&window->controller)) {
-        return;
-    }
-
     if (!ctrl && size > 0 && ui_controller_is_editing(&window->controller)) {
         ui_controller_text(&window->controller, text, (size_t)size);
     }
 }
 
-static void paste_key(NativeWindow *window) {
-    Atom type;
-    int format;
-    unsigned long count, remaining;
-    unsigned char *data = NULL;
+void linux_paste(NativeWindow *window, const XSelectionEvent *event) {
+    const bool engine_key = event->property == window->key_paste;
 
-    if (XGetWindowProperty(window->display, window->handle, window->key_paste, 0, 1024, True, window->utf8,
-                           &type, &format, &count, &remaining, &data) == Success &&
-        type == window->utf8 && format == 8 && !remaining && data) {
-        app_engine_key((const char *)data, count);
-    }
-
-    if (data) {
-        memset(data, 0, count);
-        XFree(data);
-    }
-
-    XDeleteProperty(window->display, window->handle, window->key_paste);
-}
-
-void linux_paste(NativeWindow *window, XSelectionEvent *event) {
-    if (event->property == window->key_paste) {
-        paste_key(window);
-        return;
-    }
-
-    if (event->property != window->paste || !ui_controller_is_editing(&window->controller)) {
+    if (!engine_key && (event->property != window->paste || !ui_controller_is_editing(&window->controller))) {
         return;
     }
 
@@ -291,10 +243,16 @@ void linux_paste(NativeWindow *window, XSelectionEvent *event) {
     int format;
     unsigned long count, remaining;
     unsigned char *data = NULL;
+    const long limit = engine_key ? 1024 : SEARCH_CAPACITY;
+    const Atom property = event->property;
 
-    if (XGetWindowProperty(window->display, window->handle, window->paste, 0, SEARCH_CAPACITY, True,
-                           window->utf8, &type, &format, &count, &remaining, &data) == Success) {
-        if (type == window->utf8 && format == 8 && !remaining && data) {
+    int status = XGetWindowProperty(window->display, window->handle, property, 0, limit, True, window->utf8,
+                                    &type, &format, &count, &remaining, &data);
+
+    if (status == Success && type == window->utf8 && format == 8 && !remaining && data) {
+        if (engine_key) {
+            app_engine_key((const char *)data, count);
+        } else {
             size_t len = count;
 
             while (len > 0 && (data[len - 1] == '\n' || data[len - 1] == '\r')) {
@@ -305,11 +263,15 @@ void linux_paste(NativeWindow *window, XSelectionEvent *event) {
                 ui_controller_text(&window->controller, (const char *)data, len);
             }
         }
-
-        if (data) {
-            XFree(data);
-        }
     }
 
-    XDeleteProperty(window->display, window->handle, window->paste);
+    if (data && (engine_key || status == Success)) {
+        if (engine_key) {
+            memset(data, 0, count);
+        }
+
+        XFree(data);
+    }
+
+    XDeleteProperty(window->display, window->handle, property);
 }

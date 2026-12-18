@@ -2,20 +2,13 @@
 #include "linux_window_internal.h"
 #include "app.h"
 #include "app_name.h"
-#include "canvas.h"
-#include "controller.h"
-#include "dark_palette.h"
-#include "linux_canvas.h"
 #include "linux_media.h"
-#include "mini_player.h"
 #include "ui.h"
 
-#include <X11/XF86keysym.h>
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
-#include <X11/extensions/shape.h>
 #include <X11/keysym.h>
 #include <cairo/cairo-xlib.h>
 #include <errno.h>
@@ -24,8 +17,6 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 static int notifications[2] = {-1, -1};
@@ -112,7 +103,7 @@ int ui_run(bool smoke_test) {
     fcntl(notifications[0], F_SETFL, O_NONBLOCK);
     fcntl(notifications[1], F_SETFL, O_NONBLOCK);
 
-    int screen = DefaultScreen(window->display);
+    const int screen = DefaultScreen(window->display);
     window->handle = XCreateSimpleWindow(window->display, RootWindow(window->display, screen), 0, 0,
                                          (unsigned)window->width, (unsigned)window->height, 0, 0, 0);
 
@@ -305,8 +296,9 @@ int ui_run(bool smoke_test) {
             case MotionNotify: {
                 bool cursor_changed = false;
                 float scale = scene_view_scale(window->width, window->height, 1.0f);
-                bool changed = ui_controller_motion(&window->controller, event.xmotion.x / scale,
-                                                    event.xmotion.y / scale, linux_milliseconds(), &cursor_changed);
+                bool changed =
+                    ui_controller_motion(&window->controller, event.xmotion.x / scale,
+                                         event.xmotion.y / scale, linux_milliseconds(), &cursor_changed);
 
                 if (cursor_changed) {
                     linux_apply_cursor(window);
