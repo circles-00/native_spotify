@@ -47,8 +47,8 @@ bool worker_transport(Action action) {
 }
 
 bool worker_same_transport(const Job *left, const Job *right) {
-    return worker_transport(left->action) && worker_transport(right->action) && left->session == right->session &&
-           left->target.has_device == right->target.has_device &&
+    return worker_transport(left->action) && worker_transport(right->action) &&
+           left->session == right->session && left->target.has_device == right->target.has_device &&
            !strcmp(left->target.device_id, right->target.device_id);
 }
 
@@ -77,7 +77,7 @@ bool worker_supersedes(Action queued, Action incoming) {
 }
 
 bool app_command_pending(void) {
-    Worker *worker = &app_state.workers[LANE_PLAYER];
+    const Worker *worker = &app_state.workers[LANE_PLAYER];
 
     if (worker->active && app_player_command(worker->action)) {
         return true;
@@ -255,4 +255,28 @@ static void forget_key(void *argument) {
 
 void app_workers_forget_key(void) {
     platform_start_thread(forget_key, NULL);
+}
+
+static void login_progress(const char *message) {
+    platform_lock();
+    snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", message);
+    platform_unlock();
+    app_wake();
+}
+
+void worker_configure_lanes(void) {
+    if (!app_state.worker_jobs) {
+        app_state.worker_jobs = calloc((size_t)LANE_SYNC * LANE_CAPACITY, sizeof(*app_state.worker_jobs));
+    }
+
+    for (unsigned i = 0; i < LANE_COUNT; ++i) {
+        app_state.workers[i].jobs =
+            i == LANE_SYNC
+                ? &app_state.sync_job
+                : (app_state.worker_jobs ? app_state.worker_jobs + (size_t)i * LANE_CAPACITY : NULL);
+        app_state.workers[i].capacity = i == LANE_SYNC ? 1 : (app_state.worker_jobs ? LANE_CAPACITY : 0);
+        snprintf(app_state.workers[i].spotify.client_id, sizeof(app_state.workers[i].spotify.client_id), "%s",
+                 app_state.view.settings.client_id);
+        app_state.workers[i].spotify.notify = login_progress;
+    }
 }

@@ -1,14 +1,14 @@
 #include "app_workers_internal.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static EngineCommand local_command(Spotify *spotify, const Playback *target, const char *command,
                                    unsigned value, unsigned session) {
     platform_lock();
     bool local = engine_has_local_playback() && target->has_device &&
-                 ((app_state.view.engine_device_id[0] && !strcmp(target->device_id, app_state.view.engine_device_id)) ||
+                 ((app_state.view.engine_device_id[0] &&
+                   !strcmp(target->device_id, app_state.view.engine_device_id)) ||
                   !strcmp(target->device, engine_device_name()));
     bool ready = session == app_state.view.session_revision && worker_engine_ready();
     platform_unlock();
@@ -41,7 +41,8 @@ bool app_skip_command(Spotify *spotify, const Playback *target, const char *comm
                                                 : result == ENGINE_COMMAND_ACCEPTED;
 }
 
-bool app_enqueue_command(Spotify *spotify, const Playback *target, const CatalogItem *item, unsigned session) {
+bool app_enqueue_command(Spotify *spotify, const Playback *target, const CatalogItem *item,
+                         unsigned session) {
     if (item->kind == ITEM_TRACK && spotify_id_valid(item->id)) {
         char command[64];
         snprintf(command, sizeof(command), "enqueue:spotify:track:%s", item->id);
@@ -53,6 +54,18 @@ bool app_enqueue_command(Spotify *spotify, const Playback *target, const Catalog
     }
 
     return spotify_enqueue(spotify, target, item);
+}
+
+static Playback restored_target(const Playback *target, const Playback *restored, bool local,
+                                const Device *engine) {
+    Playback result = target->has_device ? *target : *restored;
+
+    if (!result.has_device && local) {
+        result.has_device = true;
+        snprintf(result.device_id, sizeof(result.device_id), "%s", engine->id);
+    }
+
+    return result;
 }
 
 void app_run_player(Spotify *spotify, const Job *job) {
@@ -107,8 +120,8 @@ void app_run_player(Spotify *spotify, const Job *job) {
 
     if (local_pause || (soloist && !target.has_device && job->action == ACTION_PLAY) ||
         ((job->action == ACTION_PLAY_ITEM || job->action == ACTION_RADIO ||
-                         (job->action == ACTION_PLAY && restored_now)) &&
-                        local)) {
+          (job->action == ACTION_PLAY && restored_now)) &&
+         local)) {
         target = worker_engine_target();
     }
 
@@ -124,12 +137,7 @@ void app_run_player(Spotify *spotify, const Job *job) {
         break;
     case ACTION_PLAY:
         if (restored_now && restored_copy.uri[0] && (target.has_device || local)) {
-            Playback play_target = target.has_device ? target : restored_copy;
-
-            if (!play_target.has_device && local) {
-                play_target.has_device = true;
-                snprintf(play_target.device_id, sizeof(play_target.device_id), "%s", engine.id);
-            }
+            Playback play_target = restored_target(&target, &restored_copy, local, &engine);
 
             accepted = spotify_play_restored(spotify, &play_target, &restored_copy, &restored_queue);
 
@@ -184,12 +192,7 @@ void app_run_player(Spotify *spotify, const Job *job) {
             }
 
             --shifted.count;
-            Playback play_target = target.has_device ? target : restored_copy;
-
-            if (!play_target.has_device && local) {
-                play_target.has_device = true;
-                snprintf(play_target.device_id, sizeof(play_target.device_id), "%s", engine.id);
-            }
+            Playback play_target = restored_target(&target, &restored_copy, local, &engine);
 
             accepted = spotify_play_restored(spotify, &play_target, &next_pb, &shifted);
 
@@ -214,13 +217,14 @@ void app_run_player(Spotify *spotify, const Job *job) {
         } else {
             EngineCommand result = ENGINE_COMMAND_UNAVAILABLE;
             const char *type = job->item.kind == ITEM_TRACK      ? "track"
-                               : job->item.kind == ITEM_EPISODE ? "episode"
-                               : job->item.kind == ITEM_ALBUM   ? "album"
+                               : job->item.kind == ITEM_EPISODE  ? "episode"
+                               : job->item.kind == ITEM_ALBUM    ? "album"
                                : job->item.kind == ITEM_PLAYLIST ? "playlist"
-                                                                : NULL;
-            bool offset = (job->item.kind == ITEM_TRACK || job->item.kind == ITEM_EPISODE) &&
-                          (job->browse.kind == BROWSE_ALBUM_TRACKS || job->browse.kind == BROWSE_PLAYLIST_TRACKS ||
-                           (job->browse.kind == BROWSE_SAVED_TRACKS && job->browse.owner_id[0]));
+                                                                 : NULL;
+            bool offset =
+                (job->item.kind == ITEM_TRACK || job->item.kind == ITEM_EPISODE) &&
+                (job->browse.kind == BROWSE_ALBUM_TRACKS || job->browse.kind == BROWSE_PLAYLIST_TRACKS ||
+                 (job->browse.kind == BROWSE_SAVED_TRACKS && job->browse.owner_id[0]));
 
             if (!offset && type && spotify_id_valid(job->item.id)) {
                 char command[64];
@@ -235,7 +239,8 @@ void app_run_player(Spotify *spotify, const Job *job) {
 
         if (!accepted && job->browse.kind == BROWSE_SAVED_TRACKS && job->browse.owner_id[0] &&
             (spotify->last_status == 400 || spotify->last_status == 404)) {
-            accepted = spotify_play_item(spotify, &target, &job->item, &(BrowseRequest){.kind = BROWSE_SEARCH});
+            accepted =
+                spotify_play_item(spotify, &target, &job->item, &(BrowseRequest){.kind = BROWSE_SEARCH});
         }
 
         if (accepted) {
@@ -282,7 +287,7 @@ void app_run_player(Spotify *spotify, const Job *job) {
                                    ? local_command(spotify, &target, "volume", job->value, job->session)
                                    : ENGINE_COMMAND_UNAVAILABLE;
         accepted = result == ENGINE_COMMAND_UNAVAILABLE ? spotify_volume(spotify, &target, job->value)
-                                                       : result == ENGINE_COMMAND_ACCEPTED;
+                                                        : result == ENGINE_COMMAND_ACCEPTED;
 
         if (!accepted && restored_now) {
             accepted = true;
@@ -297,16 +302,17 @@ void app_run_player(Spotify *spotify, const Job *job) {
             result = local_command(spotify, &target, "shuffle", job->value, job->session);
         } else {
             bool track = job->value == REPEAT_TRACK;
-            result = local_command(spotify, &target, track ? "repeat_context" : "repeat_track", 0,
-                                   job->session);
+            result =
+                local_command(spotify, &target, track ? "repeat_context" : "repeat_track", 0, job->session);
             if (result == ENGINE_COMMAND_ACCEPTED) {
                 result = local_command(spotify, &target, track ? "repeat_track" : "repeat_context",
                                        job->value != REPEAT_OFF, job->session);
             }
         }
 
-        accepted = result == ENGINE_COMMAND_UNAVAILABLE ? spotify_options(spotify, &target, shuffle, job->value)
-                                                       : result == ENGINE_COMMAND_ACCEPTED;
+        accepted = result == ENGINE_COMMAND_UNAVAILABLE
+                       ? spotify_options(spotify, &target, shuffle, job->value)
+                       : result == ENGINE_COMMAND_ACCEPTED;
 
         if (!accepted && restored_now) {
             accepted = true;
@@ -405,10 +411,11 @@ void app_run_player(Spotify *spotify, const Job *job) {
         player_seek_completed(&app_state.seek, job->seq, platform_milliseconds(), accepted);
     }
 
-    Worker *worker = &app_state.workers[LANE_PLAYER];
-    bool volume_superseded =
-        job->action == ACTION_VOLUME && (app_state.volume_due_ms != 0 || worker_queued_action(worker, ACTION_VOLUME));
-    bool superseded = volume_superseded || (worker->count && worker_same_transport(job, &worker->jobs[worker->head]));
+    const Worker *worker = &app_state.workers[LANE_PLAYER];
+    bool volume_superseded = job->action == ACTION_VOLUME &&
+                             (app_state.volume_due_ms != 0 || worker_queued_action(worker, ACTION_VOLUME));
+    bool superseded =
+        volume_superseded || (worker->count && worker_same_transport(job, &worker->jobs[worker->head]));
 
     if (job->session == app_state.view.session_revision && !superseded) {
         uint64_t now = platform_milliseconds();
@@ -421,7 +428,8 @@ void app_run_player(Spotify *spotify, const Job *job) {
             job->action == ACTION_TRANSFER || job->action == ACTION_RADIO) {
             app_state.sync.track_until_ms = 0;
 
-            if (accepted && target.has_device && job->action != ACTION_TRANSFER && job->action != ACTION_RADIO) {
+            if (accepted && target.has_device && job->action != ACTION_TRANSFER &&
+                job->action != ACTION_RADIO) {
                 const char *expected = "";
                 const char *uri = app_state.view.playback.uri;
 
@@ -457,7 +465,8 @@ void app_run_player(Spotify *spotify, const Job *job) {
         }
 
         if (!job->local_seek || job->seq == app_state.seek.sequence) {
-            snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", accepted ? "" : spotify->message);
+            snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
+                     accepted ? "" : spotify->message);
         }
     }
 

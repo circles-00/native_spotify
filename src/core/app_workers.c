@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void run_job(Worker *worker, Job *job);
+static void run_job(Worker *worker, const Job *job);
 
 static void work(void *argument) {
     Worker *worker = argument;
@@ -142,7 +142,7 @@ static void session_started(Spotify *spotify, unsigned session) {
     app_load_library(spotify, session);
 }
 
-static void run_session(Worker *worker, Job *job) {
+static void run_session(Worker *worker, const Job *job) {
     Spotify *spotify = &worker->spotify;
     platform_wipe(&spotify->tokens, sizeof(spotify->tokens));
 
@@ -233,8 +233,8 @@ static void run_sync(Spotify *spotify, const Job *job) {
     }
 
     bool settling = ok && fresh &&
-                    ((from_engine && app_state.view.changing_track && live_track && !playback.position_known &&
-                      now < app_state.sync.track_until_ms) ||
+                    ((from_engine && app_state.view.changing_track && live_track &&
+                      !playback.position_known && now < app_state.sync.track_until_ms) ||
                      player_sync_waiting(&app_state.sync, &playback, now));
     SeekResult local_seek = SEEK_READY;
 
@@ -242,7 +242,8 @@ static void run_sync(Spotify *spotify, const Job *job) {
         local_seek = player_seek_reconcile_local(&app_state.seek, &app_state.view.playback, &playback, now);
 
         if (local_seek == SEEK_TIMED_OUT) {
-            snprintf(app_state.view.status, sizeof(app_state.view.status), "Soloist did not reach the seek position.");
+            snprintf(app_state.view.status, sizeof(app_state.view.status),
+                     "Soloist did not reach the seek position.");
         }
     }
 
@@ -262,16 +263,18 @@ static void run_sync(Spotify *spotify, const Job *job) {
             ++app_state.view.playback_revision;
         }
     } else if (ok && fresh && !settling && local_seek != SEEK_WAITING &&
-               (app_state.seek.local || player_seek_reconcile(&app_state.seek, &app_state.view.playback,
-                                                              app_state.view.playback_received_ms, &playback, now))) {
+               (app_state.seek.local ||
+                player_seek_reconcile(&app_state.seek, &app_state.view.playback,
+                                      app_state.view.playback_received_ms, &playback, now))) {
         if (live_track) {
             app_state.restored_pending = false;
         }
 
         Playback prev = app_state.view.playback;
 
-        if (!from_engine && !prev.playing && !playback.playing && prev.position_known && playback.position_known &&
-            !strcmp(prev.uri, playback.uri) && !strcmp(prev.device_id, playback.device_id) &&
+        if (!from_engine && !prev.playing && !playback.playing && prev.position_known &&
+            playback.position_known && !strcmp(prev.uri, playback.uri) &&
+            !strcmp(prev.device_id, playback.device_id) &&
             llabs((long long)prev.position_ms - playback.position_ms) < 1000) {
             playback.position_ms = prev.position_ms;
         }
@@ -279,7 +282,8 @@ static void run_sync(Spotify *spotify, const Job *job) {
         const char *id = strrchr(playback.uri, ':');
         if (id && strcmp(app_state.sync.prefetched_uri, playback.uri)) {
             copy_utf8(app_state.sync.prefetched_uri, sizeof(app_state.sync.prefetched_uri), playback.uri);
-            fetch_upcoming = !app_state.view.queue.has_current || strcmp(id + 1, app_state.view.queue.current.id);
+            fetch_upcoming =
+                !app_state.view.queue.has_current || strcmp(id + 1, app_state.view.queue.current.id);
         }
 
         app_state.view.playback = playback;
@@ -339,11 +343,13 @@ static void run_sync(Spotify *spotify, const Job *job) {
     }
 
     if (applied) {
-        unsigned flags = (strcmp(previous_uri, playback.uri) ? FOLLOW_TRACK_START : 0) |
-                         (check_radio ? FOLLOW_RADIO : 0);
+        unsigned flags =
+            (strcmp(previous_uri, playback.uri) ? FOLLOW_TRACK_START : 0) | (check_radio ? FOLLOW_RADIO : 0);
 
         if (from_engine) {
-            app_submit((Job){.action = ACTION_PLAYBACK_FOLLOWUP, .target = playback, .value = flags,
+            app_submit((Job){.action = ACTION_PLAYBACK_FOLLOWUP,
+                             .target = playback,
+                             .value = flags,
                              .session = job->session});
         } else {
             worker_playback_followup(spotify, &playback, flags, job->session);
@@ -355,7 +361,7 @@ static void run_sync(Spotify *spotify, const Job *job) {
     }
 }
 
-static void run_job(Worker *worker, Job *job) {
+static void run_job(Worker *worker, const Job *job) {
     if (job->action == ACTION_LYRICS) {
         worker_run_lyrics(job);
         return;
@@ -390,18 +396,20 @@ static void run_job(Worker *worker, Job *job) {
     }
 
     if (!current || !app_signed_in()) {
+        static const char connect_message[] = "Connect your Spotify account first.";
+
         if (job->action == ACTION_LIKE_STATUS) {
             app_finish_like_status(job, NULL);
             return;
         }
 
         if (job->action == ACTION_PLAYLIST_ADD_TRACK) {
-            app_finish_playlist_add(job, "Connect your Spotify account first.");
+            app_finish_playlist_add(job, connect_message);
             return;
         }
 
         if (job->action == ACTION_TOGGLE_LIKE) {
-            app_finish_song_like(job, "Connect your Spotify account first.");
+            app_finish_song_like(job, connect_message);
             return;
         }
 
@@ -409,8 +417,7 @@ static void run_job(Worker *worker, Job *job) {
 
         if (current && app_lane_for(job->action) == LANE_CONTENT) {
             app_state.view.list.loading = false;
-            snprintf(app_state.view.status, sizeof(app_state.view.status),
-                     "Connect your Spotify account first.");
+            snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", connect_message);
         }
 
         platform_unlock();
@@ -428,13 +435,6 @@ static void run_job(Worker *worker, Job *job) {
     }
 
     worker_lane_end(spotify);
-}
-
-static void login_progress(const char *message) {
-    platform_lock();
-    snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", message);
-    platform_unlock();
-    app_wake();
 }
 
 static void engine_changed(EngineState state, const char *message) {
@@ -481,19 +481,6 @@ static void engine_changed(EngineState state, const char *message) {
 }
 
 void app_workers_configure(void) {
-    if (!app_state.worker_jobs) {
-        app_state.worker_jobs = calloc((size_t)LANE_SYNC * LANE_CAPACITY, sizeof(*app_state.worker_jobs));
-    }
-
-    for (unsigned i = 0; i < LANE_COUNT; ++i) {
-        app_state.workers[i].jobs =
-            i == LANE_SYNC ? &app_state.sync_job
-                           : (app_state.worker_jobs ? app_state.worker_jobs + (size_t)i * LANE_CAPACITY : NULL);
-        app_state.workers[i].capacity = i == LANE_SYNC ? 1 : (app_state.worker_jobs ? LANE_CAPACITY : 0);
-        snprintf(app_state.workers[i].spotify.client_id, sizeof(app_state.workers[i].spotify.client_id), "%s",
-                 app_state.view.settings.client_id);
-        app_state.workers[i].spotify.notify = login_progress;
-    }
-
+    worker_configure_lanes();
     engine_configure(engine_changed);
 }

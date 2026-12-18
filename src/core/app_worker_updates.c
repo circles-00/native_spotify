@@ -28,7 +28,8 @@ bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsign
     }
 
     if (current) {
-        snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s", seed->id);
+        snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s",
+                 seed->id);
     }
 
     platform_unlock();
@@ -150,7 +151,8 @@ void worker_run_lyrics(const Job *job) {
     platform_lock();
     app_state.lyrics_next_request_ms = next;
 
-    if (job->session == app_state.view.session_revision && lyrics_match(&app_state.view.lyrics, &job->target)) {
+    if (job->session == app_state.view.session_revision &&
+        lyrics_match(&app_state.view.lyrics, &job->target)) {
         app_state.view.lyrics = lyrics;
     }
 

@@ -3,6 +3,7 @@
 
 #include "app_internal.h"
 
+void worker_configure_lanes(void);
 bool worker_transport(Action action);
 bool worker_same_transport(const Job *left, const Job *right);
 bool worker_supersedes(Action queued, Action incoming);
