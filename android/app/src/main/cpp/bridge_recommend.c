@@ -1,22 +1,7 @@
 #include "bridge_internal.h"
-#include "android_host.h"
 #include "app.h"
-#include "canvas.h"
-#include "canvas_raster.h"
-#include "collection.h"
 #include "core.h"
-#include "friends.h"
-#include "lyrics.h"
-#include "platform.h"
-#include "shazam.h"
 #include "yyjson.h"
-
-#include <jni.h>
-#include <pthread.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_openCustomMix(JNIEnv *env, jobject self,
                                                                            jint index) {
@@ -31,7 +16,8 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_removeCustomMix(JNI
     char mix_id[64];
     char mix_title[128];
 
-    if (!text(env, id, mix_id, sizeof(mix_id)) || !text(env, title, mix_title, sizeof(mix_title))) {
+    if (!bridge_text(env, id, mix_id, sizeof(mix_id)) ||
+        !bridge_text(env, title, mix_title, sizeof(mix_title))) {
         return JNI_FALSE;
     }
 
@@ -47,8 +33,9 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_customMixRemoveTrac
     char title_buf[128];
     char track_buf[23];
 
-    if (!text(env, mix_id, id_buf, sizeof(id_buf)) || !text(env, mix_title, title_buf, sizeof(title_buf)) ||
-        !text(env, track_id, track_buf, sizeof(track_buf))) {
+    if (!bridge_text(env, mix_id, id_buf, sizeof(id_buf)) ||
+        !bridge_text(env, mix_title, title_buf, sizeof(title_buf)) ||
+        !bridge_text(env, track_id, track_buf, sizeof(track_buf))) {
         return JNI_FALSE;
     }
 
@@ -60,7 +47,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSeedSearch(JNIEn
     (void)self;
     char value[SEARCH_CAPACITY];
 
-    if (filter < SEARCH_ALL || filter > SEARCH_PLAYLISTS || !text(env, query, value, sizeof(value))) {
+    if (filter < SEARCH_ALL || filter > SEARCH_PLAYLISTS || !bridge_text(env, query, value, sizeof(value))) {
         return JNI_FALSE;
     }
 
@@ -71,18 +58,12 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSeedOpen(JNIEnv 
                                                                          jstring json) {
     (void)self;
 
-    if (!json) {
+    yyjson_doc *doc = bridge_json(env, json);
+
+    if (!doc) {
         return JNI_FALSE;
     }
 
-    const char *chars = (*env)->GetStringUTFChars(env, json, NULL);
-
-    if (!chars) {
-        return JNI_FALSE;
-    }
-
-    yyjson_doc *doc = yyjson_read(chars, strlen(chars), 0);
-    (*env)->ReleaseStringUTFChars(env, json, chars);
     yyjson_val *root = yyjson_doc_get_root(doc);
     RecSeedItem item = {0};
     int64_t kind = yyjson_get_sint(yyjson_obj_get(root, "kind"));
@@ -90,11 +71,11 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSeedOpen(JNIEnv 
 
     if (ok) {
         item.kind = (ItemKind)kind;
-        copy_field(root, "id", item.id, sizeof(item.id));
-        copy_field(root, "title", item.title, sizeof(item.title));
-        copy_field(root, "detail", item.detail, sizeof(item.detail));
-        copy_field(root, "artwork", item.artwork, sizeof(item.artwork));
-        copy_field(root, "releaseDate", item.release_date, sizeof(item.release_date));
+        bridge_copy_field(root, "id", item.id, sizeof(item.id));
+        bridge_copy_field(root, "title", item.title, sizeof(item.title));
+        bridge_copy_field(root, "detail", item.detail, sizeof(item.detail));
+        bridge_copy_field(root, "artwork", item.artwork, sizeof(item.artwork));
+        bridge_copy_field(root, "releaseDate", item.release_date, sizeof(item.release_date));
         item.duration_ms = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "durationMs"));
         item.playable = yyjson_get_bool(yyjson_obj_get(root, "playable"));
         ok = spotify_id_valid(item.id);
@@ -108,18 +89,12 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recGenerate(JNIEnv 
                                                                          jstring json) {
     (void)self;
 
-    if (!json) {
+    yyjson_doc *doc = bridge_json(env, json);
+
+    if (!doc) {
         return JNI_FALSE;
     }
 
-    const char *chars = (*env)->GetStringUTFChars(env, json, NULL);
-
-    if (!chars) {
-        return JNI_FALSE;
-    }
-
-    yyjson_doc *doc = yyjson_read(chars, strlen(chars), 0);
-    (*env)->ReleaseStringUTFChars(env, json, chars);
     yyjson_val *root = yyjson_doc_get_root(doc);
 
     if (!yyjson_is_obj(root)) {
@@ -189,8 +164,8 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recGenerate(JNIEnv 
         RecSeed *seed = &engine.seeds[engine.seed_count++];
         *seed = (RecSeed){.kind = (ItemKind)kind};
         copy_utf8(seed->id, sizeof(seed->id), sid);
-        copy_field(seed_obj, "title", seed->title, sizeof(seed->title));
-        copy_field(seed_obj, "detail", seed->detail, sizeof(seed->detail));
+        bridge_copy_field(seed_obj, "title", seed->title, sizeof(seed->title));
+        bridge_copy_field(seed_obj, "detail", seed->detail, sizeof(seed->detail));
         seed->year = (unsigned)yyjson_get_uint(yyjson_obj_get(seed_obj, "year"));
     }
 
@@ -217,12 +192,13 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recPinHome(JNIEnv *
                                                                         jstring title) {
     (void)self;
     char value[128];
-    return text(env, title, value, sizeof(value)) && app_rec_pin_home(value) ? JNI_TRUE : JNI_FALSE;
+    return bridge_text(env, title, value, sizeof(value)) && app_rec_pin_home(value) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_recSavePlaylist(JNIEnv *env, jobject self,
                                                                              jstring name) {
     (void)self;
     char value[128];
-    return text(env, name, value, sizeof(value)) && app_rec_save_playlist(value) ? JNI_TRUE : JNI_FALSE;
+    return bridge_text(env, name, value, sizeof(value)) && app_rec_save_playlist(value) ? JNI_TRUE
+                                                                                        : JNI_FALSE;
 }

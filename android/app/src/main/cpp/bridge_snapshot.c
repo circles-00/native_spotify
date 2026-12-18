@@ -1,21 +1,11 @@
 #include "bridge_internal.h"
-#include "android_host.h"
 #include "app.h"
-#include "canvas.h"
-#include "canvas_raster.h"
 #include "collection.h"
 #include "core.h"
 #include "friends.h"
 #include "lyrics.h"
-#include "platform.h"
-#include "shazam.h"
 #include "yyjson.h"
-
-#include <jni.h>
-#include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <time.h>
 
 static void add_item(yyjson_mut_doc *doc, yyjson_mut_val *array, const CatalogItem *item) {
@@ -379,11 +369,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
 
     size_t length = 0;
     char *json = yyjson_mut_write(doc, 0, &length);
-    jbyteArray result = json ? (*env)->NewByteArray(env, (jsize)length) : NULL;
-
-    if (result) {
-        (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (const jbyte *)json);
-    }
+    jbyteArray result = json ? bridge_bytes(env, json, (jsize)length) : NULL;
 
     free(json);
     yyjson_mut_doc_free(doc);

@@ -3,20 +3,13 @@
 #include "app.h"
 #include "canvas.h"
 #include "canvas_raster.h"
-#include "collection.h"
 #include "core.h"
-#include "friends.h"
-#include "lyrics.h"
 #include "platform.h"
 #include "shazam.h"
 #include "yyjson.h"
-
-#include <jni.h>
 #include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 static pthread_mutex_t start_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool started;
@@ -32,7 +25,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-bool text(JNIEnv *env, jstring source, char *out, size_t capacity) {
+bool bridge_text(JNIEnv *env, jstring source, char *out, size_t capacity) {
     out[0] = 0;
 
     if (!source) {
@@ -45,8 +38,8 @@ bool text(JNIEnv *env, jstring source, char *out, size_t capacity) {
         return false;
     }
 
-    size_t length = strlen(chars);
-    bool fits = length < capacity;
+    const size_t length = strlen(chars);
+    const bool fits = length < capacity;
 
     if (fits) {
         memcpy(out, chars, length + 1);
@@ -54,6 +47,42 @@ bool text(JNIEnv *env, jstring source, char *out, size_t capacity) {
 
     (*env)->ReleaseStringUTFChars(env, source, chars);
     return fits;
+}
+
+yyjson_doc *bridge_json(JNIEnv *env, jstring source) {
+    if (!source) {
+        return NULL;
+    }
+
+    const char *chars = (*env)->GetStringUTFChars(env, source, NULL);
+
+    if (!chars) {
+        return NULL;
+    }
+
+    yyjson_doc *doc = yyjson_read(chars, strlen(chars), 0);
+    (*env)->ReleaseStringUTFChars(env, source, chars);
+    return doc;
+}
+
+jbyteArray bridge_bytes(JNIEnv *env, const char *data, jsize length) {
+    jbyteArray result = (*env)->NewByteArray(env, length);
+
+    if (result) {
+        (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)data);
+    }
+
+    return result;
+}
+
+static jintArray pixel_array(JNIEnv *env, const uint32_t *pixels, jsize count) {
+    jintArray result = (*env)->NewIntArray(env, count);
+
+    if (result) {
+        (*env)->SetIntArrayRegion(env, result, 0, count, (const jint *)pixels);
+    }
+
+    return result;
 }
 
 static void wake(void) {
@@ -65,7 +94,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_start(JNIEnv *env, 
     (void)self;
     char path[PLATFORM_PATH_CAPACITY];
 
-    if (!text(env, directory, path, sizeof(path))) {
+    if (!bridge_text(env, directory, path, sizeof(path))) {
         return JNI_FALSE;
     }
 
@@ -100,7 +129,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setClientId(JNIEnv 
     (void)self;
     char value[64];
 
-    if (!text(env, client_id, value, sizeof(value))) {
+    if (!bridge_text(env, client_id, value, sizeof(value))) {
         return JNI_FALSE;
     }
 
@@ -115,13 +144,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_accessToken(JNIEn
         return NULL;
     }
 
-    jsize length = (jsize)strlen(token);
-    jbyteArray result = (*env)->NewByteArray(env, length);
-
-    if (result) {
-        (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)token);
-    }
-
+    jbyteArray result = bridge_bytes(env, token, (jsize)strlen(token));
     platform_wipe(token, sizeof(token));
     return result;
 }
@@ -138,41 +161,35 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_refresh(JNIEnv *env, jo
     app_action(ACTION_REFRESH);
 }
 
-void copy_field(yyjson_val *object, const char *key, char *out, size_t capacity) {
+void bridge_copy_field(yyjson_val *object, const char *key, char *out, size_t capacity) {
     const char *value = yyjson_get_str(yyjson_obj_get(object, key));
     copy_utf8(out, capacity, value ? value : "");
 }
 
-bool item_from_json(JNIEnv *env, jstring source, CatalogItem *item) {
+bool bridge_item_from_json(JNIEnv *env, jstring source, CatalogItem *item) {
     *item = (CatalogItem){0};
 
-    if (!source) {
+    yyjson_doc *doc = bridge_json(env, source);
+
+    if (!doc) {
         return false;
     }
 
-    const char *chars = (*env)->GetStringUTFChars(env, source, NULL);
-
-    if (!chars) {
-        return false;
-    }
-
-    yyjson_doc *doc = yyjson_read(chars, strlen(chars), 0);
-    (*env)->ReleaseStringUTFChars(env, source, chars);
     yyjson_val *root = yyjson_doc_get_root(doc);
     int64_t kind = yyjson_get_sint(yyjson_obj_get(root, "kind"));
     bool ok = yyjson_is_obj(root) && kind >= ITEM_TRACK && kind <= ITEM_ARTIST;
 
     if (ok) {
         item->kind = (ItemKind)kind;
-        copy_field(root, "id", item->id, sizeof(item->id));
-        copy_field(root, "title", item->title, sizeof(item->title));
-        copy_field(root, "detail", item->detail, sizeof(item->detail));
-        copy_field(root, "artwork", item->artwork, sizeof(item->artwork));
-        copy_field(root, "artistId", item->artist_id, sizeof(item->artist_id));
-        copy_field(root, "albumId", item->album_id, sizeof(item->album_id));
-        copy_field(root, "albumTitle", item->album_title, sizeof(item->album_title));
-        copy_field(root, "ownerId", item->owner_id, sizeof(item->owner_id));
-        copy_field(root, "albumType", item->album_type, sizeof(item->album_type));
+        bridge_copy_field(root, "id", item->id, sizeof(item->id));
+        bridge_copy_field(root, "title", item->title, sizeof(item->title));
+        bridge_copy_field(root, "detail", item->detail, sizeof(item->detail));
+        bridge_copy_field(root, "artwork", item->artwork, sizeof(item->artwork));
+        bridge_copy_field(root, "artistId", item->artist_id, sizeof(item->artist_id));
+        bridge_copy_field(root, "albumId", item->album_id, sizeof(item->album_id));
+        bridge_copy_field(root, "albumTitle", item->album_title, sizeof(item->album_title));
+        bridge_copy_field(root, "ownerId", item->owner_id, sizeof(item->owner_id));
+        bridge_copy_field(root, "albumType", item->album_type, sizeof(item->album_type));
         item->playable = yyjson_get_bool(yyjson_obj_get(root, "playable"));
         item->liked = yyjson_get_bool(yyjson_obj_get(root, "liked"));
         item->duration_ms = (unsigned)yyjson_get_uint(yyjson_obj_get(root, "durationMs"));
@@ -199,12 +216,7 @@ JNIEXPORT jintArray JNICALL Java_app_nativespotify_NativeBrand_pixels(JNIEnv *jn
     }
 
     canvas_brand_icon_pixels((unsigned)size, pixels);
-    jintArray result = (*jni)->NewIntArray(jni, (jsize)count);
-
-    if (result) {
-        (*jni)->SetIntArrayRegion(jni, result, 0, (jsize)count, (const jint *)pixels);
-    }
-
+    jintArray result = pixel_array(jni, pixels, (jsize)count);
     free(pixels);
     return result;
 }
@@ -246,19 +258,16 @@ JNIEXPORT jintArray JNICALL Java_app_nativespotify_NativeIcons_render(JNIEnv *jn
     RasterSurface surface = {
         .pixels = pixels, .width = side, .height = side, .clip = {0, 0, side, side}, .scale = scale};
     Canvas canvas = {.context = &surface, .box = icon_box, .path = icon_path, .ellipse = icon_ellipse};
-    canvas_icon(&canvas, (Icon)icon, (Rect){0.0f, 0.0f, size, size}, 0xffffff);
+    // Rasterize an alpha mask. Compose supplies the icon tint.
+    const uint32_t mask = UINT32_MAX >> 8;
+    canvas_icon(&canvas, (Icon)icon, (Rect){0.0f, 0.0f, size, size}, mask);
 
     for (size_t i = 0; i < count; ++i) {
-        uint32_t coverage = (pixels[i] >> 16) & 0xffu;
-        pixels[i] = (coverage << 24) | 0xffffffu;
+        uint32_t coverage = (pixels[i] >> 16) & UINT8_MAX;
+        pixels[i] = (coverage << 24) | mask;
     }
 
-    jintArray result = (*jni)->NewIntArray(jni, (jsize)count);
-
-    if (result) {
-        (*jni)->SetIntArrayRegion(jni, result, 0, (jsize)count, (const jint *)pixels);
-    }
-
+    jintArray result = pixel_array(jni, pixels, (jsize)count);
     free(pixels);
     return result;
 }

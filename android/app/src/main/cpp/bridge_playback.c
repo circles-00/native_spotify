@@ -1,68 +1,57 @@
 #include "bridge_internal.h"
 #include "android_host.h"
 #include "app.h"
-#include "canvas.h"
-#include "canvas_raster.h"
-#include "collection.h"
 #include "core.h"
 #include "friends.h"
 #include "lyrics.h"
-#include "platform.h"
-#include "shazam.h"
-#include "yyjson.h"
-
-#include <jni.h>
-#include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_play(JNIEnv *env, jobject self, jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_open_item(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_open_item(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playHistory(JNIEnv *env, jobject self,
                                                                          jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_play_search_history(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_play_search_history(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playUpcoming(JNIEnv *env, jobject self,
                                                                           jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_play_upcoming(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_play_upcoming(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_startRadio(JNIEnv *env, jobject self,
                                                                         jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_start_radio(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_start_radio(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_enqueue(JNIEnv *env, jobject self,
                                                                      jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_enqueue_item(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_enqueue_item(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_dequeue(JNIEnv *env, jobject self, jstring id) {
     (void)self;
     char value[23];
-    return text(env, id, value, sizeof(value)) && app_dequeue(value) ? JNI_TRUE : JNI_FALSE;
+    return bridge_text(env, id, value, sizeof(value)) && app_dequeue(value) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playQueued(JNIEnv *env, jobject self,
                                                                         jstring id) {
     (void)self;
     char value[23];
-    return text(env, id, value, sizeof(value)) && app_play_queued(value) ? JNI_TRUE : JNI_FALSE;
+    return bridge_text(env, id, value, sizeof(value)) && app_play_queued(value) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_clearQueue(JNIEnv *env, jobject self) {
@@ -171,7 +160,8 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_seekLyric(JNIEnv *e
                                                                        jint position) {
     (void)self;
     char value[128];
-    return position >= 0 && text(env, uri, value, sizeof(value)) && app_seek_lyric(value, (unsigned)position)
+    return position >= 0 && bridge_text(env, uri, value, sizeof(value)) &&
+                   app_seek_lyric(value, (unsigned)position)
                ? JNI_TRUE
                : JNI_FALSE;
 }
@@ -202,7 +192,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_transferTo(JNIEnv *
     View *view = malloc(sizeof(*view));
     int index = -1;
 
-    if (!view || !text(env, id, value, sizeof(value)) || !value[0]) {
+    if (!view || !bridge_text(env, id, value, sizeof(value)) || !value[0]) {
         free(view);
         return JNI_FALSE;
     }

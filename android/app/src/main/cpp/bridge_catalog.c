@@ -1,29 +1,14 @@
 #include "bridge_internal.h"
-#include "android_host.h"
 #include "app.h"
-#include "canvas.h"
-#include "canvas_raster.h"
 #include "collection.h"
 #include "core.h"
-#include "friends.h"
-#include "lyrics.h"
-#include "platform.h"
-#include "shazam.h"
-#include "yyjson.h"
-
-#include <jni.h>
-#include <pthread.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_search(JNIEnv *env, jobject self, jstring query,
                                                                     jint filter) {
     (void)self;
     char value[SEARCH_CAPACITY];
 
-    if (filter < SEARCH_ALL || filter > SEARCH_PLAYLISTS || !text(env, query, value, sizeof(value))) {
+    if (filter < SEARCH_ALL || filter > SEARCH_PLAYLISTS || !bridge_text(env, query, value, sizeof(value))) {
         return JNI_FALSE;
     }
 
@@ -44,7 +29,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_open(JNIEnv *env, j
     CatalogItem item;
     BrowseRequest request;
 
-    if (!item_from_json(env, json, &item) || !item_browse_request(&item, &request)) {
+    if (!bridge_item_from_json(env, json, &item) || !item_browse_request(&item, &request)) {
         return JNI_FALSE;
     }
 
@@ -55,28 +40,28 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_toggleLike(JNIEnv *
                                                                         jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_toggle_song_like(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_toggle_song_like(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_artistLikes(JNIEnv *env, jobject self,
                                                                          jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_browse_artist_likes(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_browse_artist_likes(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_songRadio(JNIEnv *env, jobject self,
                                                                        jstring json) {
     (void)self;
     CatalogItem item;
-    return item_from_json(env, json, &item) && app_browse_song_radio(&item) ? JNI_TRUE : JNI_FALSE;
+    return bridge_item_from_json(env, json, &item) && app_browse_song_radio(&item) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_historyAdd(JNIEnv *env, jobject self, jstring json) {
     (void)self;
     CatalogItem item;
 
-    if (item_from_json(env, json, &item)) {
+    if (bridge_item_from_json(env, json, &item)) {
         app_search_history_add(&item);
     }
 }
@@ -86,7 +71,7 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_historyRemove(JNIEnv *e
     (void)self;
     char value[23];
 
-    if (text(env, id, value, sizeof(value)) && spotify_id_valid(value)) {
+    if (bridge_text(env, id, value, sizeof(value)) && spotify_id_valid(value)) {
         app_search_history_remove(value);
     }
 }
@@ -101,7 +86,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_discography(JNIEnv 
                                                                          jstring group) {
     (void)self;
     char value[16];
-    return text(env, group, value, sizeof(value)) && app_filter_discography(value[0] ? value : NULL)
+    return bridge_text(env, group, value, sizeof(value)) && app_filter_discography(value[0] ? value : NULL)
                ? JNI_TRUE
                : JNI_FALSE;
 }
@@ -122,7 +107,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_filter(JNIEnv *env,
                                                                     jstring query) {
     (void)self;
     char value[SEARCH_CAPACITY];
-    return text(env, query, value, sizeof(value)) && app_list_filter(value) ? JNI_TRUE : JNI_FALSE;
+    return bridge_text(env, query, value, sizeof(value)) && app_list_filter(value) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_loadMore(JNIEnv *env, jobject self) {
@@ -149,13 +134,12 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_libraryFilter(JNIEnv *e
     (void)self;
     char value[128];
 
-    if (text(env, query, value, sizeof(value))) {
+    if (bridge_text(env, query, value, sizeof(value))) {
         app_library_filter(value);
     }
 }
 
-JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_librarySort(JNIEnv *env, jobject self,
-                                                                     jint sort) {
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_librarySort(JNIEnv *env, jobject self, jint sort) {
     (void)env;
     (void)self;
 
@@ -185,7 +169,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistUpdate(JNIE
     char pid[23];
     char pname[128];
 
-    if (!text(env, id, pid, sizeof(pid)) || !text(env, name, pname, sizeof(pname))) {
+    if (!bridge_text(env, id, pid, sizeof(pid)) || !bridge_text(env, name, pname, sizeof(pname))) {
         return JNI_FALSE;
     }
 
@@ -196,7 +180,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistRemove(JNIE
                                                                             jstring id) {
     (void)self;
     char pid[23];
-    return text(env, id, pid, sizeof(pid)) && app_playlist_remove(pid) ? JNI_TRUE : JNI_FALSE;
+    return bridge_text(env, id, pid, sizeof(pid)) && app_playlist_remove(pid) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistAddTrack(JNIEnv *env, jobject self,
@@ -206,7 +190,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistAddTrack(JN
     char pid[23];
     char tid[23];
 
-    if (!text(env, playlist_id, pid, sizeof(pid)) || !text(env, track_id, tid, sizeof(tid))) {
+    if (!bridge_text(env, playlist_id, pid, sizeof(pid)) || !bridge_text(env, track_id, tid, sizeof(tid))) {
         return JNI_FALSE;
     }
 
@@ -220,7 +204,7 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistRemoveTrack
     char pid[23];
     char tid[23];
 
-    if (!text(env, playlist_id, pid, sizeof(pid)) || !text(env, track_id, tid, sizeof(tid))) {
+    if (!bridge_text(env, playlist_id, pid, sizeof(pid)) || !bridge_text(env, track_id, tid, sizeof(tid))) {
         return JNI_FALSE;
     }
 
