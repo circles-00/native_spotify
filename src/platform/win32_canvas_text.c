@@ -1,12 +1,9 @@
 #include "win32_canvas_internal.h"
-#include "artwork_cache.h"
 #include "core.h"
 #include "embedded_fonts.h"
 
 #include <limits.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <wchar.h>
 
 #define TEXT_BATCH_LIMIT 256
@@ -78,6 +75,11 @@ static void intersect_active_clips(const WindowsCanvas *backend, HRGN target, fl
     }
 }
 
+static HRGN scaled_clip_region(RECT clip, float ratio) {
+    return CreateRectRgn(floor_int((float)clip.left * ratio), floor_int((float)clip.top * ratio),
+                         ceil_int((float)clip.right * ratio), ceil_int((float)clip.bottom * ratio));
+}
+
 void win32_occlude_text(WindowsCanvas *backend, Rect rect, float radius) {
     if (!backend->text_target || !backend->text_batch->count) {
         return;
@@ -93,9 +95,8 @@ void win32_occlude_text(WindowsCanvas *backend, Rect rect, float radius) {
         return;
     }
 
-    float ratio = scale / backend->scale;
-    HRGN visible = CreateRectRgn(floor_int((float)clip.left * ratio), floor_int((float)clip.top * ratio),
-                                 ceil_int((float)clip.right * ratio), ceil_int((float)clip.bottom * ratio));
+    const float ratio = scale / backend->scale;
+    HRGN visible = scaled_clip_region(clip, ratio);
     CombineRgn(region, region, visible, RGN_AND);
     intersect_active_clips(backend, region, scale);
 
@@ -106,6 +107,18 @@ void win32_occlude_text(WindowsCanvas *backend, Rect rect, float radius) {
 
     DeleteObject(visible);
     DeleteObject(region);
+}
+
+void win32_clear_fonts(WindowsCanvas *backend) {
+    for (unsigned i = 0; i < ARRAYSIZE(backend->fonts); ++i) {
+        for (unsigned weight = 0; weight < ARRAYSIZE(backend->fonts[i]); ++weight) {
+            if (backend->fonts[i][weight]) {
+                DeleteObject(backend->fonts[i][weight]);
+            }
+
+            backend->fonts[i][weight] = NULL;
+        }
+    }
 }
 
 static HFONT canvas_font(WindowsCanvas *backend, float size, bool bold) {
@@ -327,10 +340,8 @@ void win32_text(void *context, const char *value, Rect rect, float size, unsigne
         command->style = style;
         command->color = value_color;
 
-        float ratio = backend->text_target->scale / backend->scale;
-        command->clip =
-            CreateRectRgn(floor_int((float)clip.left * ratio), floor_int((float)clip.top * ratio),
-                          ceil_int((float)clip.right * ratio), ceil_int((float)clip.bottom * ratio));
+        const float ratio = backend->text_target->scale / backend->scale;
+        command->clip = scaled_clip_region(clip, ratio);
         intersect_active_clips(backend, command->clip, backend->text_target->scale);
         return;
     }

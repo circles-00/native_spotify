@@ -43,11 +43,11 @@ static inline COLORREF color(Color value) {
     return RGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
 }
 
-static inline int pixel(WindowsCanvas *backend, float value) {
+static inline int pixel(const WindowsCanvas *backend, float value) {
     return (int)(value * backend->scale + 0.5f);
 }
 
-static inline RECT bounds(WindowsCanvas *backend, Rect rect) {
+static inline RECT bounds(const WindowsCanvas *backend, Rect rect) {
     return (RECT){pixel(backend, rect.x), pixel(backend, rect.y), pixel(backend, rect.x + rect.w),
                   pixel(backend, rect.y + rect.h)};
 }
@@ -55,6 +55,7 @@ static inline RECT bounds(WindowsCanvas *backend, Rect rect) {
 void win32_occlude_text(WindowsCanvas *backend, Rect rect, float radius);
 void win32_text(void *context, const char *value, Rect rect, float size, unsigned style, Color value_color);
 float win32_measure(void *context, const char *value, float size);
+void win32_clear_fonts(WindowsCanvas *backend);
 void win32_discard_text(WindowsCanvas *backend);
 bool win32_retain(void *context, Rect rect);
 void win32_replay(void *context, Rect rect, float opacity);

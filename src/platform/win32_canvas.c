@@ -1,13 +1,5 @@
 #include "win32_canvas_internal.h"
 #include "artwork_cache.h"
-#include "core.h"
-#include "embedded_fonts.h"
-
-#include <limits.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
 
 static bool dib_surface(const WindowsCanvas *backend, RasterSurface *surface) {
     if (!backend->pixels) {
@@ -81,7 +73,7 @@ static void gradient(void *context, Rect rect, float radius, Color top, Color bo
     }
 }
 
-static HPEN pen(WindowsCanvas *backend, float width, Color value) {
+static HPEN pen(const WindowsCanvas *backend, float width, Color value) {
     LOGBRUSH brush = {BS_SOLID, color(value), 0};
     unsigned thickness = (unsigned)pixel(backend, width);
     return ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, thickness ? thickness : 1,
@@ -210,14 +202,7 @@ static void unclip(void *context) {
 
 void windows_canvas_begin(WindowsCanvas *backend, const WindowsBuffer *buffer, float scale, Canvas *canvas) {
     if (backend->scale != scale) {
-        for (unsigned size = 0; size < 80; ++size) {
-            for (unsigned weight = 0; weight < 2; ++weight) {
-                if (backend->fonts[size][weight]) {
-                    DeleteObject(backend->fonts[size][weight]);
-                    backend->fonts[size][weight] = NULL;
-                }
-            }
-        }
+        win32_clear_fonts(backend);
     }
 
     backend->paint = buffer->dc;
@@ -226,6 +211,6 @@ void windows_canvas_begin(WindowsCanvas *backend, const WindowsBuffer *buffer, f
     backend->height = buffer->height;
     backend->scale = scale;
     backend->clip_depth = 0;
-    *canvas = (Canvas){backend, box,  gradient, win32_text,   path,   ellipse, win32_measure,
+    *canvas = (Canvas){backend, box,  gradient, win32_text,   path,         ellipse,      win32_measure,
                        image,   clip, unclip,   win32_retain, win32_replay, win32_release};
 }

@@ -1,13 +1,6 @@
 #include "win32_canvas_internal.h"
-#include "artwork_cache.h"
-#include "core.h"
-#include "embedded_fonts.h"
 
-#include <limits.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
 
 void win32_release(void *context) {
     WindowsCanvas *backend = context;
@@ -159,16 +152,7 @@ void windows_canvas_destroy(WindowsCanvas *backend) {
     }
 
     win32_release(backend);
-
-    for (unsigned i = 0; i < 80; ++i) {
-        for (unsigned weight = 0; weight < 2; ++weight) {
-            if (backend->fonts[i][weight]) {
-                DeleteObject(backend->fonts[i][weight]);
-            }
-
-            backend->fonts[i][weight] = NULL;
-        }
-    }
+    win32_clear_fonts(backend);
 }
 
 static bool resize_frame(WindowsCanvas *backend, HDC destination, int width, int height) {
