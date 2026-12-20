@@ -13,9 +13,13 @@ void scene_record_route(Scene *scene, const SceneRoute *route) {
         scene->history_count = 1;
     }
 
-    const SceneRoute *current = &scene->history[scene->history_index];
+    SceneRoute *current = &scene->history[scene->history_index];
 
-    if (current->home == route->home &&
+    if (scene->home && current->home) {
+        current->home_offset = scene->main_scroll.offset;
+    }
+
+    if (current->home == route->home && current->home_page == route->home_page &&
         (route->home ||
          (current->kind == route->kind && current->filter == route->filter &&
           !strcmp(current->query, route->query) && !strcmp(current->item.id, route->item.id)))) {
@@ -50,6 +54,7 @@ void scene_open_section_query(Scene *scene, BrowseKind kind, const char *query) 
     }
 
     scene_record_route(scene, &route);
+    scene->category_list = false;
     scene->home = false;
     scene->last_click = HIT_NONE;
     scene->section = kind;
@@ -238,21 +243,16 @@ void scene_activate_navigation(Scene *scene, const View *view, HitId id) {
     case HIT_HOME_HISTORY:
         app_connect();
         return;
-    case HIT_HOME_ALBUMS:
-        scene_open_section(scene, BROWSE_SAVED_ALBUMS);
-        return;
-    case HIT_HOME_PLAYLISTS:
-        scene_open_section(scene, BROWSE_PLAYLISTS);
-        return;
     case HIT_TOP_HOME:
         scene->search_due = 0;
         app_action(ACTION_HOME);
 
-        if (scene->home && !scene->pending_browse) {
+        if (scene->home && !scene->home_page && !scene->pending_browse) {
             return;
         }
 
         scene_record_route(scene, &(SceneRoute){.home = true});
+        scene->home_page = 0;
         scene->home = true;
         scene->pending_browse = false;
         scene->main_scroll = (Scroll){0};

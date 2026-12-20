@@ -819,6 +819,38 @@ static TEST_NOINLINE void test_like_status_before_scan(void) {
     app_reset_session();
 }
 
+static TEST_NOINLINE void test_playlist_open_fills_missing_cover(void) {
+    CatalogItem owned = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij07", .title = "Owned"};
+    snprintf(owned.artwork, sizeof(owned.artwork), "https://i.scdn.co/image/owned");
+
+    platform_lock();
+    CatalogItem *previous = app_state.playlists;
+    unsigned previous_count = app_state.view.playlists.count;
+    CatalogItem library[1] = {owned};
+    app_state.playlists = library;
+    app_state.view.playlists.count = 1;
+    platform_unlock();
+
+    // NOTE: Shares and friend activity open playlists by id and title only.
+    Job job = {.action = ACTION_BROWSE, .browse = {.kind = BROWSE_PLAYLIST_TRACKS, .title = "Owned"}};
+    snprintf(job.browse.id, sizeof(job.browse.id), "%s", owned.id);
+    app_begin_browse(job);
+
+    platform_lock();
+    CHECK(!strcmp(app_state.view.list.request.artwork, owned.artwork));
+    platform_unlock();
+
+    snprintf(job.browse.artwork, sizeof(job.browse.artwork), "https://i.scdn.co/image/shared");
+    app_begin_browse(job);
+
+    platform_lock();
+    CHECK(!strcmp(app_state.view.list.request.artwork, "https://i.scdn.co/image/shared"));
+    app_state.playlists = previous;
+    app_state.view.playlists.count = previous_count;
+    app_state.view.list = (ListView){.selected = -1};
+    platform_unlock();
+}
+
 static TEST_NOINLINE void test_playlist_sort_filter_and_play(void) {
     BrowseRequest request = {.kind = BROWSE_PLAYLIST_TRACKS, .id = "0000000000000000000031", .title = "Mix"};
     BrowsePage page = {.count = 3, .limit = 3, .total = 3};
@@ -3904,6 +3936,72 @@ static TEST_NOINLINE void test_native_text_editing(void) {
     app_reset_session();
 }
 
+static TEST_NOINLINE void test_home_see_all(void) {
+    Scene scene;
+    scene_init(&scene);
+    View view = {.authenticated = true, .recent_count = 5};
+    view.library[1].count = 5;
+    view.library[2].count = 5;
+    HitId recent = (HitId)(HIT_HOME_ALL_FIRST + 5);
+    HitId playlists = (HitId)(HIT_HOME_ALL_FIRST + 6);
+    HitId albums = (HitId)(HIT_HOME_ALL_FIRST + 7);
+    HitId last = (HitId)(HIT_CARD_FIRST + 5 * HOME_SHELF_COLUMNS + BROWSE_PAGE_SIZE - 1);
+
+    scene_layout(&scene, &view, 1280, 1800);
+    CHECK(!scene.hits[recent].enabled && !scene.hits[playlists].enabled && !scene.hits[albums].enabled);
+
+    view.recent_count = 6;
+    view.library[1].count = 6;
+    view.library[2].count = 6;
+    scene_layout(&scene, &view, 1280, 1800);
+    CHECK(scene.hits[recent].enabled && scene.hits[playlists].enabled && scene.hits[albums].enabled);
+    Rect button = scene.hits[recent].rect;
+    CHECK(scene_hit(&scene, button.x + 8, button.y + 8) == recent);
+
+    view.recent_count = BROWSE_PAGE_SIZE;
+    scene_activate(&scene, &view, recent);
+    scene_layout(&scene, &view, 1280, 1800);
+    Rect card = scene.hits[last].rect;
+    CHECK(card.h > card.w);
+    Rect grid = scene.hits[HIT_CATEGORY_GRID].rect;
+    Rect toggle = scene.hits[HIT_CATEGORY_LIST].rect;
+    CHECK(grid.x + grid.w <= toggle.x);
+    CHECK(scene_hit(&scene, grid.x + 12, grid.y + 12) == HIT_CATEGORY_GRID);
+    CHECK(scene_hit(&scene, toggle.x + 12, toggle.y + 12) == HIT_CATEGORY_LIST);
+
+    scene_activate(&scene, &view, HIT_CATEGORY_LIST);
+    scene_layout(&scene, &view, 1280, 1800);
+    Rect row = scene.hits[last].rect;
+    CHECK(row.w > card.w && row.h == 64);
+    CHECK(scene.hits[last].enabled && scene_hit(&scene, row.x + 10, row.y + 10) == last);
+    CHECK(scene_home_item(&view, last - HIT_CARD_FIRST) == &view.recent[BROWSE_PAGE_SIZE - 1]);
+    CHECK(!scene.hits[playlists].enabled && !scene.hits[HIT_HOME_QUICK_FIRST].enabled);
+
+    scene_activate(&scene, &view, HIT_BACK);
+    copy_utf8(view.library[2].items[0].owner_id, sizeof(view.library[2].items[0].owner_id), "spotify");
+    copy_utf8(view.library[2].items[0].title, sizeof(view.library[2].items[0].title), "Release Radar");
+    scene_layout(&scene, &view, 1280, 1800);
+    CHECK(!scene.hits[last].enabled && !scene.hits[playlists].enabled);
+    CHECK(scene.hits[recent].enabled);
+
+    view.daily_mix_count = 6;
+    view.discover_mix_count = 12;
+    scene_layout(&scene, &view, 1280, 1800);
+    CHECK(scene.hits[HIT_HOME_ALL_FIRST + 1].enabled && scene.hits[HIT_HOME_ALL_FIRST + 2].enabled);
+
+    scene_activate(&scene, &view, (HitId)(HIT_HOME_ALL_FIRST + 2));
+    scene_layout(&scene, &view, 1280, 1800);
+    CHECK(!scene.category_list);
+    CHECK(scene.hits[HIT_CARD_FIRST + 2 * HOME_SHELF_COLUMNS + 11].enabled);
+
+    scene_activate(&scene, &view, HIT_CATEGORY_LIST);
+    scene_layout(&scene, &view, 1280, 1800);
+    scene_activate(&scene, &view, HIT_CATEGORY_GRID);
+    scene_layout(&scene, &view, 1280, 1800);
+    CHECK(scene.hits[HIT_CARD_FIRST + 2 * HOME_SHELF_COLUMNS + 11].rect.h > 64);
+    CHECK(!scene.hits[HIT_CARD_FIRST + HOME_SHELF_COLUMNS].enabled);
+}
+
 static TEST_NOINLINE void test_compact_library_and_home(void) {
     Scene scene;
     scene_init(&scene);
@@ -4521,12 +4619,14 @@ int main(void) {
     test_optimistic_likes();
     test_playlist_add_feedback();
     test_like_status_before_scan();
+    test_playlist_open_fills_missing_cover();
     test_playlist_sort_filter_and_play();
     test_devices_panel_and_badge();
     test_app_managed_queue();
     test_playlist_queue_and_cache();
     test_song_radio_and_art_play();
     test_playlist_sorting_and_settings();
+    test_home_see_all();
     test_compact_library_and_home();
     test_status_notice();
     test_rejected_song_search();

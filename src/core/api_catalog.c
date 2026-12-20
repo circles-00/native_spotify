@@ -319,9 +319,15 @@ bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPa
     return ok;
 }
 
-bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity) {
+bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity,
+                               char artwork[ARTWORK_URL_CAPACITY]) {
     char url[160];
-    snprintf(url, sizeof(url), "https://api.spotify.com/v1/playlists/%s?fields=snapshot_id", id);
+    const char *fields = artwork ? "snapshot_id,images" : "snapshot_id";
+    snprintf(url, sizeof(url), "https://api.spotify.com/v1/playlists/%s?fields=%s", id, fields);
+
+    if (artwork) {
+        artwork[0] = 0;
+    }
 
     if (!spotify_id_valid(id) || (is_spotify_curated_playlist(id) && use_bridge_for_generated(spotify)) ||
         !spotify_ensure_token(spotify)) {
@@ -335,11 +341,16 @@ bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size
     }
 
     yyjson_doc *doc = yyjson_read(response.body, strlen(response.body), 0);
-    const char *snapshot = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(doc), "snapshot_id"));
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    const char *snapshot = yyjson_get_str(yyjson_obj_get(root, "snapshot_id"));
     bool ok = snapshot && snapshot[0] && strlen(snapshot) < capacity;
 
     if (ok) {
         snprintf(out, capacity, "%s", snapshot);
+    }
+
+    if (artwork) {
+        artwork_url_parse(yyjson_obj_get(root, "images"), artwork);
     }
 
     yyjson_doc_free(doc);

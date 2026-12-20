@@ -4,7 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,6 +54,8 @@ internal fun AppDrawer(
     core: CoreState,
     screen: String,
     drawerOpen: Boolean,
+    messages: Messages,
+    showMessages: (Conversation?, Boolean) -> Unit,
     closeDrawer: () -> Unit,
     push: (Destination) -> Unit,
     navigate: (String) -> Unit,
@@ -59,7 +64,7 @@ internal fun AppDrawer(
     overlays: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val drawerWidth = 292.dp
+    val drawerWidth = (LocalConfiguration.current.screenWidthDp.dp * 0.9f).coerceAtMost(384.dp)
     val drawerPx = with(LocalDensity.current) { drawerWidth.toPx() }
     val drawerScope = rememberCoroutineScope()
     val drawerAnim = remember { Animatable(0f) }
@@ -117,6 +122,7 @@ internal fun AppDrawer(
                     }
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(top = 12.dp),
             ) {
                 Row(
@@ -202,6 +208,10 @@ internal fun AppDrawer(
                         onCancelConnect = Core::friendsCancelLogin,
                         onRefresh = Core::friendsRefresh,
                     )
+                }
+
+                if (core.friends.available && core.friends.connected) {
+                    MessagesDrawer(messages, core.friends, showMessages)
                 }
 
                 Spacer(Modifier.weight(1f))

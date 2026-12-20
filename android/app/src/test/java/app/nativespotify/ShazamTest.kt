@@ -71,9 +71,39 @@ class ShazamTest {
     }
 
     @Test
-    fun lateCheckpointsUseTrailingWindows() {
-        assertTrue(shazamCheckpoints.last().windowMs in 8_000..11_000)
+    fun limitRequestsAndKeepFullCaptureForLastAttempt() {
+        assertEquals(3, shazamCheckpoints.size)
+        assertTrue(shazamCheckpoints[1].windowMs in 8_000..11_000)
+        assertEquals(SHAZAM_LISTEN_MS, shazamCheckpoints.last().minMs)
+        assertEquals(0, shazamCheckpoints.last().windowMs)
         assertEquals(0, shazamCheckpoints.first().windowMs)
+    }
+
+    @Test
+    fun emptyMatchesRespectServerDelayWhileRecordingContinues() {
+        val timing = ShazamTiming()
+        timing.record(parseShazamOutcome("""{"matches":[],"retryms":5000}"""), 1_400L)
+        assertEquals(1_200L, timing.waitMs(5_200L))
+        assertEquals(0L, timing.waitMs(6_400L))
+        assertFalse(timing.isLimited(5_200L))
+
+        timing.record(ShazamApiOutcome(retryMs = 9_000), 7_000L)
+        assertEquals(2_800L, timing.waitMs(13_200L))
+        assertEquals(0L, timing.waitMs(16_000L))
+    }
+
+    @Test
+    fun rateLimitsSurviveRestartAndRespectLongerRetryHeaders() {
+        val timing = ShazamTiming()
+        val retry = retryAfterMs("60", 0L)
+        timing.record(ShazamApiOutcome(rateLimited = true, retryMs = 5000, retryAfterMs = retry), 200L)
+        assertTrue(timing.isLimited(60_199L))
+        assertFalse(timing.isLimited(60_200L))
+        assertEquals(60_000L, retryAfterMs("Thu, 1 Jan 1970 00:01:00 GMT", 0L))
+        assertEquals(0L, retryAfterMs("invalid", 0L))
+
+        timing.record(ShazamApiOutcome(rateLimited = true), 61_000L)
+        assertTrue(timing.isLimited(90_999L))
     }
 
     @Test

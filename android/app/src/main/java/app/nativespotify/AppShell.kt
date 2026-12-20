@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +91,12 @@ internal fun ComponentActivity.Shell(
     val top = stack(tab).lastOrNull()
     val screen = top?.screen.orEmpty()
 
+    val messages = key(core.session, core.friends.connected, core.authenticated) {
+        val scope = rememberCoroutineScope()
+        remember { Messages(core.session, scope) }
+    }
+    val insideChat = screen == "Messages" && (messages.chat != null || messages.composer != null)
+
     fun replayRoot(name: String) {
         if (name == "Search" && query.isNotBlank() && spotifyUri(query) == null) {
             Core.search(query.trim(), filter)
@@ -120,6 +131,11 @@ internal fun ComponentActivity.Shell(
     }
 
     fun back() {
+        if (insideChat) {
+            messages.open()
+            return
+        }
+
         backNav = true
         val entries = stack(tab)
 
@@ -180,6 +196,22 @@ internal fun ComponentActivity.Shell(
         if (bannerMatch != null) {
             delay(5_500)
             ShazamController.clearBanner()
+        }
+    }
+
+    val watchingMessages = (drawerOpen || screen == "Messages") && core.authenticated &&
+        core.friends.connected && !playerOpen
+
+    LaunchedEffect(watchingMessages, messages, messages.refresh, drawerOpen) {
+        if (watchingMessages) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                do {
+                    messages.load()
+
+                    if (messages.chat == null || messages.error.isNotEmpty()) break
+                    delay(5_000)
+                } while (true)
+            }
         }
     }
 
@@ -313,7 +345,12 @@ internal fun ComponentActivity.Shell(
     }
 
     AppDrawer(
-        core, screen, drawerOpen,
+        core, screen, drawerOpen, messages,
+        showMessages = { chat, compose ->
+            drawerOpen = false
+            messages.open(chat, if (compose) "New message" else null)
+            navigate("Messages")
+        },
         closeDrawer = { drawerOpen = false },
         push = ::push,
         navigate = ::navigate,
@@ -364,7 +401,7 @@ internal fun ComponentActivity.Shell(
             SideEffect { backNav = false }
             val density = LocalDensity.current
 
-            AnimatedContent(Nav(tab, screen, stack(tab).size), Modifier.fillMaxSize().padding(insets).graphicsLayer {
+            AnimatedContent(Nav(tab, screen, stack(tab).size), Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).graphicsLayer {
                 val shrink = 1f - 0.08f * backProgress
                 scaleX = shrink
                 scaleY = shrink
@@ -379,6 +416,20 @@ internal fun ComponentActivity.Shell(
                 }
 
                 val page = frozen.state
+
+                if (nav.screen == "Messages") {
+                    MessagesScreen(messages, page.friends, page.profile, ::back) { media ->
+                        val item = media.item()
+
+                        when {
+                            item == null -> CoreHost.openUrl(media.link)
+                            media.playable -> Core.play(item)
+                            else -> openItem(item)
+                        }
+                    }
+                    return@AnimatedContent
+                }
+                var listMode by rememberSaveable(nav) { mutableStateOf(false) }
 
                 Column(Modifier.fillMaxSize().background(Palette.body).statusBarsPadding()
                     .padding(horizontal = 16.dp)) {
@@ -399,6 +450,12 @@ internal fun ComponentActivity.Shell(
                         }
                         Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                        if (nav.tab == "Home" && isHomeCategory(nav.screen)) {
+                            IconButton(onClick = { listMode = !listMode }) {
+                                CategoryViewIcon(showList = !listMode)
+                            }
+                        }
                     }
 
                     when (nav.screen) {
@@ -442,6 +499,9 @@ internal fun ComponentActivity.Shell(
                             else -> HomeScreen(
                                 core = page,
                                 list = homeList,
+                                category = nav.screen,
+                                listMode = listMode,
+                                seeAll = { push(homeCategoryDestination(it)) },
                                 openLiked = { push(Destination("Collection", "browse:${BuildConfig.BROWSE_SAVED_TRACKS}")) },
                                 open = ::openItem,
                                 // NOTE: Spotify's own mixes are playlists; built-in mixes are seed radios.

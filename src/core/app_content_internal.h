@@ -20,8 +20,8 @@ bool content_cache_path(char path[PLATFORM_PATH_CAPACITY], const char *filename)
 const char *content_json_str(yyjson_val *obj, const char *key);
 bool content_load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *discover,
                                          unsigned *discover_count, CatalogItem *playlists,
-                                         unsigned *playlist_count, CatalogItem *tracks,
-                                         unsigned *track_count);
+                                         unsigned *playlist_count, CatalogItem *tracks, unsigned *track_count,
+                                         bool *legacy_mixes);
 void content_save_home_suggestions_cache(const CatalogItem *mixes, unsigned mix_count,
                                          const CatalogItem *discover, unsigned discover_count,
                                          const CatalogItem *playlists, unsigned playlist_count,

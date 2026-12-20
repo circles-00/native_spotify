@@ -179,6 +179,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->credits_open = false;
         scene->credits_scroll = (Scroll){0};
         scene->home_scroll = 0;
+        scene->home_page = 0;
         scene->search_scroll = 0;
         scene->main_scroll = (Scroll){0};
         scene->library_scroll = (Scroll){0};

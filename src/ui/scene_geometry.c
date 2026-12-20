@@ -254,10 +254,10 @@ HitId scene_hit(const Scene *scene, float x, float y) {
     }
 
     for (int i = HIT_HISTORY_FIRST - 1; i > 0; i -= 1) {
-        bool home_result = (i >= HIT_HOME_QUICK_FIRST && i <= HIT_HOME_PLAYLISTS) ||
+        bool home_result = (i >= HIT_HOME_QUICK_FIRST && i <= HIT_HOME_ALL_LAST) ||
                            (i >= HIT_CARD_FIRST && i <= HIT_CARD_LAST);
 
-        if (scene->home && home_result && !scene_contains(scene->content, x, y)) {
+        if (((scene->home && home_result) || i == HIT_CATEGORY_GRID || i == HIT_CATEGORY_LIST) && !scene_contains(scene->content, x, y)) {
             continue;
         }
 

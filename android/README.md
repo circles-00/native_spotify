@@ -6,7 +6,7 @@ This is an ARM64 Android app with a Jetpack Compose UI, the shared C17 core (`sr
 
 Use JDK 17, Gradle 8.13, Android SDK 35, NDK 27.1.12297006, and CMake 3.22.1. Open `android/` in Android Studio or run `gradle :app:assembleDebug` from that directory. The APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
-To include **Listening Activity** and **Spotify radio**, first build `rust/spotify_bridge` for `aarch64-linux-android` (see [docs/BUILDING.md](../docs/BUILDING.md#spotify-bridge-optional)); `android/app/src/main/cpp/CMakeLists.txt` automatically links `rust/spotify_bridge/target/aarch64-linux-android/release/libspotify_bridge.a` when present.
+To include **Messages**, **Listening Activity** and **Spotify radio**, first build `rust/spotify_bridge` for `aarch64-linux-android` (see [docs/BUILDING.md](../docs/BUILDING.md#spotify-bridge-optional)); `android/app/src/main/cpp/CMakeLists.txt` automatically links `rust/spotify_bridge/target/aarch64-linux-android/release/libspotify_bridge.a` when present.
 
 Judge smoothness and animations with `gradle :app:assembleRelease` instead (`app/build/outputs/apk/release/app-release.apk`). Compose runs much slower in debug builds. The release build is shrunk with R8 and signed with your local debug key, so it installs over a debug install and keeps its data. It is still a local test build, not one for distribution.
 

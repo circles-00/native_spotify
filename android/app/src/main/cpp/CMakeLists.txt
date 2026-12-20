@@ -6,6 +6,7 @@ set(repo ${CMAKE_CURRENT_SOURCE_DIR}/../../../../..)
 
 add_library(native_spotify_android SHARED
     bridge.c
+    bridge_messages.c
     bridge_playback.c
     bridge_catalog.c
     bridge_recommend.c
@@ -63,6 +64,7 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/app_queue.c
     ${repo}/src/core/app_workers.c
     ${repo}/src/core/app_worker_lanes.c
+    ${repo}/src/core/app_messages.c
     ${repo}/src/core/app_worker_updates.c
     ${repo}/src/core/app_worker_player.c
     ${repo}/src/platform/loopback.c

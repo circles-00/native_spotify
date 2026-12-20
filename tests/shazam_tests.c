@@ -134,6 +134,27 @@ static void fill_pulsed_music(int16_t *pcm, size_t count, unsigned sample_rate, 
     }
 }
 
+static void test_time_spread_keeps_lags_independent(void) {
+    float *ring = calloc(SHAZAM_RING_SIZE * SHAZAM_FFT_HALF, sizeof(*ring));
+    CHECK(ring != NULL);
+
+    // A strong note immediately before wrap must not replace the quieter
+    // note three and six hops before the new frame.
+    float spectrum[SHAZAM_FFT_HALF] = {0};
+    spectrum[100] = 20.0f;
+    shazam_dsp_spread_time(ring, SHAZAM_RING_SIZE - 1u, spectrum);
+
+    spectrum[100] = 3.0f;
+    shazam_dsp_spread_time(ring, 0u, spectrum);
+
+    CHECK(ring[100] == 3.0f);
+    CHECK(ring[(SHAZAM_RING_SIZE - 1u) * SHAZAM_FFT_HALF + 100u] == 20.0f);
+    CHECK(ring[(SHAZAM_RING_SIZE - 3u) * SHAZAM_FFT_HALF + 100u] == 3.0f);
+    CHECK(ring[(SHAZAM_RING_SIZE - 6u) * SHAZAM_FFT_HALF + 100u] == 3.0f);
+
+    free(ring);
+}
+
 static void test_quiet_signal_peak_recovery(void) {
     // Low-level burst signal whose peak FFT powers fall in [1/64, 1.0].
     // Regression test ensuring val is clamped BEFORE log(), not log(val) after.
@@ -317,6 +338,7 @@ static void test_tail_flush_non_mutating_and_fast_early(void) {
 int main(void) {
     test_rfft_matches_dft();
     test_hpf_and_decimator();
+    test_time_spread_keeps_lags_independent();
     test_quiet_signal_peak_recovery();
     test_streaming_matches_oneshot();
     test_trailing_window_export();

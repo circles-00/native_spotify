@@ -152,6 +152,25 @@ static void finish_browse_locked(bool ok, const char *error) {
     }
 }
 
+// NOTE: Playlists opened from shares or friend activity arrive without a cover.
+static void publish_playlist_artwork(const Job *job, const char *artwork) {
+    platform_lock();
+
+    ListView *list = &app_state.view.list;
+    bool missing = browse_current_locked(job) && !list->request.artwork[0];
+
+    if (missing) {
+        copy_utf8(list->request.artwork, sizeof(list->request.artwork), artwork);
+        ++list->revision;
+    }
+
+    platform_unlock();
+
+    if (missing) {
+        app_wake();
+    }
+}
+
 static void handle_tracks(Spotify *spotify, const Job *job) {
     platform_lock();
 
@@ -180,8 +199,17 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
 
     platform_unlock();
 
+    char artwork[ARTWORK_URL_CAPACITY] = {0};
+    bool wants_artwork = playlist && !append && !request.artwork[0];
+
     if (playlist && !append) {
-        spotify_playlist_snapshot(spotify, request.id, snapshot, sizeof(snapshot));
+        spotify_playlist_snapshot(spotify, request.id, snapshot, sizeof(snapshot),
+                                  wants_artwork ? artwork : NULL);
+    }
+
+    if (artwork[0]) {
+        copy_utf8(request.artwork, sizeof(request.artwork), artwork);
+        publish_playlist_artwork(job, artwork);
     }
 
     if (validate && playlist && snapshot[0] && !strcmp(snapshot, cached_snapshot)) {
@@ -201,8 +229,9 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
 
     if (ok && playlist && !page->has_next && snapshot[0]) {
         char final_snapshot[128];
-        consistent = spotify_playlist_snapshot(spotify, request.id, final_snapshot, sizeof(final_snapshot)) &&
-                     !strcmp(snapshot, final_snapshot);
+        consistent =
+            spotify_playlist_snapshot(spotify, request.id, final_snapshot, sizeof(final_snapshot), NULL) &&
+            !strcmp(snapshot, final_snapshot);
     }
 
     platform_lock();

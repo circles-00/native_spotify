@@ -161,6 +161,24 @@ void shazam_dsp_rfft_2048(const ShazamDspTables *tables, const float *input, flo
     out_im[quarter] = -z_im[quarter];
 }
 
+void shazam_dsp_spread_time(float *ring, unsigned current, const float *spectrum) {
+    static const unsigned lags[] = {1u, 3u, 6u};
+
+    memcpy(ring + (size_t)current * SHAZAM_FFT_HALF, spectrum, SHAZAM_FFT_HALF * sizeof(*spectrum));
+
+    // Carrying a previous maximum between lags suppresses peaks at extra offsets.
+    for (size_t i = 0; i < sizeof(lags) / sizeof(lags[0]); ++i) {
+        unsigned slot = (current + SHAZAM_RING_SIZE - lags[i]) % SHAZAM_RING_SIZE;
+        float *earlier = ring + (size_t)slot * SHAZAM_FFT_HALF;
+
+        for (unsigned bin = 0; bin < SHAZAM_FFT_HALF; ++bin) {
+            if (spectrum[bin] > earlier[bin]) {
+                earlier[bin] = spectrum[bin];
+            }
+        }
+    }
+}
+
 float shazam_dsp_biquad_step(ShazamBiquad *state, const ShazamDspTables *tables, float x) {
     float y = tables->hpf_b0 * x + state->z1;
     state->z1 = tables->hpf_b1 * x - tables->hpf_a1 * y + state->z2;

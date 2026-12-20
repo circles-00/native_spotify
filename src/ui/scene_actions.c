@@ -316,6 +316,42 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         return;
     }
 
+    if (id == HIT_CATEGORY_GRID || id == HIT_CATEGORY_LIST) {
+        bool list = id == HIT_CATEGORY_LIST;
+
+        if (scene->category_list == list) {
+            return;
+        }
+
+        scene->category_list = list;
+        scene->main_scroll = (Scroll){0};
+        scene->first_row = 0;
+
+        if (scene->history_count) {
+            scene->history[scene->history_index].category_list = scene->category_list;
+        }
+
+        return;
+    }
+
+    if (id >= HIT_HOME_ALL_FIRST && id <= HIT_HOME_ALL_LAST) {
+        unsigned shelf = (unsigned)(id - HIT_HOME_ALL_FIRST);
+
+        if (shelf == 7) {
+            scene_open_section(scene, BROWSE_SAVED_ALBUMS);
+        } else if (shelf == 6 && !scene_home_made_for_you(view)) {
+            scene_open_section(scene, BROWSE_PLAYLISTS);
+        } else {
+            scene_record_route(scene, &(SceneRoute){.home = true, .home_page = shelf + 1});
+            scene->home_page = shelf + 1;
+            scene->category_list = false;
+            scene->main_scroll = (Scroll){0};
+            scene->entrance = 1;
+        }
+
+        return;
+    }
+
     if (id >= HIT_CARD_FIRST && id <= HIT_CARD_LAST) {
         unsigned card_index = (unsigned)(id - HIT_CARD_FIRST);
         const CatalogItem *item = scene_home_item(view, card_index);
@@ -382,11 +418,21 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
         }
 
         unsigned next = id == HIT_BACK ? scene->history_index - 1 : scene->history_index + 1;
+        if (scene->home) {
+            scene->history[scene->history_index].home_offset = scene->main_scroll.offset;
+        }
+
         const SceneRoute *route = &scene->history[next];
         scene->restoring_route = true;
 
         if (route->home) {
-            scene_activate(scene, view, HIT_TOP_HOME);
+            scene->home = true;
+            scene->pending_browse = false;
+            scene->search_due = 0;
+            scene->home_page = route->home_page;
+            scene->main_scroll = (Scroll){.offset = route->home_offset, .target = route->home_offset};
+            scene->retain_content = false;
+            scene->entrance = 1;
         } else if (route->kind == BROWSE_SEARCH) {
             copy_utf8(scene->query, sizeof(scene->query), route->query);
             scene->search_filter = route->filter;
@@ -407,6 +453,7 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
             scene_open_section(scene, route->kind);
         }
 
+        scene->category_list = route->category_list;
         scene->restoring_route = false;
         scene->history_index = next;
         return;

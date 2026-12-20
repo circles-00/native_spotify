@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.net.URLEncoder
@@ -16,25 +17,25 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.ConnectionPool
@@ -69,24 +70,7 @@ internal data class ShazamApiOutcome(
     val retryMs: Int? = null,
     val tagId: String? = null,
     val rateLimited: Boolean = false,
-)
-
-internal data class ShazamCheckpoint(
-    val minMs: Int,
-    val forceMs: Int,
-    val minPeaks: Int,
-    val windowMs: Int,
-)
-
-internal val shazamCheckpoints: List<ShazamCheckpoint> = listOf(
-    ShazamCheckpoint(minMs = 1_150, forceMs = 1_350, minPeaks = 10, windowMs = 0),
-    ShazamCheckpoint(minMs = 1_900, forceMs = 2_100, minPeaks = 1, windowMs = 0),
-    ShazamCheckpoint(minMs = 2_750, forceMs = 2_950, minPeaks = 1, windowMs = 0),
-    ShazamCheckpoint(minMs = 3_800, forceMs = 4_000, minPeaks = 1, windowMs = 0),
-    ShazamCheckpoint(minMs = 5_200, forceMs = 5_400, minPeaks = 1, windowMs = 0),
-    ShazamCheckpoint(minMs = 7_000, forceMs = 7_200, minPeaks = 1, windowMs = 0),
-    ShazamCheckpoint(minMs = 9_400, forceMs = 9_600, minPeaks = 1, windowMs = 8_000),
-    ShazamCheckpoint(minMs = 12_500, forceMs = 12_700, minPeaks = 1, windowMs = 10_000),
+    val retryAfterMs: Long = 0L,
 )
 
 private val mzStaticSizeRegex = Regex("/\\d+x\\d+([a-zA-Z]*\\.(?:jpg|jpeg|png|webp))(?=\\?|$)")
@@ -101,18 +85,6 @@ internal fun notificationArtworkUrl(artwork: String): String {
     }
 
     return artwork
-}
-
-internal fun isCheckpointReady(
-    checkpoint: ShazamCheckpoint,
-    processedMs: Int,
-    peakCount: Int,
-): Boolean {
-    if (processedMs < checkpoint.minMs) {
-        return false
-    }
-
-    return peakCount >= checkpoint.minPeaks || processedMs >= checkpoint.forceMs
 }
 
 internal fun parsePackedSignature(packed: String?): Pair<Int, String>? {
@@ -375,14 +347,12 @@ private data class CaptureProgress(
 internal object ShazamRecognizer {
     private const val RATE_48K = 48_000
     private const val RATE_16K = 16_000
-    private const val MAX_LISTEN_MS = 13_200
     private const val UNPROCESSED_GAIN = 4.0f
     private const val DEAD_UNPROCESSED_CHECK_MS = 450
-    private const val MAX_IN_FLIGHT_REQUESTS = 2
-    private const val WARMUP_COOLDOWN_MS = 25_000L
+    private val requestLock = Mutex()
+    private val timing = ShazamTiming()
 
     private val resolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lastWarmupMs = AtomicLong(0L)
 
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(4, 3, TimeUnit.MINUTES))
@@ -390,28 +360,6 @@ internal object ShazamRecognizer {
         .readTimeout(8, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
         .build()
-
-    fun warmConnection() {
-        val now = System.currentTimeMillis()
-        val prev = lastWarmupMs.get()
-        if (now - prev < WARMUP_COOLDOWN_MS) {
-            return
-        }
-        if (!lastWarmupMs.compareAndSet(prev, now)) {
-            return
-        }
-
-        resolveScope.launch {
-            runCatching {
-                val request = Request.Builder()
-                    .url("https://amp.shazam.com/")
-                    .head()
-                    .header("User-Agent", "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8 Build/UQ1A.240205.004)")
-                    .build()
-                client.newCall(request).execute().close()
-            }
-        }
-    }
 
     private fun prefetchNotificationArtwork(context: Context, match: ShazamMatch) {
         val url = notificationArtworkUrl(match.artwork)
@@ -485,7 +433,13 @@ internal object ShazamRecognizer {
         onState: (ShazamUiState) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val startedAtMs = System.currentTimeMillis()
-        warmConnection()
+        val startElapsed = SystemClock.elapsedRealtime()
+        val limitedMessage = "Shazam is limiting requests. Please try again later."
+
+        if (requestLock.withLock { timing.isLimited(SystemClock.elapsedRealtime()) }) {
+            onState(ShazamUiState(ShazamPhase.Error, message = limitedMessage))
+            return@withContext
+        }
 
         val initialSetup: CaptureSetup = openCapture(context, allowUnprocessed = true) ?: run {
             onState(ShazamUiState(ShazamPhase.Error, message = "Microphone unavailable on this device."))
@@ -503,10 +457,10 @@ internal object ShazamRecognizer {
         val stateLock = Any()
         val sessionRef = AtomicReference(initialSession)
         val recorderRef = AtomicReference(initialSetup.recorder)
-        val inFlightCount = AtomicInteger(0)
+        val matching = AtomicBoolean(false)
         val lastLevel = AtomicReference(0.05f)
         val matchedRef = AtomicReference<ShazamMatch?>(null)
-        val rateLimitedUntilMs = AtomicLong(0L)
+        var throttled = false
         val activeCalls = CopyOnWriteArrayList<Call>()
         val progressFlow = MutableStateFlow(CaptureProgress())
         val sessionUuid = UUID.randomUUID().toString().uppercase(Locale.US)
@@ -584,144 +538,121 @@ internal object ShazamRecognizer {
                             val level = (rms * 5.5f).coerceIn(0f, 1f)
                             lastLevel.set(level)
 
-                            val phase = if (inFlightCount.get() > 0) ShazamPhase.Matching else ShazamPhase.Listening
+                            val phase = if (matching.get()) ShazamPhase.Matching else ShazamPhase.Listening
                             val msg = if (phase == ShazamPhase.Matching) "Matching song…" else "Listening for music…"
                             emitWhileRunning(ShazamUiState(phase, amplitude = level, message = msg))
 
                             progressFlow.value = CaptureProgress(
                                 sampleMs = sampleMs,
                                 peakCount = peaks,
-                                finished = sampleMs >= MAX_LISTEN_MS,
+                                finished = sampleMs >= SHAZAM_LISTEN_MS,
                             )
 
-                            if (sampleMs >= MAX_LISTEN_MS) {
+                            if (sampleMs >= SHAZAM_LISTEN_MS) {
                                 break
                             }
                         }
                     } finally {
+                        runCatching { currentSetup.recorder.stop() }
                         progressFlow.value = progressFlow.value.copy(finished = true)
                     }
                 }
 
                 val matcherJob = launch(Dispatchers.IO) {
-                    val semaphore = Semaphore(MAX_IN_FLIGHT_REQUESTS)
-                    val requestJobs = CopyOnWriteArrayList<Job>()
-                    var checkpointIdx = 0
+                    var lastPeaks = -1
+                    var lastSampleMs = 0
 
-                    while (currentCoroutineContext().isActive &&
-                        matchedRef.get() == null &&
-                        checkpointIdx < shazamCheckpoints.size
-                    ) {
-                        val cp = shazamCheckpoints[checkpointIdx]
-                        val progress = progressFlow.first { p ->
-                            matchedRef.get() != null || isCheckpointReady(cp, p.sampleMs, p.peakCount) || p.finished
-                        }
-
-                        if (matchedRef.get() != null) {
-                            break
-                        }
-
-                        if (progress.finished && progress.sampleMs < 900) {
-                            break
-                        }
-
-                        val backoffMs = rateLimitedUntilMs.get() - System.currentTimeMillis()
-                        if (backoffMs > 0) {
-                            delay(backoffMs)
-                            if (matchedRef.get() != null) break
-                        }
-
-                        semaphore.acquire()
-                        if (matchedRef.get() != null) {
-                            semaphore.release()
-                            break
-                        }
-
-                        checkpointIdx++
-                        val exported = synchronized(sessionLock) {
-                            sessionRef.get().exportSignature(cp.windowMs)
-                        }
-
-                        if (exported == null) {
-                            semaphore.release()
-                            if (progress.finished) break
+                    for ((index, cp) in shazamCheckpoints.withIndex()) {
+                        if (cp.minMs <= lastSampleMs) {
                             continue
                         }
 
-                        val (sampleMs, signatureUri) = exported
-                        val attemptNum = checkpointIdx
-                        val sentAtMs = System.currentTimeMillis()
-                        inFlightCount.incrementAndGet()
-                        emitWhileRunning(ShazamUiState(ShazamPhase.Matching, amplitude = lastLevel.get(), message = "Matching song…"))
-
-                        val reqJob = launch(Dispatchers.IO) {
-                            try {
-                                val outcome = queryShazam(
-                                    signatureUri = signatureUri,
-                                    sampleMs = sampleMs,
-                                    sessionUuid = sessionUuid,
-                                    activeCalls = activeCalls,
-                                    attemptNum = attemptNum,
-                                    elapsedStartMs = startedAtMs,
-                                    sentAtMs = sentAtMs,
-                                )
-
-                                if (outcome.match != null && matchedRef.compareAndSet(null, outcome.match)) {
-                                    Log.i("Shazam", "Matched on attempt #$attemptNum in +${System.currentTimeMillis() - startedAtMs}ms")
-                                    prefetchNotificationArtwork(context, outcome.match)
-                                    progressFlow.value = progressFlow.value.copy(finished = true)
-                                    activeCalls.forEach { runCatching { it.cancel() } }
-                                    synchronized(stateLock) {
-                                        onState(
-                                            ShazamUiState(
-                                                phase = ShazamPhase.Matched,
-                                                amplitude = 0f,
-                                                match = outcome.match,
-                                                message = "Song identified",
-                                            ),
-                                        )
-                                    }
-                                    captureJob.cancel()
-                                    ShazamStore.upsert(context, outcome.match)
-                                    resolveInBackground(context, outcome.match)
-                                } else if (outcome.rateLimited) {
-                                    val wait = (outcome.retryMs ?: 2_500).coerceIn(1_500, 4_000).toLong()
-                                    rateLimitedUntilMs.set(System.currentTimeMillis() + wait)
-                                }
-                            } finally {
-                                val remaining = inFlightCount.decrementAndGet()
-                                semaphore.release()
-                                if (remaining == 0 && matchedRef.get() == null && checkpointIdx < shazamCheckpoints.size) {
-                                    emitWhileRunning(
-                                        ShazamUiState(ShazamPhase.Listening, amplitude = lastLevel.get(), message = "Still listening…"),
-                                    )
-                                }
-                            }
+                        val ready = progressFlow.first { p ->
+                            p.finished || isCheckpointReady(cp, p.sampleMs, p.peakCount)
                         }
 
-                        requestJobs.add(reqJob)
+                        if (ready.finished && ready.peakCount == lastPeaks) {
+                            break
+                        }
 
-                        if (progress.finished) {
+                        val outcome = requestLock.withLock {
+                            val now = SystemClock.elapsedRealtime()
+                            val wait = timing.waitMs(now)
+
+                            if (timing.isLimited(now) || wait > SHAZAM_LAST_SEND_MS - (now - startElapsed)) {
+                                throttled = true
+                                return@launch
+                            }
+
+                            delay(wait)
+                            currentCoroutineContext().ensureActive()
+
+                            // Capture continues during backoff. Skip missed checkpoints and
+                            // export the newest audio only once when capture has ended.
+                            val progress = progressFlow.value
+                            if (progress.peakCount == lastPeaks) {
+                                return@withLock null
+                            }
+
+                            val window = if (progress.finished) 0 else cp.windowMs
+                            val exported = synchronized(sessionLock) {
+                                sessionRef.get().exportSignature(window)
+                            } ?: return@withLock null
+
+                            lastSampleMs = progress.sampleMs
+                            lastPeaks = progress.peakCount
+                            matching.set(true)
+                            emitWhileRunning(
+                                ShazamUiState(ShazamPhase.Matching, amplitude = lastLevel.get(), message = "Matching song…"),
+                            )
+
+                            try {
+                                val result = queryShazam(
+                                    signatureUri = exported.second,
+                                    sampleMs = exported.first,
+                                    sessionUuid = sessionUuid,
+                                    activeCalls = activeCalls,
+                                    attemptNum = index + 1,
+                                    elapsedStartMs = startedAtMs,
+                                    sentAtMs = System.currentTimeMillis(),
+                                )
+
+                                timing.record(result, SystemClock.elapsedRealtime())
+                                currentCoroutineContext().ensureActive()
+                                result
+                            } finally {
+                                matching.set(false)
+                            }
+                        } ?: continue
+
+                        if (outcome.rateLimited) {
+                            throttled = true
+                            break
+                        }
+
+                        val match = outcome.match
+                        if (match != null) {
+                            matchedRef.set(match)
+                            captureJob.cancel()
+                            synchronized(stateLock) {
+                                onState(ShazamUiState(ShazamPhase.Matched, match = match, message = "Song identified"))
+                            }
+
+                            prefetchNotificationArtwork(context, match)
+                            ShazamStore.upsert(context, match)
+                            resolveInBackground(context, match)
                             break
                         }
                     }
-
-                    for (reqJob in requestJobs) {
-                        if (matchedRef.get() != null) {
-                            reqJob.cancel()
-                        } else {
-                            reqJob.join()
-                        }
-                    }
-
-                    captureJob.cancel()
                 }
 
                 matcherJob.join()
                 captureJob.cancel()
             }
 
-            if (matchedRef.get() == null) {
+            if (throttled) {
+                onState(ShazamUiState(ShazamPhase.Error, message = limitedMessage))
+            } else if (matchedRef.get() == null) {
                 onState(ShazamUiState(ShazamPhase.NoMatch, message = "Couldn't recognize the song. Try holding the phone closer."))
             }
         } catch (e: CancellationException) {
@@ -842,16 +773,16 @@ internal object ShazamRecognizer {
                 val totalMs = System.currentTimeMillis() - elapsedStartMs
                 Log.i(
                     "Shazam",
-                    "Attempt #$attemptNum HTTP ${response.code} in ${httpMs}ms (t=+${totalMs}ms), sampleMs=$sampleMs, sigLen=${signatureUri.length}, body=${text.take(180)}",
+                    "Attempt #$attemptNum HTTP ${response.code} in ${httpMs}ms (t=+${totalMs}ms), sampleMs=$sampleMs, sigLen=${signatureUri.length}",
                 )
-                if (response.code == 429) {
-                    val parsed = parseShazamOutcome(text)
-                    return parsed.copy(match = null, rateLimited = true)
-                }
-                if (!response.isSuccessful) {
-                    return ShazamApiOutcome()
-                }
-                parseShazamOutcome(text)
+                val retryAfter = retryAfterMs(response.header("Retry-After"), System.currentTimeMillis())
+                val parsed = parseShazamOutcome(text)
+
+                parsed.copy(
+                    match = parsed.match.takeIf { response.isSuccessful },
+                    rateLimited = response.code == 429,
+                    retryAfterMs = retryAfter,
+                )
             }
         } catch (err: Exception) {
             if (!call.isCanceled()) {

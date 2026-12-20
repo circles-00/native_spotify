@@ -327,6 +327,7 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
             if (!scene->home && scene->section == BROWSE_SONG_RADIO &&
                 !strncmp(view->list.request.id, "soundlabmix", 11)) {
                 scene_record_route(scene, &(SceneRoute){.home = true});
+                scene->home_page = 0;
                 scene->home = true;
                 scene->pending_browse = false;
                 app_action(ACTION_HOME);

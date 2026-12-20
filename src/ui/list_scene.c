@@ -1,4 +1,5 @@
 #include "scene_draw_internal.h"
+#include "home_scene.h"
 #include "dark_palette.h"
 #include "scene_internal.h"
 #include "artwork_cache.h"
@@ -86,6 +87,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
     float y = bounds.y - scene->main_scroll.offset;
     bool grid = scene->section == BROWSE_SAVED_ALBUMS || scene->section == BROWSE_PLAYLISTS ||
                 scene->section == BROWSE_FOLLOWED_ARTISTS;
+    bool category_list = grid && scene->section != BROWSE_FOLLOWED_ARTISTS && scene->category_list;
     bool loaded = view->list.loaded;
     const char *title = browse_label(scene->section);
 
@@ -101,7 +103,9 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     if (grid) {
-        scene_draw_text(canvas, title, (Rect){x, y + 36, bounds.w - 48, 48}, 32, true, DARK_TEXT);
+        float width = bounds.w - (scene->section == BROWSE_FOLLOWED_ARTISTS ? 48 : 152);
+        scene_draw_text(canvas, title, (Rect){x, y + 36, width, 48}, 32, true, DARK_TEXT);
+        category_view_draw(scene, canvas);
     }
 
     if (!grid) {
@@ -244,13 +248,19 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
 
         if (!item) {
             if (view->list.loading && index >= view->list.count) {
-                if (grid) {
+                if (grid && !category_list) {
                     skeleton_card(canvas, row, scene->section == BROWSE_FOLLOWED_ARTISTS);
                 } else {
                     skeleton_row(canvas, row, 48, 40, 100);
                 }
             }
 
+            continue;
+        }
+
+        if (category_list) {
+            category_row_draw(canvas, row, item, item->kind == ITEM_PLAYLIST ? ICON_PLAYLIST : ICON_ALBUM,
+                              scene->hover[id]);
             continue;
         }
 

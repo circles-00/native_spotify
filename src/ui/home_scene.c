@@ -12,6 +12,60 @@ static void place(Scene *scene, HitId id, Rect rect) {
         (Hit){rect, rect.y + rect.h > scene->content.y && rect.y < scene->content.y + scene->content.h};
 }
 
+void category_view_layout(Scene *scene, float center_y) {
+    float x = scene->content.x + scene->content.w - 100;
+    place(scene, HIT_CATEGORY_GRID, (Rect){x, center_y - 18, 38, 36});
+    place(scene, HIT_CATEGORY_LIST, (Rect){x + 38, center_y - 18, 38, 36});
+}
+
+static void category_icon(Canvas *canvas, Rect rect, bool list, Color color) {
+    float x = rect.x + (rect.w - 14) / 2;
+    float y = rect.y + (rect.h - 14) / 2;
+
+    if (list) {
+        for (unsigned row = 0; row < 3; ++row) {
+            float top = y + 1 + row * 5;
+            canvas->box(canvas->context, (Rect){x, top, 2, 2}, 1, color);
+            canvas->box(canvas->context, (Rect){x + 4, top, 10, 2}, 1, color);
+        }
+
+        return;
+    }
+
+    for (unsigned i = 0; i < 4; ++i) {
+        canvas->box(canvas->context, (Rect){x + i % 2 * 8, y + i / 2 * 8, 6, 6}, 1, color);
+    }
+}
+
+void category_view_draw(const Scene *scene, Canvas *canvas) {
+    if (!scene->hits[HIT_CATEGORY_GRID].enabled) {
+        return;
+    }
+
+    Rect grid = scene->hits[HIT_CATEGORY_GRID].rect;
+    canvas->box(canvas->context, (Rect){grid.x + 3, grid.y + 3, 70, 30}, 15, DARK_TILE);
+
+    for (HitId id = HIT_CATEGORY_GRID; id <= HIT_CATEGORY_LIST; ++id) {
+        Rect rect = scene->hits[id].rect;
+        bool list = id == HIT_CATEGORY_LIST;
+        bool active = list == scene->category_list;
+
+        if (active) {
+            canvas->box(canvas->context, (Rect){rect.x + 5, rect.y + 5, 28, 26}, 13, DARK_SELECTED);
+        }
+
+        Color color = active ? DARK_TEXT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]);
+        category_icon(canvas, rect, list, color);
+    }
+}
+
+void category_row_draw(Canvas *canvas, Rect rect, const CatalogItem *item, Icon fallback, float hover) {
+    canvas->box(canvas->context, rect, 8, color_mix(DARK_BODY, DARK_TILE, hover));
+    canvas_cover(canvas, item->artwork, (Rect){rect.x + 8, rect.y + 8, 48, 48}, 6, fallback);
+    label(canvas, item->title, (Rect){rect.x + 68, rect.y + 10, rect.w - 80, 22}, 14, TEXT_BOLD, DARK_TEXT);
+    label(canvas, item->detail, (Rect){rect.x + 68, rect.y + 33, rect.w - 80, 20}, 12, 0, DARK_MUTED);
+}
+
 static bool shelf_loading(const View *view, unsigned shelf) {
     if (shelf == 5) {
         return !view->recent_loaded && !view->recent_permission_required;
@@ -35,8 +89,8 @@ static unsigned home_shelf_columns(float width) {
         shelf_columns = 2;
     }
 
-    if (shelf_columns > HOME_SHELF_COLUMNS) {
-        shelf_columns = HOME_SHELF_COLUMNS;
+    if (shelf_columns > HOME_PREVIEW_COLUMNS) {
+        shelf_columns = HOME_PREVIEW_COLUMNS;
     }
 
     return shelf_columns;
@@ -69,10 +123,29 @@ void home_scene_layout(Scene *scene, const View *view) {
     float card = home_card_width(width, shelf_columns);
 
     float headings[HOME_SHELF_COUNT];
+    unsigned counts[HOME_SHELF_COUNT] = {0};
 
     for (unsigned shelf = 0; shelf < HOME_SHELF_COUNT; ++shelf) {
         bool optional = shelf <= 4;
-        bool has_items = scene_home_item(view, shelf * HOME_SHELF_COLUMNS) != NULL;
+        unsigned first = shelf * HOME_SHELF_COLUMNS;
+
+        while (counts[shelf] < HOME_SHELF_COLUMNS && scene_home_item(view, first + counts[shelf])) {
+            ++counts[shelf];
+        }
+
+        if (scene->home_page) {
+            if (scene->home_page == shelf + 1) {
+                headings[shelf] = 16;
+                unsigned rows = (counts[shelf] + shelf_columns - 1) / shelf_columns;
+                shelf_y = 80 + (scene->category_list ? counts[shelf] * 64 : rows * (card + 54));
+            } else {
+                headings[shelf] = -10000.0f;
+            }
+
+            continue;
+        }
+
+        bool has_items = counts[shelf] > 0;
         bool loading = !has_items && shelf_loading(view, shelf);
 
         if (optional && !has_items) {
@@ -89,18 +162,18 @@ void home_scene_layout(Scene *scene, const View *view) {
     scene->home_scroll = scene->main_scroll.offset;
     float y = scene->content.y - scene->home_scroll;
 
-    if (view->recent_permission_required) {
+    if (scene->home_page) {
+        category_view_layout(scene, y + 35);
+    }
+
+    if (!scene->home_page && view->recent_permission_required) {
         place(scene, HIT_HOME_HISTORY, (Rect){x + width - 168, y + 14, 168, 28});
     }
 
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned i = 0; !scene->home_page && i < count; ++i) {
         place(scene, (HitId)(HIT_HOME_QUICK_FIRST + i),
               (Rect){x + i % columns * (tile + 10), y + 60 + i / columns * 64, tile, 56});
     }
-
-    const HitId headings_ids[HOME_SHELF_COUNT] = {
-        HIT_NONE, HIT_NONE, HIT_NONE, HIT_NONE, HIT_NONE, HIT_NONE,
-        scene_home_made_for_you(view) ? HIT_NONE : HIT_HOME_PLAYLISTS, HIT_HOME_ALBUMS};
 
     for (unsigned shelf = 0; shelf < HOME_SHELF_COUNT; ++shelf) {
         if (headings[shelf] < 0) {
@@ -110,22 +183,29 @@ void home_scene_layout(Scene *scene, const View *view) {
 
         scene->home_headings[shelf] = y + headings[shelf];
 
-        if (headings_ids[shelf] != HIT_NONE) {
-            place(scene, headings_ids[shelf], (Rect){x + width - 72, y + headings[shelf], 72, 24});
+        if (!scene->home_page && counts[shelf] > HOME_SEE_ALL_THRESHOLD) {
+            place(scene, (HitId)(HIT_HOME_ALL_FIRST + shelf),
+                  (Rect){x + width - 72, y + headings[shelf], 72, 24});
         }
 
-        for (unsigned i = 0; i < shelf_columns; ++i) {
-            unsigned index = shelf * HOME_SHELF_COLUMNS + i;
+        bool category = scene->home_page != 0;
 
-            if (scene_home_item(view, index)) {
-                place(scene, (HitId)(HIT_CARD_FIRST + index),
-                      (Rect){x - 8 + i * card, y + headings[shelf] + 28, card, card + 46});
+        for (unsigned i = 0; i < counts[shelf] && (category || i < shelf_columns); ++i) {
+            unsigned index = shelf * HOME_SHELF_COLUMNS + i;
+            float top = y + headings[shelf] + (category ? 44 : 28);
+            Rect rect = {x - 8 + (i % shelf_columns) * card, top + (i / shelf_columns) * (card + 54), card,
+                         card + 46};
+
+            if (category && scene->category_list) {
+                rect = (Rect){x - 8, top + i * 64, width + 16, 64};
             }
+
+            place(scene, (HitId)(HIT_CARD_FIRST + index), rect);
         }
     }
 }
 
-void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
+static void draw_shortcuts(Scene *scene, const View *view, Canvas *canvas) {
     Rect bounds = scene->content;
     float x = bounds.x + 24;
     float width = bounds.w - 48;
@@ -171,6 +251,16 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         label(canvas, item ? item->title : shortcuts[i < 4 ? i : 2],
               (Rect){rect.x + 68, rect.y, rect.w - 80, rect.h}, 14, TEXT_BOLD, DARK_TEXT);
     }
+}
+
+void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
+    Rect bounds = scene->content;
+    float x = bounds.x + 24;
+    float width = bounds.w - 48;
+
+    if (!scene->home_page) {
+        draw_shortcuts(scene, view, canvas);
+    }
 
     const char *titles[HOME_SHELF_COUNT] = {"Mixtapes",
                                             "Daily mixes",
@@ -199,6 +289,12 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             continue;
         }
 
+        if (scene->home_page) {
+            label(canvas, titles[shelf], (Rect){x, top, width - 104, 38}, 27, TEXT_BOLD, DARK_TEXT);
+            category_view_draw(scene, canvas);
+            continue;
+        }
+
         label(canvas, titles[shelf], (Rect){x, top, width - 82, 24}, 20, TEXT_BOLD, DARK_TEXT);
 
         if (!scene_home_item(view, shelf * HOME_SHELF_COLUMNS)) {
@@ -224,13 +320,11 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
     }
 
-    const HitId links[] = {HIT_HOME_PLAYLISTS, HIT_HOME_ALBUMS};
-
-    for (unsigned i = 0; i < 2; ++i) {
-        HitId id = links[i];
+    for (unsigned shelf = 0; shelf < HOME_SHELF_COUNT; ++shelf) {
+        HitId id = (HitId)(HIT_HOME_ALL_FIRST + shelf);
 
         if (scene->hits[id].enabled) {
-            label(canvas, "Show all", scene->hits[id].rect, 12, TEXT_CENTER,
+            label(canvas, "See all", scene->hits[id].rect, 12, TEXT_CENTER,
                   color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]));
         }
     }
@@ -247,6 +341,12 @@ void home_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                         : item->kind == ITEM_ALBUM ? ICON_ALBUM
                                                    : ICON_PLAYLIST;
         Rect rect = scene->hits[id].rect;
+
+        if (scene->home_page && scene->category_list) {
+            category_row_draw(canvas, rect, item, fallback, scene->hover[id]);
+            continue;
+        }
+
         canvas->box(canvas->context, rect, 10, color_mix(DARK_BODY, DARK_TILE, scene->hover[id]));
         float art = rect.w - 16;
         canvas_cover(canvas, item->artwork, (Rect){rect.x + 8, rect.y + 8, art, art}, 8, fallback);

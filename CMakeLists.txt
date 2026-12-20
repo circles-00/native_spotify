@@ -65,6 +65,7 @@ add_library(core STATIC
   src/core/app_queue.c
   src/core/app_workers.c
   src/core/app_worker_lanes.c
+  src/core/app_messages.c
   src/core/app_worker_updates.c
   src/core/app_worker_player.c
   src/platform/loopback.c

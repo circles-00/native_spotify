@@ -1,3 +1,4 @@
+#include "app_messages.h"
 #include "app_workers_internal.h"
 
 #include <stdio.h>
@@ -169,6 +170,7 @@ void worker_run_friends(const Job *job) {
         friends_logout();
 
         platform_lock();
+        app_messages_clear_locked();
         app_state.view.friends = (Friends){
             .state = friends_available() ? FRIENDS_NEEDS_LOGIN : FRIENDS_ERROR,
             .revision = app_state.view.friends.revision + 1,

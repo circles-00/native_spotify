@@ -43,6 +43,9 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
 mod credits;
+mod message_previews;
+mod message_wire;
+mod messages;
 mod profile_cache;
 mod stations;
 mod tracks;

@@ -42,7 +42,9 @@ bool spotify_song_liked(Spotify *spotify, const char *id, bool *liked);
 
 bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count, bool *liked);
 bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPage *page);
-bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity);
+// NOTE: `artwork` may be NULL; when set, the same request also returns the playlist cover.
+bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity,
+                               char artwork[ARTWORK_URL_CAPACITY]);
 bool spotify_save_song(Spotify *spotify, const char *id, bool liked);
 bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item);
 #define TRACK_BATCH_LIMIT 50

@@ -37,6 +37,12 @@ bool app_begin_browse(Job job) {
         for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
             if (!strcmp(app_state.playlists[i].id, job.browse.id)) {
                 app_state.view.list.playlist_public = app_state.playlists[i].public_playlist;
+
+                if (!job.browse.artwork[0]) {
+                    copy_utf8(job.browse.artwork, sizeof(job.browse.artwork), app_state.playlists[i].artwork);
+                    app_state.view.list.request = job.browse;
+                }
+
                 break;
             }
         }

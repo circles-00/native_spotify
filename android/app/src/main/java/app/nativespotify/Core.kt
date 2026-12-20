@@ -75,6 +75,8 @@ internal object NativeCore {
     external fun queueViewport(first: Int)
     external fun queueVisible(visible: Boolean)
     external fun lyricsVisible(visible: Boolean)
+    external fun messagesSubmit(session: Int, request: ByteArray): Int
+    external fun messagesTake(ticket: Int): ByteArray?
     external fun friendsVisible(visible: Boolean)
     external fun friendsLogin()
     external fun friendsCancelLogin()

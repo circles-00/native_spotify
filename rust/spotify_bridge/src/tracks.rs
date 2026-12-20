@@ -208,7 +208,7 @@ fn track_to_json(id: &str, track: &Track) -> Value {
     })
 }
 
-async fn resolve_one(session: Session, id: String) -> Option<(String, Value)> {
+pub(super) async fn resolve_one(session: Session, id: String) -> Option<(String, Value)> {
     if let Ok(guard) = cache().lock() {
         if let Some(cached) = guard.get(&id) {
             return Some((id, cached.clone()));

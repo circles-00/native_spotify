@@ -12,7 +12,8 @@
 #define BRIDGE_CONTEXT_LIMIT 16
 #define BRIDGE_TRACK_LIMIT 100
 #define BRIDGE_TRACK_BATCH_LIMIT 50
-#define BRIDGE_PLAYLIST_LIMIT 24
+// Both Home sections return up to 20 playlists each.
+#define BRIDGE_PLAYLIST_LIMIT 40
 
 typedef struct {
     char uri[96];

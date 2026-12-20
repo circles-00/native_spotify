@@ -10,6 +10,48 @@ class HomeTest {
         .put("ownerId", owner).toString())!!
 
     @Test
+    fun seeAllStartsAtSixItemsAfterFiltering() {
+        val playlists = (1..6).map { playlist("Playlist $it") }
+        assertEquals(false, homeHasMore(5))
+        assertEquals(true, homeHasMore(playlists.size))
+
+        val (_, featured) = homePlaylistShelf(playlists, listOf(playlist("Release Radar", "spotify")))
+        assertEquals(false, homeHasMore(featured.size))
+    }
+
+    @Test
+    fun categoryIconsMatchDesktopGeometry() {
+        assertEquals(listOf(0f, 8f, 0f, 8f), categoryGridRects.map { it.left })
+        assertEquals(listOf(0f, 0f, 8f, 8f), categoryGridRects.map { it.top })
+        assertEquals(true, categoryGridRects.all { it.width == 6f && it.height == 6f })
+        assertEquals(listOf(1f, 6f, 11f), categoryListRects.chunked(2).map { it.first().top })
+
+        for ((dot, line) in categoryListRects.chunked(2)) {
+            assertEquals(dot.top, line.top)
+            assertEquals(2f, dot.width, 0f)
+            assertEquals(4f, line.left, 0f)
+            assertEquals(14f, line.right, 0f)
+        }
+    }
+
+    @Test
+    fun layoutActionIsLimitedToHomeCategories() {
+        assertEquals(true, isHomeCategory("Discover"))
+        assertEquals(true, isHomeCategory("Daily mixes"))
+        assertEquals(true, isHomeCategory("Saved albums"))
+        assertEquals(false, isHomeCategory(""))
+        assertEquals(false, isHomeCategory("Collection"))
+    }
+
+    @Test
+    fun categoryDestinationsUsePagedLibraryDataOnlyForAlbumsAndPlaylists() {
+        assertEquals(Destination("Discover"), homeCategoryDestination("Discover"))
+        assertEquals(Destination("Daily mixes"), homeCategoryDestination("Daily mixes"))
+        assertEquals("browse:${BuildConfig.BROWSE_SAVED_ALBUMS}", homeCategoryDestination("Saved albums").request)
+        assertEquals("browse:${BuildConfig.BROWSE_PLAYLISTS}", homeCategoryDestination("Your playlists").request)
+    }
+
+    @Test
     fun spotifyMixesBecomeMadeForYou() {
         val mix = playlist("Discover Weekly", owner = "spotify")
         val (title, shelf) = homePlaylistShelf(listOf(playlist("Road trip"), mix))

@@ -10,6 +10,7 @@ void scene_query_changed(Scene *scene) {
     scene->animating = scene->search_due != 0 || scene->animating;
 
     if (!scene->query[0] && scene->section == BROWSE_SEARCH) {
+        scene->home_page = 0;
         scene->home = true;
         scene->pending_browse = false;
     }

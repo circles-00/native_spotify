@@ -101,7 +101,6 @@ internal fun ShazamScreen(
     LaunchedEffect(Unit) {
         ShazamStore.ensureLoaded(context)
         ShazamController.clearBanner()
-        ShazamRecognizer.warmConnection()
     }
 
     DisposableEffect(Unit) {

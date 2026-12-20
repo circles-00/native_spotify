@@ -6,7 +6,9 @@
 #include "scroll.h"
 
 #define ROW_SLOTS (HIT_ROW_LAST - HIT_ROW_FIRST + 1)
-#define HOME_SHELF_COLUMNS 7
+#define HOME_SHELF_COLUMNS BRIDGE_PLAYLIST_LIMIT
+#define HOME_PREVIEW_COLUMNS 7
+#define HOME_SEE_ALL_THRESHOLD 5
 #define HOME_SHELF_COUNT 8
 #define LIBRARY_ROW_HEIGHT 53.33f
 #define QUEUE_ROW_HEIGHT 42.67f
@@ -120,8 +122,10 @@ typedef enum {
     HIT_HOME_QUICK_FIRST,
     HIT_HOME_QUICK_LAST = HIT_HOME_QUICK_FIRST + 7,
     HIT_HOME_HISTORY,
-    HIT_HOME_ALBUMS,
-    HIT_HOME_PLAYLISTS,
+    HIT_CATEGORY_GRID,
+    HIT_CATEGORY_LIST,
+    HIT_HOME_ALL_FIRST,
+    HIT_HOME_ALL_LAST = HIT_HOME_ALL_FIRST + HOME_SHELF_COUNT - 1,
     HIT_CARD_FIRST,
     HIT_CARD_LAST = HIT_CARD_FIRST + HOME_SHELF_COUNT * HOME_SHELF_COLUMNS - 1,
     HIT_LIBRARY_FIRST,
@@ -305,6 +309,9 @@ typedef struct {
 
 typedef struct {
     bool home;
+    unsigned home_page;
+    bool category_list;
+    float home_offset;
     BrowseKind kind;
     SearchFilter filter;
     char query[SEARCH_CAPACITY];
@@ -380,6 +387,8 @@ typedef struct {
     unsigned popular_selected;
     bool popular_expanded;
     float home_extent;
+    unsigned home_page;
+    bool category_list;
     float home_headings[HOME_SHELF_COUNT];
     uint64_t search_due;
     char query[SEARCH_CAPACITY];

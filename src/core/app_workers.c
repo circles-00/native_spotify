@@ -377,6 +377,11 @@ static void run_job(Worker *worker, const Job *job) {
         return;
     }
 
+    if (job->action == ACTION_MESSAGES) {
+        worker_run_messages(job);
+        return;
+    }
+
     if (job->action == ACTION_CREDITS_FETCH || job->action == ACTION_CREDITS_LOGIN) {
         worker_run_credits(job);
         return;

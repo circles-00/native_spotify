@@ -40,6 +40,7 @@ typedef struct {
 
 void shazam_dsp_init_tables(ShazamDspTables *tables);
 void shazam_dsp_rfft_2048(const ShazamDspTables *tables, const float *input, float *out_re, float *out_im);
+void shazam_dsp_spread_time(float *ring, unsigned current, const float *spectrum);
 float shazam_dsp_biquad_step(ShazamBiquad *state, const ShazamDspTables *tables, float x);
 size_t shazam_dsp_decimate_3(ShazamDecimator3 *dec, const ShazamDspTables *tables, const int16_t *in_pcm,
                              size_t in_count, float *out_16k, size_t out_cap);

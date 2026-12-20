@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,8 +110,8 @@ private fun QuickTile(shortcut: Shortcut, modifier: Modifier, select: () -> Unit
 }
 
 @Composable
-private fun ShelfCard(item: Item, fallback: ImageVector, select: () -> Unit) {
-    Column(Modifier.width(140.dp).clip(RoundedCornerShape(6.dp)).pressable(onClick = select).padding(vertical = 8.dp)) {
+internal fun ShelfCard(item: Item, fallback: ImageVector, modifier: Modifier = Modifier.width(140.dp), select: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(6.dp)).pressable(onClick = select).padding(vertical = 8.dp)) {
         Cover(item.artwork, fallback, Modifier.fillMaxWidth().aspectRatio(1f),
             radius = if (item.kind == BuildConfig.ITEM_ARTIST) 70.dp else 6.dp, tint = coverTint(item.kind))
         Spacer(Modifier.height(8.dp))
@@ -122,21 +121,33 @@ private fun ShelfCard(item: Item, fallback: ImageVector, select: () -> Unit) {
     }
 }
 
+internal fun homeHasMore(count: Int) = count > 5
+
 @Composable
-private fun ShelfHeading(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+private fun Shelf(
+    title: String,
+    items: List<Item>,
+    fallback: ImageVector,
+    open: (Int, Item) -> Unit,
+    empty: String = "",
+    loading: Boolean = false,
+    seeAll: (String) -> Unit,
+    songActions: SongActions? = null,
+    controls: @Composable () -> Unit = {},
+) {
+    val hasMore = homeHasMore(items.size)
+
     Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
 
-        if (onAction != null && actionLabel != null) {
-            TextButton(onClick = onAction) { Text(actionLabel, color = Palette.accent) }
+        if (hasMore) {
+            TextButton(onClick = { seeAll(title) }) {
+                Text("See all", color = Palette.accent)
+            }
         }
-    }
-}
 
-@Composable
-internal fun Shelf(title: String, items: List<Item>, empty: String, fallback: ImageVector,
-                  showAll: (() -> Unit)?, open: (Item) -> Unit, loading: Boolean = false) {
-    ShelfHeading(title, "Show all".takeIf { showAll != null && items.isNotEmpty() }, showAll)
+        controls()
+    }
 
     if (items.isEmpty()) {
         if (loading) {
@@ -147,8 +158,17 @@ internal fun Shelf(title: String, items: List<Item>, empty: String, fallback: Im
         return
     }
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(items.take(20), key = { it.uri }) { item -> ShelfCard(item, fallback) { open(item) } }
+    if (songActions != null) {
+        items.take(5).forEachIndexed { index, item ->
+            ItemRow(item, actions = songActions.more) { open(index, it) }
+        }
+    } else {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(minOf(items.size, 5), key = { index -> "${items[index].uri}:$index" }) { index ->
+                val item = items[index]
+                ShelfCard(item, fallback) { open(index, item) }
+            }
+        }
     }
 }
 
@@ -192,6 +212,9 @@ internal fun HomeScreen(
     open: (Item) -> Unit,
     openMix: (Item) -> Unit,
     openTab: (String) -> Unit,
+    category: String,
+    listMode: Boolean,
+    seeAll: (String) -> Unit,
     openMixtape: () -> Unit,
     openCustomMix: (Int) -> Unit,
     actions: SongActions,
@@ -200,6 +223,29 @@ internal fun HomeScreen(
     val shortcuts = homeShortcuts(core.playlistsPage.items)
     val otherSuggestedPlaylists = core.suggestedPlaylists.filterNot {
         it.ownerId == "spotify" && it.title in setOf("Discover Weekly", "Release Radar")
+    }
+
+    if (category.isNotEmpty()) {
+        val entries = when (category) {
+            "Daily mixes" -> core.dailyMixes
+            "Discover" -> core.discoverMixes
+            "Your Mixtapes" -> core.customHome
+            "Suggested playlists" -> otherSuggestedPlaylists
+            "Recommended songs" -> core.recommendedTracks
+            "Recently played" -> core.recent
+            "Made for you" -> playlists
+            else -> emptyList()
+        }
+
+        HomeCategory(category, listMode, entries, core.list, actions) { index, item ->
+            when (category) {
+                "Daily mixes", "Discover" -> openMix(item)
+                "Your Mixtapes" -> openCustomMix(index)
+                "Recently played", "Recommended songs" -> Core.playHistory(item)
+                else -> open(item)
+            }
+        }
+        return
     }
 
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -237,90 +283,55 @@ internal fun HomeScreen(
         item { MixtapeBanner(openMixtape) }
 
         if (core.customHome.isNotEmpty()) {
-            item {
-                ShelfHeading("Your Mixtapes", "New", openMixtape)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(core.customHome.size, key = { index -> "custom:${core.customHome[index].id}:$index" }) { index ->
-                        val mix = core.customHome[index]
-                        ShelfCard(mix, Icons.Filled.AutoAwesome) { openCustomMix(index) }
-                    }
+            item(key = "mixtapes") {
+                Shelf("Your Mixtapes", core.customHome, Icons.Filled.AutoAwesome, { index, _ -> openCustomMix(index) },
+                    seeAll = seeAll) {
+                    TextButton(onClick = openMixtape) { Text("New", color = Palette.accent) }
                 }
             }
         }
 
-        val mixes = core.dailyMixes + core.discoverMixes
-        if (mixes.isNotEmpty()) {
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Daily mixes", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = { Core.regenerateHome(1) }) {
-                        SpinningRefreshIcon(
-                            spinning = (core.homeRefreshMask and 1) != 0,
-                            tint = if ((core.homeRefreshMask and 1) != 0) Palette.accent else Palette.muted,
-                            contentDescription = "Refresh daily mixes",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(mixes.take(12), key = { "${it.uri}:${it.title}" }) { item ->
-                        ShelfCard(item, Icons.AutoMirrored.Filled.QueueMusic) { openMix(item) }
-                    }
+        for ((title, mixes) in listOf("Daily mixes" to core.dailyMixes, "Discover" to core.discoverMixes)) {
+            if (mixes.isNotEmpty()) {
+                item(key = title) {
+                    Shelf(title, mixes, Icons.AutoMirrored.Filled.QueueMusic, { _, mix -> openMix(mix) },
+                        seeAll = seeAll)
                 }
             }
         }
 
         if (core.recommendedTracks.isNotEmpty()) {
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Recommended songs", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = { Core.regenerateHome(4) }) {
-                        SpinningRefreshIcon(
-                            spinning = (core.homeRefreshMask and 4) != 0,
-                            tint = if ((core.homeRefreshMask and 4) != 0) Palette.accent else Palette.muted,
-                            contentDescription = "Refresh recommended songs",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-            }
-            items(core.recommendedTracks.take(8), key = { "rec:${it.id}" }) { track ->
-                ItemRow(track, actions = actions.more) { Core.playHistory(it) }
+            item(key = "recommendations") {
+                Shelf("Recommended songs", core.recommendedTracks, Icons.Filled.Album,
+                    { _, track -> Core.playHistory(track) }, seeAll = seeAll, songActions = actions)
             }
         }
 
         if (otherSuggestedPlaylists.isNotEmpty()) {
-            item {
-                Shelf(
-                    "Suggested playlists",
-                    otherSuggestedPlaylists,
-                    "",
-                    Icons.AutoMirrored.Filled.QueueMusic,
-                    null,
-                    open,
-                )
+            item(key = "suggested") {
+                Shelf("Suggested playlists", otherSuggestedPlaylists, Icons.AutoMirrored.Filled.QueueMusic,
+                    { _, playlist -> open(playlist) }, seeAll = seeAll)
             }
         }
 
-        item {
-            Shelf(playlistTitle, playlists, "Your playlists will appear here.", Icons.AutoMirrored.Filled.QueueMusic,
-                { openTab("Library") }, open, loading = !core.playlistsPage.loaded)
+        item(key = "playlists") {
+            Shelf(playlistTitle, playlists, Icons.AutoMirrored.Filled.QueueMusic, { _, playlist -> open(playlist) },
+                empty = "Your playlists will appear here.", loading = !core.playlistsPage.loaded,
+                seeAll = seeAll)
         }
-        item {
+
+        item(key = "recent") {
             val empty = if (core.recentPermissionRequired) "Log in again to allow recently played."
                 else "Play a song to see it here."
-            Shelf("Recently played", core.recent, empty, Icons.Filled.Album, null, open,
-                loading = !core.recentLoaded && !core.recentPermissionRequired)
+
+            Shelf("Recently played", core.recent, Icons.Filled.Album, { _, track -> open(track) },
+                seeAll = seeAll, empty = empty, loading = !core.recentLoaded && !core.recentPermissionRequired)
         }
-        item {
-            Shelf("Saved albums", core.savedAlbums.items, "Save albums to find them here.", Icons.Filled.Album,
-                { openTab("Library") }, open, loading = !core.savedAlbums.loaded)
+
+        item(key = "albums") {
+            Shelf("Saved albums", core.savedAlbums.items, Icons.Filled.Album, { _, album -> open(album) },
+                empty = "Save albums to find them here.", loading = !core.savedAlbums.loaded,
+                seeAll = seeAll)
         }
     }
 }

@@ -10,6 +10,7 @@
 #include "credits.h"
 #include "collection.h"
 #include "recommend.h"
+#include "spotify_bridge.h"
 
 typedef enum {
     ACTION_RESTORE,
@@ -60,7 +61,8 @@ typedef enum {
     ACTION_FRIENDS_UNSUBSCRIBE,
     ACTION_FRIENDS_LOGOUT,
     ACTION_CREDITS_FETCH,
-    ACTION_CREDITS_LOGIN
+    ACTION_CREDITS_LOGIN,
+    ACTION_MESSAGES
 } Action;
 
 #define LIST_WINDOW 64
@@ -212,13 +214,13 @@ typedef struct {
     bool library_loaded[3];
     LibrarySort library_sort;
     bool library_by_you;
-    CatalogItem recent[8];
+    CatalogItem recent[BROWSE_PAGE_SIZE];
     unsigned recent_count;
     bool recent_loaded;
     bool recent_permission_required;
-    CatalogItem daily_mixes[HOME_SUGGESTION_LIMIT];
+    CatalogItem daily_mixes[BRIDGE_PLAYLIST_LIMIT];
     unsigned daily_mix_count;
-    CatalogItem discover_mixes[HOME_SUGGESTION_LIMIT];
+    CatalogItem discover_mixes[BRIDGE_PLAYLIST_LIMIT];
     unsigned discover_mix_count;
     CatalogItem suggested_playlists[HOME_SUGGESTION_LIMIT];
     unsigned suggested_playlist_count;

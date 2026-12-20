@@ -281,8 +281,6 @@ static void extract_peaks_at_lag(const ShazamSession *s, unsigned lag,
 }
 
 static void process_hop(ShazamSession *s) {
-    static const unsigned spread_back_lags[3] = {1u, 3u, 6u};
-
     memmove(s->window_pcm, s->window_pcm + SHAZAM_HOP_SIZE,
             (SHAZAM_FFT_SIZE - SHAZAM_HOP_SIZE) * sizeof(*s->window_pcm));
     memcpy(s->window_pcm + (SHAZAM_FFT_SIZE - SHAZAM_HOP_SIZE), s->hop_buf,
@@ -325,23 +323,7 @@ static void process_hop(ShazamSession *s) {
 
     unsigned cur_slot = (s->num_spread + SHAZAM_RING_SIZE - 1u) % SHAZAM_RING_SIZE;
     memcpy(s->fft_ring + (size_t)cur_slot * SHAZAM_FFT_HALF, power_buf, SHAZAM_FFT_HALF * sizeof(*power_buf));
-    memcpy(s->spread_ring + (size_t)cur_slot * SHAZAM_FFT_HALF, spread_buf,
-           SHAZAM_FFT_HALF * sizeof(*spread_buf));
-
-    // NOTE: Cascade running max through lags 1 -> 3 -> 6 so every spread slot
-    // covers all 7 consecutive frames [k..k+6] without gaps.
-    for (unsigned o = 0; o < 3u; ++o) {
-        unsigned slot = (s->num_spread + SHAZAM_RING_SIZE - 1u - spread_back_lags[o]) % SHAZAM_RING_SIZE;
-        float *earlier = s->spread_ring + (size_t)slot * SHAZAM_FFT_HALF;
-
-        for (unsigned b = 0; b < SHAZAM_FFT_HALF; ++b) {
-            if (spread_buf[b] > earlier[b]) {
-                earlier[b] = spread_buf[b];
-            } else {
-                spread_buf[b] = earlier[b];
-            }
-        }
-    }
+    shazam_dsp_spread_time(s->spread_ring, cur_slot, spread_buf);
 
     extract_peaks_at_lag(s, 45u, s->bands);
 }

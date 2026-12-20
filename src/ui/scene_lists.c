@@ -1,4 +1,5 @@
 #include "scene_layout_internal.h"
+#include "home_scene.h"
 #include "credits_dialog.h"
 #include "skeleton.h"
 #include "search_scene.h"
@@ -108,9 +109,11 @@ void scene_layout_main_list(Scene *scene, const View *view) {
     unsigned shown = 0;
 
     if (grid) {
-        unsigned columns = scene_columns(scene->content.w);
+        bool can_toggle = scene->section != BROWSE_FOLLOWED_ARTISTS;
+        bool list = can_toggle && scene->category_list;
+        unsigned columns = list ? 1 : scene_columns(scene->content.w);
         float card_width = (scene->content.w - 48 - (columns - 1) * 8) / columns;
-        float card_height = card_width + 72;
+        float card_height = list ? 64 : card_width + 72;
         unsigned display_count = skeleton_count(&view->list, columns);
         unsigned rows = (display_count + columns - 1) / columns;
         scroll_layout(&scene->main_scroll, 100 + rows * card_height + 24, scene->content.h);
@@ -143,10 +146,14 @@ void scene_layout_main_list(Scene *scene, const View *view) {
 
         float grid_y = y + 100 - scene->main_scroll.offset;
 
+        if (can_toggle) {
+            category_view_layout(scene, grid_y - 40);
+        }
+
         for (unsigned slot = 0; slot < ROW_SLOTS && scene->first_row + slot < display_count; ++slot) {
             unsigned index = scene->first_row + slot;
             Rect rect = {x + (index % columns) * (card_width + 8), grid_y + (index / columns) * card_height,
-                         card_width, card_height - 8};
+                         card_width, list ? card_height : card_height - 8};
 
             if (rect.y >= scene->content.y + scene->content.h) {
                 break;

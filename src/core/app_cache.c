@@ -7,7 +7,7 @@
 #include <time.h>
 
 #define HOME_SUGGESTIONS_TTL_SECONDS (24u * 60u * 60u)
-#define HOME_SUGGESTIONS_FILE_LIMIT 32768u
+#define HOME_SUGGESTIONS_FILE_LIMIT (128u * 1024u)
 #define STARTUP_CACHE_FILE_LIMIT (256u * 1024u)
 
 bool content_cache_path(char path[PLATFORM_PATH_CAPACITY], const char *filename) {
@@ -90,8 +90,8 @@ static void parse_cached_items(yyjson_val *array, ItemKind kind, CatalogItem *ou
 
 bool content_load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *discover,
                                          unsigned *discover_count, CatalogItem *playlists,
-                                         unsigned *playlist_count, CatalogItem *tracks,
-                                         unsigned *track_count) {
+                                         unsigned *playlist_count, CatalogItem *tracks, unsigned *track_count,
+                                         bool *legacy_mixes) {
     *mix_count = 0;
     *discover_count = 0;
     *playlist_count = 0;
@@ -122,11 +122,17 @@ bool content_load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count
             uint64_t now_s = (uint64_t)now;
 
             if (now_s >= saved_at && now_s - saved_at < HOME_SUGGESTIONS_TTL_SECONDS) {
-                parse_cached_items(yyjson_obj_get(root, "mixes"), ITEM_TRACK, mixes, mix_count);
-                parse_cached_items(yyjson_obj_get(root, "discover"), ITEM_TRACK, discover, discover_count);
+                parse_cached_items_limit(yyjson_obj_get(root, "mixes"), ITEM_TRACK, mixes, mix_count,
+                                         BRIDGE_PLAYLIST_LIMIT);
+                parse_cached_items_limit(yyjson_obj_get(root, "discover"), ITEM_TRACK, discover,
+                                         discover_count, BRIDGE_PLAYLIST_LIMIT);
                 parse_cached_items(yyjson_obj_get(root, "playlists"), ITEM_PLAYLIST, playlists,
                                    playlist_count);
                 parse_cached_items(yyjson_obj_get(root, "tracks"), ITEM_TRACK, tracks, track_count);
+                if (legacy_mixes) {
+                    *legacy_mixes = !yyjson_obj_get(root, "mix_capacity");
+                }
+
                 ok = *playlist_count > 0 || *track_count > 0;
             }
         }
@@ -190,6 +196,7 @@ void content_save_home_suggestions_cache(const CatalogItem *mixes, unsigned mix_
 
     if (root) {
         yyjson_mut_obj_add_uint(doc, root, "saved_at", (uint64_t)now);
+        yyjson_mut_obj_add_uint(doc, root, "mix_capacity", BRIDGE_PLAYLIST_LIMIT);
         append_cached_items(doc, root, "mixes", mixes, mix_count);
         append_cached_items(doc, root, "discover", discover, discover_count);
         append_cached_items(doc, root, "playlists", playlists, playlist_count);
@@ -379,14 +386,14 @@ void app_load_startup_cache_locked(void) {
         free(text);
     }
 
-    CatalogItem cached_mixes[HOME_SUGGESTION_LIMIT];
-    CatalogItem cached_discover[HOME_SUGGESTION_LIMIT];
+    CatalogItem cached_mixes[BRIDGE_PLAYLIST_LIMIT];
+    CatalogItem cached_discover[BRIDGE_PLAYLIST_LIMIT];
     CatalogItem cached_playlists[HOME_SUGGESTION_LIMIT];
     CatalogItem cached_tracks[HOME_SUGGESTION_LIMIT];
     unsigned cm = 0, cd = 0, cp = 0, ct = 0;
 
     if (content_load_home_suggestions_cache(cached_mixes, &cm, cached_discover, &cd, cached_playlists, &cp,
-                                            cached_tracks, &ct)) {
+                                            cached_tracks, &ct, NULL)) {
         if (cm) {
             app_state.view.daily_mix_count = cm;
             memcpy(app_state.view.daily_mixes, cached_mixes, cm * sizeof(*cached_mixes));
