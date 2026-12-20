@@ -26,6 +26,9 @@ Lane app_lane_for(Action action) {
     case ACTION_PLAYBACK_FOLLOWUP:
     case ACTION_SYNC_WEB:
         return LANE_STATE;
+    case ACTION_ANNOUNCEMENTS:
+    case ACTION_SAVE_DISMISSALS:
+        return LANE_ANNOUNCEMENTS;
     case ACTION_LYRICS:
         return LANE_LYRICS;
     case ACTION_MESSAGES:
@@ -74,9 +77,9 @@ bool worker_supersedes(Action queued, Action incoming) {
     return queued == incoming &&
            (incoming == ACTION_HOME || incoming == ACTION_QUEUE_PANEL || incoming == ACTION_SEEK ||
             incoming == ACTION_VOLUME || incoming == ACTION_SYNC || incoming == ACTION_DEVICES ||
-            incoming == ACTION_MORE || incoming == ACTION_QUEUE || incoming == ACTION_LYRICS ||
-            incoming == ACTION_FRIENDS_FETCH || incoming == ACTION_CREDITS_FETCH ||
-            incoming == ACTION_PLAYBACK_FOLLOWUP ||
+            incoming == ACTION_SAVE_DISMISSALS || incoming == ACTION_MORE || incoming == ACTION_QUEUE ||
+            incoming == ACTION_LYRICS || incoming == ACTION_FRIENDS_FETCH ||
+            incoming == ACTION_CREDITS_FETCH || incoming == ACTION_PLAYBACK_FOLLOWUP ||
             incoming == ACTION_SYNC_WEB || incoming == ACTION_REC_BUILD ||
             incoming == ACTION_REC_SEED_SEARCH || incoming == ACTION_REC_SEED_OPEN);
 }

@@ -7,7 +7,16 @@
 #include "platform.h"
 #include "yyjson.h"
 
-typedef enum { LANE_PLAYER, LANE_CONTENT, LANE_STATE, LANE_LYRICS, LANE_FRIENDS, LANE_SYNC, LANE_COUNT } Lane;
+typedef enum {
+    LANE_PLAYER,
+    LANE_CONTENT,
+    LANE_STATE,
+    LANE_LYRICS,
+    LANE_FRIENDS,
+    LANE_ANNOUNCEMENTS,
+    LANE_SYNC,
+    LANE_COUNT
+} Lane;
 
 typedef struct {
     Action action;
@@ -91,6 +100,7 @@ typedef struct {
 
 typedef struct {
     View view;
+    Announcements announcements;
     Worker workers[LANE_COUNT];
     Job *worker_jobs;
     Job sync_job;
@@ -184,6 +194,8 @@ typedef struct {
 extern AppState app_state;
 
 void app_wake(void);
+void app_run_announcements(Action action);
+bool app_poll_announcements_locked(uint64_t now, uint64_t *deadline, bool *paint);
 void app_optimistic(const Job *job);
 void app_reset_session(void);
 bool app_selected_item(CatalogItem *item);

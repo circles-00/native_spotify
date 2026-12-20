@@ -63,6 +63,8 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/app_tracks.c
     ${repo}/src/core/app_queue.c
     ${repo}/src/core/app_workers.c
+    ${repo}/src/core/announcements.c
+    ${repo}/src/core/app_announcements.c
     ${repo}/src/core/app_worker_lanes.c
     ${repo}/src/core/app_messages.c
     ${repo}/src/core/chat.c
@@ -78,6 +80,8 @@ add_library(native_spotify_android SHARED
     ${repo}/src/ui/raster_shapes.c
     ${repo}/src/ui/raster_image.c
     ${repo}/vendor/yyjson/yyjson.c)
+include(${repo}/cmake/Announcements.cmake)
+configure_announcements(native_spotify_android)
 target_include_directories(native_spotify_android PRIVATE
     ${repo}/src ${repo}/src/core ${repo}/src/ui ${repo}/src/platform ${repo}/vendor/yyjson)
 target_compile_definitions(native_spotify_android PRIVATE YYJSON_DISABLE_UTILS=1)

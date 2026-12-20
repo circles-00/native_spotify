@@ -25,8 +25,15 @@ android {
         applicationId = "app.nativespotify"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.20.0-beta"
+        val releaseVersion = providers.gradleProperty("releaseVersion").orNull
+            ?: providers.fileContents(layout.projectDirectory.file("../../VERSION")).asText.get().trim()
+        val parts = releaseVersion.split('.').map(String::toInt)
+        require(parts.size == 3 && parts[0] in 0..2099 && parts.drop(1).all { it in 0..999 })
+        versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+        versionName = releaseVersion
+        externalNativeBuild {
+            cmake { arguments += "-DNATIVE_VERSION=$releaseVersion" }
+        }
         buildConfigField("String", "APP_NAME", appName)
         manifestPlaceholders["appName"] = appName.removeSurrounding("\"")
         ndk { abiFilters.add("arm64-v8a") }
@@ -35,6 +42,8 @@ android {
             "BODY", "CHROME", "TILE", "SHEET", "HOVER", "SELECTED", "TEXT_SELECTION",
             "BORDER", "CONTROL", "CONTROL_HOVER", "OUTLINE", "TRACK",
             "TEXT", "MUTED", "DISABLED", "ERROR",
+            "NOTICE_INFO", "NOTICE_WARNING", "NOTICE_CRITICAL",
+            "NOTICE_INFO_BG", "NOTICE_WARNING_BG", "NOTICE_CRITICAL_BG",
             "ACCENT", "ACCENT_HOVER", "ACCENT_TINT", "ACCENT_TINT_HOVER",
             "BRAND", "BRAND_HOVER", "PROGRESS",
             "ART_TINT", "LIKED_HEADER", "LIKED_FROM", "LIKED_TO",

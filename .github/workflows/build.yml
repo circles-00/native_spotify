@@ -3,6 +3,7 @@ name: Builds and releases
 on:
   push:
     branches: [main]
+    paths-ignore: [announcements.json]
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +15,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      previous: ${{ steps.meta.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Determine release version
+        id: meta
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          def version(tag):
+              match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
+              return tuple(map(int, match.groups())) if match else None
+
+          tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
+          tags = sorted((tag for tag in tags if version(tag) is not None), key=version)
+          current = subprocess.check_output(["git", "tag", "--points-at", "HEAD"], text=True).splitlines()
+          existing = [tag for tag in tags if tag in current]
+          previous = [tag for tag in tags if tag not in existing]
+          base = version("v" + Path("VERSION").read_text().strip())
+          if base is None:
+              raise ValueError("Expected a numeric major.minor.patch in VERSION")
+          latest = version(previous[-1]) if previous else None
+          next_version = base if latest is None or base > latest else (latest[0], latest[1] + 1, 0)
+          tag = existing[-1] if existing else "v" + ".".join(map(str, next_version))
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"version={tag[1:]}\n")
+              output.write(f"tag={tag}\n")
+              output.write(f"previous={previous[-1] if previous else ''}\n")
+          PY
+
   windows:
+    needs: version
     name: Windows x64
     runs-on: windows-2022
     timeout-minutes: 20
@@ -25,7 +68,7 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --manifest-path rust/spotify_bridge/Cargo.toml --release --locked
       - name: Configure
-        run: cmake -S . -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+        run: cmake -S . -B build -DNATIVE_VERSION=${{ needs.version.outputs.version }} -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Test
@@ -49,6 +92,7 @@ jobs:
           retention-days: 14
 
   linux:
+    needs: version
     name: Linux x64
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -61,7 +105,7 @@ jobs:
             libwayland-dev libxkbcommon-dev libx11-dev libxext-dev libcairo2-dev libpango1.0-dev libfontconfig1-dev \
             libjpeg-dev libpng-dev libwebp-dev libcurl4-openssl-dev libssl-dev libglib2.0-dev xvfb
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DNATIVE_VERSION=${{ needs.version.outputs.version }} -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --parallel
       - name: Test
@@ -80,6 +124,7 @@ jobs:
           retention-days: 14
 
   android:
+    needs: version
     name: Android ARM64
     runs-on: ubuntu-22.04
     timeout-minutes: 25
@@ -109,7 +154,7 @@ jobs:
           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang" \
           cargo build --manifest-path rust/spotify_bridge/Cargo.toml --release --locked --target aarch64-linux-android
       - name: Test and build release APK
-        run: gradle -p android :app:testDebugUnitTest :app:assembleRelease
+        run: gradle -p android -PreleaseVersion=${{ needs.version.outputs.version }} :app:testDebugUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: android-arm64
@@ -120,7 +165,7 @@ jobs:
 
   release:
     name: Publish release
-    needs: [windows, linux, android]
+    needs: [version, windows, linux, android]
     if: >-
       github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request' &&
@@ -137,39 +182,11 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Determine release version
-        id: meta
-        run: |
-          python3 - <<'PY'
-          import os
-          import re
-          import subprocess
-          from pathlib import Path
-
-          def version(tag):
-              match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
-              return tuple(map(int, match.groups())) if match else None
-
-          tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
-          tags = sorted((tag for tag in tags if version(tag) is not None), key=version)
-          current = subprocess.check_output(["git", "tag", "--points-at", "HEAD"], text=True).splitlines()
-          existing = [tag for tag in tags if tag in current]
-          previous = [tag for tag in tags if tag not in existing]
-          configured = re.search(r"project\(native_spotify VERSION (\d+\.\d+\.\d+)", Path("CMakeLists.txt").read_text())
-          base = tuple(map(int, configured.group(1).split(".")))
-          latest = version(previous[-1]) if previous else None
-          next_version = base if latest is None or base > latest else (latest[0], latest[1] + 1, 0)
-          tag = existing[-1] if existing else "v" + ".".join(map(str, next_version))
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"tag={tag}\n")
-              output.write(f"previous={previous[-1] if previous else ''}\n")
-          PY
       - name: Generate changelog and publish binaries
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          PREVIOUS_TAG: ${{ steps.meta.outputs.previous }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PREVIOUS_TAG: ${{ needs.version.outputs.previous }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; nothing to publish."

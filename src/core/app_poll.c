@@ -418,6 +418,8 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         deadline = app_state.next_friends_ms;
     }
 
+    bool refresh_announcements = app_poll_announcements_locked(now, &deadline, &paint);
+
     Job chat_job;
     bool fetch_chat = app_chat_poll_locked(now, &deadline, &chat_job);
 
@@ -441,6 +443,12 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
 
     if (fetch_friends) {
         app_submit((Job){.action = ACTION_FRIENDS_FETCH});
+    }
+
+    if (refresh_announcements && !app_submit((Job){.action = ACTION_ANNOUNCEMENTS})) {
+        platform_lock();
+        app_state.announcements.refresh_ms = now + 60000;
+        platform_unlock();
     }
 
     if (fetch_chat) {

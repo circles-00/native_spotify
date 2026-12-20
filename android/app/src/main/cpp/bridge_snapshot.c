@@ -310,6 +310,19 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_bool(doc, root, "loadingIntro", view->loading_intro);
     yyjson_mut_obj_add_bool(doc, root, "playbackPreparing", view->playback_preparing);
     yyjson_mut_obj_add_str(doc, root, "status", view->status);
+
+    const Announcement *banner = &view->announcement;
+
+    if (banner->key[0]) {
+        yyjson_mut_val *notice = yyjson_mut_obj_add_obj(doc, root, "announcement");
+        const char *labels[] = {"Info", "Warning", "Critical"};
+        yyjson_mut_obj_add_str(doc, notice, "key", banner->key);
+        yyjson_mut_obj_add_str(doc, notice, "severity", labels[banner->severity]);
+        yyjson_mut_obj_add_str(doc, notice, "title", banner->title);
+        yyjson_mut_obj_add_str(doc, notice, "message", banner->message);
+        yyjson_mut_obj_add_bool(doc, notice, "dismissible", banner->dismissible);
+    }
+
     yyjson_mut_obj_add_str(doc, root, "clientId", view->settings.client_id);
     yyjson_mut_obj_add_uint(doc, root, "session", view->session_revision);
     yyjson_mut_obj_add_bool(doc, root, "searchRadio", view->settings.search_radio);

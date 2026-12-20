@@ -259,6 +259,7 @@ typedef enum {
     HIT_BUILDER_PREVIEW_LIKE_LAST = HIT_BUILDER_PREVIEW_LIKE_FIRST + REC_RESULT_LIMIT - 1,
     HIT_BUILDER_PREVIEW_REMOVE_FIRST,
     HIT_BUILDER_PREVIEW_REMOVE_LAST = HIT_BUILDER_PREVIEW_REMOVE_FIRST + REC_RESULT_LIMIT - 1,
+    HIT_DISMISS_ANNOUNCEMENT,
     HIT_DISMISS_STATUS,
     HIT_HISTORY_FIRST,
     HIT_HISTORY_LAST = HIT_HISTORY_FIRST + SEARCH_HISTORY_LIMIT - 1,
@@ -398,6 +399,7 @@ typedef struct {
     Rect search_history_panel;
     Scroll search_history_scroll;
     bool search_history_open, over_search_history;
+    Rect announcement;
     float notice_text_width;
     Hit hits[HIT_COUNT];
     float hover[HIT_COUNT];

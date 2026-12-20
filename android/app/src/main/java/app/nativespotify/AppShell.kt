@@ -468,6 +468,8 @@ internal fun ComponentActivity.Shell(
                         }
                     }
 
+                    page.announcement?.let { AnnouncementBanner(it) }
+
                     when (nav.screen) {
                         "Queue" -> QueueScreen(page, actions)
                         "Lyrics" -> LyricsScreen(page)

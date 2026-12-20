@@ -274,6 +274,17 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->content.w -= panel;
     }
 
+    scene->announcement = (Rect){0};
+
+    if (view->announcement.key[0] && !scene->lyrics_fullscreen) {
+        float text_width = scene->content.w - 96;
+        float lines = ceilf(utf8_codepoints(view->announcement.message) * 8.0f / fmaxf(1, text_width));
+        float banner_height = 36 + 18 * fminf(5, fmaxf(1, lines));
+        scene->announcement = (Rect){rail + 8, scene->content.y, scene->content.w - 16, banner_height};
+        scene->content.y += banner_height + 6;
+        scene->content.h -= banner_height + 6;
+    }
+
     float bar_y = height - 78.0f * scene_chrome_reveal(scene);
     scene->player = (Rect){0, bar_y, width, 78};
 
@@ -371,6 +382,12 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     }
 
     layout_header(scene, view);
+
+    if (scene->announcement.w > 0 && view->announcement.dismissible) {
+        Rect banner = scene->announcement;
+        Rect close = {banner.x + banner.w - 42, banner.y + banner.h / 2 - 18, 36, 36};
+        scene_set_hit(scene, HIT_DISMISS_ANNOUNCEMENT, close, true);
+    }
 
     bool expanded = !scene->library_collapsed;
     scene_set_hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);

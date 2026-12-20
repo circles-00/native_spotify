@@ -49,6 +49,10 @@ static void open_player_album(Scene *scene, const View *view) {
 
 void scene_activate_controls(Scene *scene, const View *view, HitId id) {
     switch (id) {
+    case HIT_DISMISS_ANNOUNCEMENT:
+        app_dismiss_announcement(view->announcement.key);
+        return;
+
     case HIT_DISMISS_STATUS:
         app_dismiss_status(view);
         return;

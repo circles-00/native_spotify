@@ -49,13 +49,16 @@ internal object CoreHost {
     fun http(method: String, url: String, token: ByteArray?, body: ByteArray?, form: Boolean): ByteArray? = runCatching {
         val address = url.toHttpUrlOrNull() ?: return null
 
-        if (address.scheme != "https" || address.host !in hosts) {
+        val publicFeed = address.host == "raw.githubusercontent.com" &&
+            method == "GET" && token == null && body == null && address.port == 443
+
+        if (address.scheme != "https" || (address.host !in hosts && !publicFeed)) {
             return null
         }
 
         val type = (if (form) "application/x-www-form-urlencoded" else "application/json").toMediaType()
         val payload = body?.toRequestBody(type) ?: if (method == "GET" || method == "DELETE") null else ByteArray(0).toRequestBody(type)
-        val request = Request.Builder().url(address).method(method, payload).header("User-Agent", "NativeController/0.1")
+        val request = Request.Builder().url(address).method(method, payload).header("User-Agent", "NativeController/${BuildConfig.VERSION_NAME}")
 
         if (token != null) {
             request.header("Authorization", "Bearer ${token.decodeToString()}")

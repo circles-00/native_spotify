@@ -150,6 +150,16 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_accessToken(JNIEn
     return result;
 }
 
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_dismissAnnouncement(JNIEnv *env, jobject self,
+                                                                           jstring key) {
+    (void)self;
+    char value[ANNOUNCEMENT_KEY];
+
+    if (bridge_text(env, key, value, sizeof(value))) {
+        app_dismiss_announcement(value);
+    }
+}
+
 JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_disconnect(JNIEnv *env, jobject self) {
     (void)env;
     (void)self;

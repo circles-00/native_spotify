@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreSnapshotTest {
+    @Test
+    fun announcementIsOptionalAndPreservesRevision() {
+        assertNull(parseSnapshot("{}").announcement)
+
+        val state = parseSnapshot("""{"announcement":{"key":"jam:3","severity":"Warning",
+            "title":"Jam","message":"Unavailable","dismissible":false}}""")
+
+        assertEquals(Announcement("jam:3", "Jam", "Unavailable", "Warning", false), state.announcement)
+    }
+
     private val song = """{"kind":${BuildConfig.ITEM_TRACK},"id":"4uLU6hMCjMI75M1A2tKUQC","title":"Let Down",""" +
         """"detail":"Radiohead","guests":"","artwork":"","playable":true,"durationMs":299000,"liked":true,""" +
         """"albumId":"6dVIqQ8qmQ5GBnJ9shOYGE","albumTitle":"OK Computer"}"""

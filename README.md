@@ -108,6 +108,10 @@ Independent hobby project, not affiliated with Spotify. No offline downloads. On
 
 OAuth PKCE tokens (including the separate opt-in Listening Activity session) use Windows Credential Manager and Android Keystore (no plaintext fallback); Linux stores them as mode `0600` files under `$XDG_CACHE_HOME/native-spotify/credentials`. When Listening Activity is connected, the app restores that session at startup, and it caches friends' display names and avatar URLs in `friend_profiles.json` in the app data folder (entries expire after 7 days, or sooner when a signed picture link expires; the file is deleted on disconnect). Artwork loads only from Spotify's image CDNs, except friends' Facebook-linked profile pictures, which load from Facebook's CDNs (`fbcdn.net`, `fbsbx.com`). Lyrics lookup sends track metadata to LRCLIB, and Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery.
 
+### Service announcements
+
+Signed-in clients fetch a public JSON file from `raw.githubusercontent.com` when active and every 30 minutes thereafter. The HTTP user agent includes the app version. The app matches banners locally without sending Spotify credentials and caches the feed and dismissals in the app data directory. See [how to publish, target and clear announcements](docs/ANNOUNCEMENTS.md).
+
 ### Experimental song recognition on Android
 
 **Identify Song** can check for a match after 1.15 seconds of audio. It makes up to three requests per listen, honors server retry delays, and stops on a rate limit. The last check can use the full 13.2 seconds of audio.

@@ -4307,6 +4307,28 @@ static TEST_NOINLINE void test_compact_library_and_home(void) {
     }
 }
 
+static TEST_NOINLINE void test_announcement_layout(void) {
+    Scene scene;
+    scene_init(&scene);
+    View view = app_snapshot();
+    view.authenticated = true;
+    view.announcement = (Announcement){.key = "test:1", .dismissible = true};
+    scene_layout(&scene, &view, 960, 640);
+
+    Rect banner = scene.announcement;
+    Rect close = scene.hits[HIT_DISMISS_ANNOUNCEMENT].rect;
+    CHECK(banner.y == scene.header.h && banner.y + banner.h < scene.content.y);
+    CHECK(scene_hit(&scene, close.x + 18, close.y + 18) == HIT_DISMISS_ANNOUNCEMENT);
+
+    view.announcement.dismissible = false;
+    scene_layout(&scene, &view, 960, 640);
+    CHECK(!scene.hits[HIT_DISMISS_ANNOUNCEMENT].enabled);
+
+    view.announcement = (Announcement){0};
+    scene_layout(&scene, &view, 960, 640);
+    CHECK(scene.content.y == scene.header.h);
+}
+
 static TEST_NOINLINE void test_status_notice(void) {
     Scene scene;
     scene_init(&scene);
@@ -4905,6 +4927,7 @@ int main(void) {
     test_playlist_sorting_and_settings();
     test_home_see_all();
     test_compact_library_and_home();
+    test_announcement_layout();
     test_status_notice();
     test_rejected_song_search();
     test_mix_builder_scene();

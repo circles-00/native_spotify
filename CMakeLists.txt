@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(native_spotify VERSION 0.20.0 LANGUAGES C)
+if(NOT DEFINED NATIVE_VERSION)
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" NATIVE_VERSION LIMIT_COUNT 1)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+endif()
+project(native_spotify VERSION ${NATIVE_VERSION} LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -64,6 +68,8 @@ add_library(core STATIC
   src/core/app_tracks.c
   src/core/app_queue.c
   src/core/app_workers.c
+  src/core/announcements.c
+  src/core/app_announcements.c
   src/core/app_worker_lanes.c
   src/core/app_messages.c
   src/core/chat.c
@@ -73,6 +79,8 @@ add_library(core STATIC
   src/core/app_worker_player.c
   src/platform/loopback.c
 )
+include(cmake/Announcements.cmake)
+configure_announcements(core)
 target_include_directories(core PUBLIC src src/core src/platform)
 target_link_libraries(core PUBLIC yyjson)
 
@@ -193,7 +201,7 @@ if(WIN32)
     src/platform/win32_media.c
   )
   set(NATIVE_RC "${CMAKE_CURRENT_BINARY_DIR}/native_spotify.rc")
-  file(WRITE "${NATIVE_RC}" "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/native_spotify.ico\"\n")
+  configure_file(cmake/native_spotify.rc.in "${NATIVE_RC}" @ONLY)
 
   if(ZIG_EXECUTABLE)
     find_program(LLVM_WINDRES NAMES llvm-windres x86_64-w64-mingw32-windres windres)
@@ -357,6 +365,7 @@ install(FILES vendor/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE)
 install(FILES vendor/wayland-protocols/LICENSE DESTINATION licenses RENAME wayland-protocols-LICENSE)
 install(FILES assets/Inter-LICENSE.txt DESTINATION licenses RENAME Inter-LICENSE.txt)
 install(DIRECTORY docs DESTINATION .)
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_GENERATOR ZIP)
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
 set(CPACK_PACKAGE_FILE_NAME "native-spotify-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
@@ -387,6 +396,10 @@ endif()
 include(CTest)
 
 if(BUILD_TESTING)
+  add_executable(announcement_tests tests/announcement_tests.c)
+  target_link_libraries(announcement_tests PRIVATE core)
+  add_test(NAME announcement_tests COMMAND announcement_tests)
+
   add_executable(core_tests tests/core_tests.c)
   target_link_libraries(core_tests PRIVATE core)
   add_test(NAME core_tests COMMAND core_tests)
@@ -459,7 +472,7 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
+  foreach(target announcement_tests app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()

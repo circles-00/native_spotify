@@ -366,6 +366,11 @@ static void run_sync(Spotify *spotify, const Job *job) {
 }
 
 static void run_job(Worker *worker, const Job *job) {
+    if (job->action == ACTION_ANNOUNCEMENTS || job->action == ACTION_SAVE_DISMISSALS) {
+        app_run_announcements(job->action);
+        return;
+    }
+
     if (job->action == ACTION_LYRICS) {
         worker_run_lyrics(job);
         return;

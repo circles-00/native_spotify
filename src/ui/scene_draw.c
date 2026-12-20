@@ -11,6 +11,40 @@
 #include "settings_scene.h"
 #include "builder_scene.h"
 
+#include <stdio.h>
+
+static void draw_announcement(const Scene *scene, const Announcement *notice, Canvas *canvas) {
+    Rect box = scene->announcement;
+
+    if (box.w <= 0) {
+        return;
+    }
+
+    const unsigned accents[] = {DARK_NOTICE_INFO, DARK_NOTICE_WARNING, DARK_NOTICE_CRITICAL};
+    const unsigned backgrounds[] = {DARK_NOTICE_INFO_BG, DARK_NOTICE_WARNING_BG, DARK_NOTICE_CRITICAL_BG};
+    unsigned accent = accents[notice->severity];
+    const char *labels[] = {"Info", "Warning", "Critical"};
+    char heading[128];
+    snprintf(heading, sizeof(heading), "%s  ·  %s", labels[notice->severity], notice->title);
+
+    canvas->box(canvas->context, box, 12, backgrounds[notice->severity]);
+    canvas->box(canvas->context, (Rect){box.x + 10, box.y + 11, 3, box.h - 22}, 1.5f, accent);
+
+    float width = box.w - (notice->dismissible ? 70 : 38);
+    Rect title = {box.x + 24, box.y + 7, width, 19};
+    Rect message = {title.x, box.y + 27, width, box.h - 32};
+
+    canvas->text(canvas->context, heading, title, 13, TEXT_BOLD | TEXT_VCENTER, accent);
+    canvas->text(canvas->context, notice->message, message, 13, 0, DARK_TEXT);
+
+    if (notice->dismissible) {
+        Rect close = scene->hits[HIT_DISMISS_ANNOUNCEMENT].rect;
+        float hover = scene->hover[HIT_DISMISS_ANNOUNCEMENT];
+        canvas_icon(canvas, ICON_CLOSE, (Rect){close.x + 10, close.y + 10, 16, 16},
+                    color_mix(DARK_MUTED, DARK_TEXT, hover));
+    }
+}
+
 static void pin_frame_artwork(const Scene *scene, const View *view) {
     const char *priority_art[DESKTOP_SEARCH_HISTORY_LIMIT + 1];
     unsigned priority_count = 0;
@@ -176,6 +210,7 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     scene_draw_sidebar(scene, view, canvas);
     scene_draw_header(scene, view, canvas);
+    draw_announcement(scene, &view->announcement, canvas);
     canvas->clip(canvas->context, scene->content, 0);
 
     if (scene->home) {

@@ -2,6 +2,7 @@
 #define NATIVE_APP_H
 
 #include "core.h"
+#include "announcements.h"
 #include "browse.h"
 #include "engine.h"
 #include "player.h"
@@ -63,7 +64,9 @@ typedef enum {
     ACTION_CREDITS_FETCH,
     ACTION_CREDITS_LOGIN,
     ACTION_MESSAGES,
-    ACTION_CHAT
+    ACTION_CHAT,
+    ACTION_ANNOUNCEMENTS,
+    ACTION_SAVE_DISMISSALS
 } Action;
 
 #define LIST_WINDOW 64
@@ -201,6 +204,7 @@ typedef struct {
     Devices devices;
     Queue queue;
     char status[256];
+    Announcement announcement;
     bool connecting;
     bool loading_intro;
     unsigned session_revision;
@@ -352,6 +356,7 @@ void app_set_layout(float library_width, bool library_collapsed, float panel_wid
 int app_zoom_percent(void);
 void app_set_zoom_percent(int percent);
 void app_dismiss_status(const View *shown);
+void app_dismiss_announcement(const char *key);
 void app_snapshot_into(View *out);
 View app_snapshot(void);
 

@@ -89,7 +89,7 @@ bool platform_download(const char *url, const char *path, size_t limit) {
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NativeController/0.1");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NativeController/" NATIVE_VERSION);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive_file);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &download);
 

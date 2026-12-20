@@ -156,7 +156,7 @@ bool platform_download(const char *url, const char *path, size_t limit) {
         return false;
     }
 
-    HINTERNET session = WinHttpOpen(L"NativeController/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET session = WinHttpOpen(L"NativeController/" NATIVE_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 
     if (!session) {

@@ -190,7 +190,7 @@ bool platform_http_timed(const char *method, const char *url, const char *token,
 
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NativeController/0.1");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NativeController/" NATIVE_VERSION);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive_body);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, receive_header);

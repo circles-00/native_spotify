@@ -20,6 +20,7 @@ internal object NativeCore {
     external fun setClientId(clientId: String): Boolean
     external fun accessToken(): ByteArray?
     external fun disconnect()
+    external fun dismissAnnouncement(key: String)
     external fun refresh()
     external fun search(query: String, filter: Int): Boolean
     external fun browse(kind: Int): Boolean
@@ -320,6 +321,7 @@ internal data class RecSeedBrowserInfo(
 internal data class PlaylistAdditionInfo(val playlistId: String, val trackId: String, val state: Int)
 
 internal data class CoreState(
+    val announcement: Announcement? = null,
     val started: Boolean = false, val authenticated: Boolean = false, val connecting: Boolean = false,
     val loadingIntro: Boolean = true, val playbackPreparing: Boolean = false, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false, val recProvider: Int = 0,
     val librarySort: Int = 0, val libraryByYou: Boolean = false,
@@ -462,6 +464,10 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         connecting = root.optBoolean("connecting"),
         loadingIntro = root.optBoolean("loadingIntro"),
         playbackPreparing = root.optBoolean("playbackPreparing"),
+        announcement = root.optJSONObject("announcement")?.let {
+            Announcement(it.getString("key"), it.getString("title"), it.getString("message"),
+                it.getString("severity"), it.getBoolean("dismissible"))
+        },
         status = root.optString("status"),
         clientId = root.optString("clientId"),
         session = root.optInt("session"),
@@ -647,6 +653,8 @@ internal object Core {
         sleepTimer.cancel()
         send { NativeCore.disconnect() }
     }
+    fun dismissAnnouncement(key: String) = send { NativeCore.dismissAnnouncement(key) }
+
     fun refresh() = send { NativeCore.refresh() }
     fun search(query: String, filter: Int) = send { NativeCore.search(query, filter) }
     fun browse(kind: Int) = send { NativeCore.browse(kind) }

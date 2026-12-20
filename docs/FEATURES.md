@@ -8,6 +8,7 @@ Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linu
 
 ## Shared across Desktop and Android (C17 Core)
 
+- **Service announcements** appear below the navigation header for affected versions, platforms and architectures. The app checks GitHub's public raw feed when first active after sign-in and every 30 minutes while active. It saves the last valid feed in `announcements.json` and dismissals in `announcement-dismissals.txt` in the app data directory. [Publishing guide](ANNOUNCEMENTS.md).
 - **Search & direct links:** Search songs, artists, albums, and playlists with category filters, persistent search history, and direct Spotify URL/URI paste.
 - **Library & playlists:** Browse Liked Songs, playlists, saved albums, followed artists, artist pages (with discography filters and liked-songs-by-artist), and albums. Sort and filter playlists, create or rename playlists you own, and add or remove tracks.
 - **Home & discovery:**

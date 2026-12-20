@@ -70,7 +70,7 @@ static BOOL CALLBACK open_http_session(PINIT_ONCE once, PVOID parameter, PVOID *
     (void)parameter;
     (void)context;
 
-    http_session = WinHttpOpen(L"NativeController/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    http_session = WinHttpOpen(L"NativeController/" NATIVE_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 
     if (http_session) {
