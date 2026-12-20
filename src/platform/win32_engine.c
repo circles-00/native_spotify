@@ -89,23 +89,50 @@ bool platform_read_file(const char *path, char *out, size_t capacity) {
     return true;
 }
 
+// Writes the whole text to a temporary file beside the target and replaces the
+// original with it, so readers see either the old or the new content.
 bool platform_write_file(const char *path, const char *text) {
+    static volatile LONG sequence;
     wchar_t name[PLATFORM_PATH_CAPACITY];
+    wchar_t temporary[PLATFORM_PATH_CAPACITY];
 
     if (!wide_path(path, name, PLATFORM_PATH_CAPACITY)) {
         return false;
     }
 
-    HANDLE file = CreateFileW(name, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    // The process id and a counter keep concurrent writers on separate files.
+    int length = swprintf(temporary, PLATFORM_PATH_CAPACITY, L"%ls.%lu.%ld.tmp", name,
+                          (unsigned long)GetCurrentProcessId(), (long)InterlockedIncrement(&sequence));
+
+    if (length <= 0 || length >= PLATFORM_PATH_CAPACITY) {
+        return false;
+    }
+
+    HANDLE file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
     if (file == INVALID_HANDLE_VALUE) {
         return false;
     }
 
+    size_t size = strlen(text);
     DWORD written = 0;
-    BOOL ok = WriteFile(file, text, (DWORD)strlen(text), &written, NULL);
+    BOOL ok = size <= MAXDWORD && WriteFile(file, text, (DWORD)size, &written, NULL) && written == size;
 
-    return CloseHandle(file) && ok && written == strlen(text);
+    if (ok) {
+        ok = FlushFileBuffers(file);
+    }
+
+    ok = CloseHandle(file) && ok;
+
+    if (ok) {
+        ok = MoveFileExW(temporary, name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    }
+
+    if (!ok) {
+        DeleteFileW(temporary);
+    }
+
+    return ok;
 }
 
 bool platform_download(const char *url, const char *path, size_t limit) {

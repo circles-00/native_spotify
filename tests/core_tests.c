@@ -12,7 +12,9 @@
 typedef SOCKET TestSocket;
 #else
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #define CLOSE_SOCKET close
 typedef int TestSocket;
@@ -604,6 +606,67 @@ static void test_friends_activity(void) {
     CHECK(!strcmp(age, "3 d"));
 }
 
+#ifndef _WIN32
+static unsigned directory_entries(const char *path) {
+    DIR *directory = opendir(path);
+    unsigned count = 0;
+
+    if (!directory) {
+        return 0;
+    }
+
+    for (struct dirent *entry = readdir(directory); entry; entry = readdir(directory)) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            ++count;
+        }
+    }
+
+    closedir(directory);
+    return count;
+}
+
+static void test_atomic_write(void) {
+    char directory[] = "/tmp/native-spotify-write-XXXXXX";
+    CHECK(mkdtemp(directory) != NULL);
+
+    char path[PLATFORM_PATH_CAPACITY];
+    char text[64];
+    snprintf(path, sizeof(path), "%s/settings.json", directory);
+
+    // A shorter rewrite replaces the whole file and leaves no temporary behind.
+    CHECK(platform_write_file(path, "{\"zoom_percent\":125,\"search_radio\":true}"));
+    CHECK(platform_write_file(path, "{}"));
+    CHECK(platform_read_file(path, text, sizeof(text)) && !strcmp(text, "{}"));
+    CHECK(directory_entries(directory) == 1);
+
+    struct stat info;
+    CHECK(stat(path, &info) == 0 && (info.st_mode & 0777) == 0600);
+
+    // A failed write keeps the original file intact.
+    CHECK(chmod(directory, 0500) == 0);
+    bool denied = !platform_write_file(path, "{\"zoom_percent\":200}");
+    CHECK(chmod(directory, 0700) == 0);
+
+    // Root ignores directory permissions, so only check the failure path when it applies.
+    if (geteuid() != 0) {
+        CHECK(denied);
+    }
+
+    if (denied) {
+        CHECK(platform_read_file(path, text, sizeof(text)) && !strcmp(text, "{}"));
+    }
+
+    CHECK(directory_entries(directory) == 1);
+
+    char missing[PLATFORM_PATH_CAPACITY];
+    snprintf(missing, sizeof(missing), "%s/absent/settings.json", directory);
+    CHECK(!platform_write_file(missing, "{}"));
+
+    unlink(path);
+    rmdir(directory);
+}
+#endif
+
 int main(void) {
     test_track_order();
     test_recommendation_engine();
@@ -618,6 +681,10 @@ int main(void) {
     test_tokens();
     test_playback();
     test_loopback();
+
+#ifndef _WIN32
+    test_atomic_write();
+#endif
 
     printf("PASS: %u checks (encoding, RFC 7636, crypto, callbacks, tokens, playback, real loopback)\n",
            checks);

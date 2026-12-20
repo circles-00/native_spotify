@@ -193,15 +193,57 @@ bool platform_read_file(const char *path, char *out, size_t capacity) {
     return true;
 }
 
+// Writes the whole text to a temporary file beside the target and renames it
+// over the original, so readers see either the old or the new content.
 bool platform_write_file(const char *path, const char *text) {
-    int file = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    char temporary[PLATFORM_PATH_CAPACITY];
+    int length = snprintf(temporary, sizeof(temporary), "%s.XXXXXX", path);
+
+    if (length <= 0 || length >= (int)sizeof(temporary)) {
+        return false;
+    }
+
+    // mkstemp creates the file with mode 0600 and a unique name, so concurrent
+    // writers never share a temporary file.
+    int file = mkstemp(temporary);
 
     if (file < 0) {
         return false;
     }
 
-    size_t length = strlen(text);
-    bool ok = write(file, text, length) == (ssize_t)length;
+    const char *cursor = text;
+    size_t remaining = strlen(text);
+    bool ok = true;
 
-    return close(file) == 0 && ok;
+    while (ok && remaining > 0) {
+        ssize_t written = write(file, cursor, remaining);
+
+        if (written < 0 && errno == EINTR) {
+            continue;
+        }
+
+        if (written <= 0) {
+            ok = false;
+            break;
+        }
+
+        cursor += written;
+        remaining -= (size_t)written;
+    }
+
+    if (ok) {
+        ok = fsync(file) == 0;
+    }
+
+    ok = close(file) == 0 && ok;
+
+    if (ok) {
+        ok = rename(temporary, path) == 0;
+    }
+
+    if (!ok) {
+        unlink(temporary);
+    }
+
+    return ok;
 }
