@@ -66,7 +66,13 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --manifest-path rust/spotify_bridge/Cargo.toml --release --locked
       - name: Configure
-        run: cmake -S . -B build -DNATIVE_VERSION=${{ needs.version.outputs.version }} -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+        run: cmake -S . -B build "-DNATIVE_VERSION:STRING=${{ needs.version.outputs.version }}" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+      - name: Verify configured release version
+        run: |
+          $expected = 'NATIVE_VERSION:STRING=${{ needs.version.outputs.version }}'
+          if ((Get-Content build/CMakeCache.txt) -cnotcontains $expected) {
+            throw "Expected $expected in CMakeCache.txt"
+          }
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Test

@@ -116,6 +116,38 @@ static void test_jam_enqueue_goes_to_shared_queue(void) {
     app_state.view.authenticated = false;
 }
 
+static void test_jam_invite_on_discovery(void) {
+    platform_lock();
+    app_jam_clear_locked();
+    app_state.view.friends.connected = true;
+
+    CHECK(!strcmp(app_jam_poll_operation_locked(), "status"));
+    CHECK(app_jam_apply_locked("{}", JAM_POLL));
+    CHECK(!strcmp(app_jam_poll_operation_locked(), "status"));
+    CHECK(app_jam_apply_locked("{\"id\":\"first\",\"link\":\"https://spotify.link/invite\"}", JAM_POLL));
+    CHECK(!strcmp(app_jam_poll_operation_locked(), "poll"));
+    CHECK(app_jam_apply_locked("{\"id\":\"first\"}", JAM_POLL));
+    unsigned revision = app_state.view.jam.revision;
+    platform_unlock();
+
+    char link[SEARCH_CAPACITY];
+    CHECK(app_jam_invite(revision, link, sizeof(link)));
+    CHECK(!strcmp(link, "https://spotify.link/invite"));
+
+    platform_lock();
+
+    // A push can discover another Jam without a link. Bound automatic retries per session.
+    CHECK(app_jam_apply_locked("{\"id\":\"second\"}", JAM_POLL));
+    CHECK(!app_state.view.jam.has_link);
+    CHECK(!strcmp(app_jam_poll_operation_locked(), "status"));
+    CHECK(app_jam_apply_locked("{\"id\":\"second\"}", JAM_POLL));
+    CHECK(!strcmp(app_jam_poll_operation_locked(), "poll"));
+
+    app_jam_clear_locked();
+    app_state.view.friends.connected = false;
+    platform_unlock();
+}
+
 static void test_jam_session_parsing(void) {
     platform_lock();
 
@@ -443,6 +475,7 @@ int main(void) {
     test_create_jobs();
     test_jam_guest_permissions();
     test_jam_enqueue_goes_to_shared_queue();
+    test_jam_invite_on_discovery();
     test_jam_session_parsing();
     test_jam_queue_is_spotifys();
     test_jam_guest_removal();

@@ -983,6 +983,19 @@ static TEST_NOINLINE void test_create_menu(void) {
         CHECK(!scene.hits[HIT_NEXT].enabled && !scene.hits[HIT_VOLUME].enabled);
         CHECK(scene.hits[HIT_JAM_END].enabled && scene.jam_qr.size == 0);
 
+        // The background check supplies both invite controls without pressing Try again.
+        platform_lock();
+        CHECK(!strcmp(app_jam_poll_operation_locked(), "status"));
+        CHECK(app_jam_apply_locked(
+            "{\"id\":\"jam-2\",\"queue_only\":true,\"link\":\"https://spotify.link/guest\"}", JAM_POLL));
+        view->jam = app_state.view.jam;
+        platform_unlock();
+
+        scene_layout(&scene, view, 1280, 800);
+        CHECK(scene.jam_qr.size > 0);
+        scene_activate(&scene, view, HIT_JAM_COPY);
+        CHECK(scene.clipboard_pending && !strcmp(scene.clipboard, "https://spotify.link/guest"));
+
         view->friends.connected = false;
         scene_layout(&scene, view, 1280, 800);
         CHECK(!scene.hits[HIT_PANEL_JAM].enabled && !scene.hits[HIT_JAM_BAR].enabled);

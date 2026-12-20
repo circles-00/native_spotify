@@ -16,6 +16,7 @@ extern int spotify_bridge_jam_pushed(char *output, size_t capacity);
 typedef struct {
     char id[256];
     char link[SEARCH_CAPACITY];
+    bool invite_checked;
     JamPeople people;
     char member_ids[JAM_MEMBER_LIMIT][128];
     char playing[64];
@@ -148,6 +149,17 @@ bool app_jam_due_locked(uint64_t now, uint64_t *deadline, bool *paint) {
     }
 
     return false;
+}
+
+// Both operations read device status. Only "status" also resolves the invite.
+// Discover it on startup, then allow one follow-up for a Jam that still lacks a link.
+const char *app_jam_poll_operation_locked(void) {
+    if (current.link[0] || current.invite_checked) {
+        return "poll";
+    }
+
+    current.invite_checked = app_state.view.jam.active;
+    return "status";
 }
 
 static void finish_locked(bool success, JamAction action, const char *error) {
@@ -322,6 +334,9 @@ bool app_jam_apply_locked(const char *json, JamAction action) {
     if (!same) {
         current = (JamSession){0};
         copy_utf8(current.id, sizeof(current.id), id);
+
+        // A pushed session can arrive during the long idle polling interval.
+        next_check = 0;
     }
 
     const char *link = field(root, "link");
@@ -381,6 +396,11 @@ void app_run_jam(const Job *job) {
     static const char *const operations[] = {"start",     "status",     "end",  "queue-only", "playback",
                                              "volume-on", "volume-off", "kick", "kick-all",   "poll"};
     const char *operation = action == JAM_EXIT && !view->jam.owner ? "leave" : operations[action];
+
+    if (poll) {
+        operation = app_jam_poll_operation_locked();
+    }
+
     char target[512];
     const char *device = view->playback.device_id[0] ? view->playback.device_id : view->engine_device_id;
 
@@ -425,6 +445,15 @@ void app_run_jam(const Job *job) {
         if (success && permission) {
             permission_until = last_check + 3000;
         }
+    } else if (poll && job->session == view->session_revision && view->friends.connected) {
+        // A push superseded the in-flight poll. Keep its newer state and allow another check.
+        checking = false;
+
+#ifdef HAVE_SPOTIFY_BRIDGE
+        if (!strcmp(operation, "status")) {
+            current.invite_checked = false;
+        }
+#endif
     }
 
     bool update_queue = success && (active != view->jam.active || view->jam.active);

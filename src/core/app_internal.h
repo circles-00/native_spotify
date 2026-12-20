@@ -275,6 +275,7 @@ bool app_player_command(Action action);
 bool app_submit(Job job);
 bool app_jam_allows_locked(Action action);
 void app_jam_clear_locked(void);
+const char *app_jam_poll_operation_locked(void);
 bool app_jam_due_locked(uint64_t now, uint64_t *deadline, bool *paint);
 bool app_jam_apply_locked(const char *json, JamAction action);
 unsigned app_up_next_release_locked(CatalogItem *out, unsigned limit);

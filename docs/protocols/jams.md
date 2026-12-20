@@ -196,3 +196,14 @@ Dealer envelope before wiring this into the bridge. The older
   removing guests or ending the Jam.
 * Verify remote audio and queue synchronization separately. A successful
   join response alone cannot establish that playback works.
+
+## TODO for joining a Jam in Native Spotify
+
+* Verify that the bridge can preview and join a Jam with a consenting
+  test account and an active playback device.
+* Register `nativespotify://jam/<token>` on Windows, Linux and Android.
+  Open the invite preview on cold launch or in the running app and wait
+  for the user to choose **Join** before sending the join request.
+* Accept pasted Spotify Jam links in the same preview so people can use
+  ordinary invites even when the OS opens them in Spotify. Validate the
+  destination and keep invite links and tokens out of logs.
