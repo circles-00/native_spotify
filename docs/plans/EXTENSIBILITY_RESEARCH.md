@@ -6,14 +6,14 @@ extensions out of the first release.
 
 ## What the app already supports
 
-* [The desktop palette](../src/ui/dark_palette.h) defines 39 compile-time colors, including
+* [The desktop palette](../../src/ui/dark_palette.h) defines 39 compile-time colors, including
   translucent overlays. Switching just the shared scene would miss the Windows caption,
-  Wayland decorations and Linux mini player. See [win32_frame.c](../src/platform/win32_frame.c),
-  [linux_wl_csd.c](../src/platform/linux_wl_csd.c) and [linux_mini.c](../src/platform/linux_mini.c).
-* [Android Gradle](../android/app/build.gradle.kts) extracts 30 opaque roles by matching
-  literal definitions. [Compose colors](../android/app/src/main/java/app/nativespotify/Onboarding.kt)
+  Wayland decorations and Linux mini player. See [win32_frame.c](../../src/platform/win32_frame.c),
+  [linux_wl_csd.c](../../src/platform/linux_wl_csd.c) and [linux_mini.c](../../src/platform/linux_mini.c).
+* [Android Gradle](../../android/app/build.gradle.kts) extracts 30 opaque roles by matching
+  literal definitions. [Compose colors](../../android/app/src/main/java/app/nativespotify/Onboarding.kt)
   read the generated constants. Replacing those macros with expressions would break the build.
-* [RecProvider](../src/core/rec_provider.h) demonstrates a useful pattern for trusted modules.
+* [RecProvider](../../src/core/rec_provider.h) demonstrates a useful pattern for trusted modules.
   Providers gather candidates and the app retains ranking and fallback. The callback receives
   a Spotify client pointer, so exposing it to downloaded code would give that code access
   beyond its task. Keep this interface private.
@@ -26,13 +26,13 @@ fixed. Cover accent, hover, both accent tints, brand, brand hover and progress a
 Include a control with text on an accent background in the prototype. A color that works as
 a foreground can make a button label illegible.
 
-1. Capture current draw colors in [scene tests](../tests/scene_draw_tests.c). Keep the
+1. Capture current draw colors in [scene tests](../../tests/scene_draw_tests.c). Keep the
    literal header as the default and source of approved color tokens. Build an immutable
    palette per selection. Pass it through desktop drawing and platform frame paths.
    Supply the same resolved roles through Compose state, with generated defaults for startup.
 2. Apply a selection immediately, invalidate affected cached paints and redraw visible windows
    once. No periodic file checks or idle animation. Persist only a stable ID in
-   [settings.json handling](../src/core/app_settings.c). Use the existing worker and atomic
+   [settings.json handling](../../src/core/app_settings.c). Use the existing worker and atomic
    write path. Missing or unknown IDs resolve to violet.
 3. Verify default draw parity, live switching through hover and selection, restart, corrupt
    settings, and switching back. Check Windows first, then Linux including Wayland and the
