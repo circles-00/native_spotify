@@ -40,6 +40,34 @@ static void test_url_selection(void) {
     CHECK(!artwork_url_valid("https://i.scdn.co/image/abc\r\nAuthorization: x"));
     CHECK(!artwork_url_valid("https://i.scdn.co/image/"));
 
+    const char *facebook = "https://scontent-tpe1-1.xx.fbcdn.net/v/t39.30808-1/925448355_1022_n.avif"
+                           "?stp=dst-jpg_s320x320_tt6&_nc_cat=106&ccb=1-7&_nc_ohc=pp_2kd1jY64Q7kNvwGwWOgd"
+                           "&oh=00_AQWOAc8TY61u7M-PsW20TEJ92-WAwT0tUFk0p72jHcYgLA&oe=6B2D4978";
+    CHECK(!artwork_url_valid(facebook));
+    CHECK(artwork_image_url_valid(facebook));
+    CHECK(artwork_image_url_valid("https://i.scdn.co/image/ab0123"));
+    CHECK(artwork_image_url_valid("https://platform-lookaside.fbsbx.com/platform/profilepic"
+                                  "?asid=812754685418806&height=300&width=300&ext=1800334995&hash=AbC"));
+    CHECK(artwork_image_url_valid("https://scontent.xx.fbcdn.net/v/plain.jpg"));
+    CHECK(!artwork_image_url_valid("https://i.scdn.co/image/abc?url=localhost"));
+    CHECK(!artwork_image_url_valid("http://scontent.xx.fbcdn.net/v/a.jpg?oe=1"));
+    CHECK(!artwork_image_url_valid("https://fbcdn.net/v/a.jpg?oe=1"));
+    CHECK(!artwork_image_url_valid("https://scontent.fbcdn.net.evil.test/v/a.jpg?oe=1"));
+    CHECK(!artwork_image_url_valid("https://scontent.xx.fbcdn.net@127.0.0.1/v/a.jpg"));
+    CHECK(!artwork_image_url_valid("https://scontent.xx.fbcdn.net/v/../a.jpg?oe=1"));
+    CHECK(!artwork_image_url_valid("https://scontent.xx.fbcdn.net/v/a.jpg?"));
+    CHECK(!artwork_image_url_valid("https://scontent.xx.fbcdn.net/v/a.jpg?oe=1#frag"));
+    CHECK(!artwork_image_url_valid("https://scontent.xx.fbcdn.net/v/a.jpg?oe=1\r\nHost: x"));
+    CHECK(!artwork_image_url_valid("https://scontent.xx.fbcdn.net/v/a.jpg?next=https://evil.test/"));
+    CHECK(!artwork_image_url_valid("https://example.com/a.jpg?oe=1"));
+
+    char too_long[ARTWORK_IMAGE_URL_CAPACITY + 16];
+    snprintf(too_long, sizeof(too_long), "https://scontent.xx.fbcdn.net/v/a.jpg?q=");
+    size_t used = strlen(too_long);
+    memset(too_long + used, 'a', sizeof(too_long) - used - 1);
+    too_long[sizeof(too_long) - 1] = 0;
+    CHECK(!artwork_image_url_valid(too_long));
+
     const char *json = "[{\"url\":\"https://i.scdn.co/image/large\",\"width\":640},"
                        "{\"url\":\"https://i.scdn.co/image/small\",\"width\":64},"
                        "{\"url\":\"https://i.scdn.co/image/medium\",\"width\":300}]";

@@ -27,7 +27,7 @@ static void load_artwork(void *argument) {
 
         store.entries[slot].state = ART_LOADING;
         unsigned generation = revision;
-        char url[ARTWORK_URL_CAPACITY];
+        char url[ARTWORK_IMAGE_URL_CAPACITY];
         memcpy(url, store.entries[slot].url, sizeof(url));
         platform_unlock();
 
@@ -120,7 +120,7 @@ void artwork_prune(bool aggressive) {
 }
 
 bool artwork_visit(const char *url, void (*paint)(void *, const Image *), void *context) {
-    if (!artwork_url_valid(url)) {
+    if (!artwork_image_url_valid(url)) {
         return false;
     }
 

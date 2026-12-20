@@ -11,7 +11,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use chrono::DateTime;
 use data_encoding::HEXUPPER_PERMISSIVE;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{stream, SinkExt, StreamExt};
 use librespot_core::authentication::Credentials;
 use librespot_core::config::SessionConfig;
 use librespot_core::util::solve_hash_cash;
@@ -42,7 +42,10 @@ use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
+mod profile_cache;
 mod stations;
+
+use profile_cache::ProfileMeta;
 
 const OAUTH_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
 const OAUTH_REDIRECT_URI: &str = "http://127.0.0.1:8898/login";
@@ -55,15 +58,10 @@ const OAUTH_CANCEL_HTML: &str = "<!doctype html><html><head><meta charset=\"utf-
 const FEED_URL: &str = "https://spclient.wg.spotify.com/listening-activity/v1/feed";
 const SUBSCRIBE_URL: &str = "https://spclient.wg.spotify.com/listening-activity/v1/subscribe";
 const UNSUBSCRIBE_URL: &str = "https://spclient.wg.spotify.com/listening-activity/v1/unsubscribe";
+const RESOLVE_CONCURRENCY: usize = 8;
 
 type NotifyCallback = extern "C" fn();
 type OpenUrlCallback = extern "C" fn(*const c_char);
-
-#[derive(Clone, Debug)]
-struct ProfileMeta {
-    name: String,
-    image_url: String,
-}
 
 #[derive(Clone, Debug)]
 struct TrackMeta {
@@ -80,6 +78,7 @@ struct MetaCache {
     tracks: HashMap<String, TrackMeta>,
     playlists: HashMap<String, String>,
     following_loaded: bool,
+    disk_owner: Option<String>,
 }
 
 impl MetaCache {
@@ -89,6 +88,7 @@ impl MetaCache {
             tracks: HashMap::new(),
             playlists: HashMap::new(),
             following_loaded: false,
+            disk_owner: None,
         }
     }
 }
@@ -99,6 +99,8 @@ struct SubscriptionState {
     subscribed_users: Vec<String>,
     notify: Option<NotifyCallback>,
     dirty: AtomicBool,
+    syncing: bool,
+    generation: u64,
 }
 
 impl SubscriptionState {
@@ -109,6 +111,8 @@ impl SubscriptionState {
             subscribed_users: Vec::new(),
             notify: None,
             dirty: AtomicBool::new(false),
+            syncing: false,
+            generation: 0,
         }
     }
 }
@@ -126,6 +130,8 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 static LOGIN_CANCELLED: AtomicBool = AtomicBool::new(false);
 static LOGIN_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
 static OPEN_URL_CB: Mutex<Option<OpenUrlCallback>> = Mutex::new(None);
+static PROFILE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn open_browser_url(url: &str) -> Result<(), String> {
     let cb = OPEN_URL_CB.lock().ok().and_then(|g| *g);
@@ -287,12 +293,20 @@ fn clear_token_cache() {
     }
 }
 
+// NOTE: One shared client so requests reuse pooled keep-alive connections instead of
+// paying DNS, TCP and TLS setup on every call. reqwest::Client clones share the pool.
 fn desktop_http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    if let Some(client) = HTTP_CLIENT.get() {
+        return Ok(client.clone());
+    }
+
+    let client = reqwest::Client::builder()
         .user_agent(FALLBACK_USER_AGENT)
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(|err| format!("Failed to initialize HTTP client: {err}"))
+        .map_err(|err| format!("Failed to initialize HTTP client: {err}"))?;
+
+    Ok(HTTP_CLIENT.get_or_init(|| client).clone())
 }
 
 async fn desktop_client_token(session: &Session) -> Result<String, String> {
@@ -694,21 +708,31 @@ async fn ensure_dealer_started(session: &Session, sub_state: &Arc<Mutex<Subscrip
     let _ = tokio::time::timeout(Duration::from_secs(5), conn_rx).await;
 }
 
+fn subscription_generation(sub_state: &Arc<Mutex<SubscriptionState>>) -> Option<u64> {
+    sub_state.lock().ok().map(|guard| guard.generation)
+}
+
 async fn sync_subscriptions(
     session: &Session,
     sub_state: &Arc<Mutex<SubscriptionState>>,
     usernames: Vec<String>,
+    generation: u64,
 ) {
     ensure_dealer_started(session, sub_state).await;
 
-    let (conn_id, prev_users) = match sub_state.lock() {
-        Ok(guard) => (guard.connection_id.clone(), guard.subscribed_users.clone()),
+    let (conn_id, prev_users, current) = match sub_state.lock() {
+        Ok(guard) => (guard.connection_id.clone(), guard.subscribed_users.clone(), guard.generation),
         Err(_) => return,
     };
 
     let Some(cid) = conn_id else {
         return;
     };
+
+    // NOTE: An unsubscribe or logout since this sync started means the panel closed; stay quiet.
+    if current != generation {
+        return;
+    }
 
     if usernames.is_empty() || usernames == prev_users {
         return;
@@ -720,19 +744,52 @@ async fn sync_subscriptions(
     }
 
     let sub_body = build_subscriptions_body(&usernames, &cid);
-    if post_spclient_json(session, SUBSCRIBE_URL, &sub_body)
-        .await
-        .is_ok()
-    {
-        if let Ok(mut guard) = sub_state.lock() {
-            guard.subscribed_users = usernames;
-        }
+
+    if post_spclient_json(session, SUBSCRIBE_URL, &sub_body).await.is_err() {
+        return;
     }
+
+    if subscription_generation(sub_state) != Some(generation) {
+        let _ = post_spclient_json(session, UNSUBSCRIBE_URL, &sub_body).await;
+        return;
+    }
+
+    if let Ok(mut guard) = sub_state.lock() {
+        guard.subscribed_users = usernames;
+    }
+}
+
+/// Subscribes to live updates in the background so the feed result is not held up by the
+/// dealer websocket handshake. At most one sync runs at a time.
+fn spawn_subscription_sync(session: &Session, sub_state: &Arc<Mutex<SubscriptionState>>, usernames: Vec<String>) {
+    let generation = match sub_state.lock() {
+        Ok(mut guard) => {
+            if guard.syncing {
+                return;
+            }
+
+            guard.syncing = true;
+            guard.generation
+        }
+        Err(_) => return,
+    };
+
+    let session = session.clone();
+    let sub_state = sub_state.clone();
+
+    tokio::spawn(async move {
+        sync_subscriptions(&session, &sub_state, usernames, generation).await;
+
+        if let Ok(mut guard) = sub_state.lock() {
+            guard.syncing = false;
+        }
+    });
 }
 
 async fn unsubscribe_active(session: &Session, sub_state: &Arc<Mutex<SubscriptionState>>) {
     let (conn_id, prev_users) = match sub_state.lock() {
         Ok(mut guard) => {
+            guard.generation += 1;
             let users = std::mem::take(&mut guard.subscribed_users);
             (guard.connection_id.clone(), users)
         }
@@ -751,6 +808,80 @@ async fn unsubscribe_active(session: &Session, sub_state: &Arc<Mutex<Subscriptio
     let _ = post_spclient_json(session, UNSUBSCRIBE_URL, &unsub_body).await;
 }
 
+fn profile_dir() -> Option<PathBuf> {
+    PROFILE_DIR.lock().ok().and_then(|guard| guard.clone())
+}
+
+/// Loads the on-disk profile cache once per bridge account, keeping any fresher entry
+/// already in memory.
+fn load_disk_profiles(session: &Session, meta: &Arc<Mutex<MetaCache>>) {
+    let owner = session.username();
+
+    if owner.is_empty() {
+        return;
+    }
+
+    let already_loaded = meta
+        .lock()
+        .map(|guard| guard.disk_owner.as_deref() == Some(owner.as_str()))
+        .unwrap_or(true);
+
+    if already_loaded {
+        return;
+    }
+
+    let stored = match profile_dir() {
+        Some(dir) => profile_cache::load(&dir, &owner),
+        None => HashMap::new(),
+    };
+
+    if let Ok(mut guard) = meta.lock() {
+        for (uri, entry) in stored {
+            let keep_existing = guard
+                .profiles
+                .get(&uri)
+                .is_some_and(|existing| existing.fetched_at >= entry.fetched_at);
+
+            if !keep_existing {
+                guard.profiles.insert(uri, entry);
+            }
+        }
+
+        guard.disk_owner = Some(owner);
+    }
+}
+
+fn save_disk_profiles(session: &Session, meta: &Arc<Mutex<MetaCache>>) {
+    let Some(dir) = profile_dir() else {
+        return;
+    };
+
+    let owner = session.username();
+
+    let snapshot: HashMap<String, ProfileMeta> = match meta.lock() {
+        Ok(guard) => guard
+            .profiles
+            .iter()
+            .filter(|(_, entry)| entry.fetched_at > 0)
+            .map(|(uri, entry)| (uri.clone(), entry.clone()))
+            .collect(),
+        Err(_) => return,
+    };
+
+    let _ = profile_cache::save(&dir, &snapshot, &owner);
+}
+
+fn cached_profile(meta: &Arc<Mutex<MetaCache>>, user_uri: &str, now: u64) -> Option<ProfileMeta> {
+    let guard = meta.lock().ok()?;
+    let found = guard.profiles.get(user_uri)?;
+
+    if found.fresh(now) {
+        return Some(found.clone());
+    }
+
+    None
+}
+
 async fn ensure_following_profiles(session: &Session, meta: &Arc<Mutex<MetaCache>>) {
     let already_loaded = meta.lock().map(|g| g.following_loaded).unwrap_or(false);
     if already_loaded {
@@ -766,6 +897,8 @@ async fn ensure_following_profiles(session: &Session, meta: &Arc<Mutex<MetaCache
     if let Ok(bytes) = get_spclient(session, &ep, "application/json").await {
         if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
             if let Some(profiles) = val.get("profiles").and_then(|p| p.as_array()) {
+                let now = profile_cache::now_secs();
+
                 if let Ok(mut guard) = meta.lock() {
                     for p in profiles {
                         let Some(uri) = p.get("uri").and_then(|v| v.as_str()) else {
@@ -782,9 +915,14 @@ async fn ensure_following_profiles(session: &Session, meta: &Arc<Mutex<MetaCache
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        guard
-                            .profiles
-                            .insert(uri.to_string(), ProfileMeta { name, image_url });
+                        guard.profiles.insert(
+                            uri.to_string(),
+                            ProfileMeta {
+                                name,
+                                image_url,
+                                fetched_at: now,
+                            },
+                        );
                     }
                     guard.following_loaded = true;
                 }
@@ -798,17 +936,19 @@ async fn resolve_profile(
     meta: &Arc<Mutex<MetaCache>>,
     user_uri: &str,
 ) -> ProfileMeta {
-    if let Ok(guard) = meta.lock() {
-        if let Some(found) = guard.profiles.get(user_uri) {
-            return found.clone();
-        }
+    if let Some(found) = cached_profile(meta, user_uri, profile_cache::now_secs()) {
+        return found;
     }
 
     let user_id = user_uri.strip_prefix("spotify:user:").unwrap_or(user_uri);
     let ep = format!("/user-profile-view/v3/profile/{user_id}?market=from_token");
+
+    // NOTE: fetched_at 0 marks a fallback after a failed request: shown now, never saved
+    // to disk, and retried on the next fetch.
     let mut resolved = ProfileMeta {
         name: user_id.to_string(),
         image_url: String::new(),
+        fetched_at: 0,
     };
 
     if let Ok(bytes) = get_spclient(session, &ep, "application/json").await {
@@ -821,6 +961,8 @@ async fn resolve_profile(
             if let Some(img) = val.get("image_url").and_then(|v| v.as_str()) {
                 resolved.image_url = img.to_string();
             }
+
+            resolved.fetched_at = profile_cache::now_secs();
         }
     }
 
@@ -829,6 +971,39 @@ async fn resolve_profile(
     }
 
     resolved
+}
+
+/// Fills the profile cache for every friend in the feed, requesting only names and avatars
+/// that are missing or past their TTL, and saves the cache when anything was fetched.
+async fn resolve_feed_profiles(session: &Session, meta: &Arc<Mutex<MetaCache>>, user_uris: &[String]) {
+    load_disk_profiles(session, meta);
+
+    let now = profile_cache::now_secs();
+    let missing = |uris: &[String]| -> Vec<String> {
+        uris.iter()
+            .filter(|uri| cached_profile(meta, uri, now).is_none())
+            .cloned()
+            .collect()
+    };
+
+    let mut pending = missing(user_uris);
+
+    if pending.is_empty() {
+        return;
+    }
+
+    ensure_following_profiles(session, meta).await;
+    pending = missing(&pending);
+
+    stream::iter(pending)
+        .map(|uri| async move {
+            resolve_profile(session, meta, &uri).await;
+        })
+        .buffer_unordered(RESOLVE_CONCURRENCY)
+        .collect::<Vec<()>>()
+        .await;
+
+    save_disk_profiles(session, meta);
 }
 
 async fn resolve_track(
@@ -940,6 +1115,10 @@ fn connect_stored(runtime: &Runtime, creds_json: String) -> Result<Session, Stri
             .connect(credentials, false)
             .await
             .map_err(|err| format!("Failed to restore Spotify session: {err}"))?;
+
+        // NOTE: Warm the client and access tokens now so the first Listening Activity or
+        // radio request does not pay for them. A failure here is retried on first use.
+        let _ = desktop_auth_tokens(&session).await;
 
         Ok(session)
     })
@@ -1126,6 +1305,61 @@ fn connect_oauth(runtime: &Runtime) -> OAuthOutcome {
     }
 }
 
+struct FeedEntry {
+    user_uri: String,
+    entity_uri: String,
+    context_uri: String,
+    is_playing: bool,
+    timestamp_ms: u64,
+}
+
+async fn resolve_feed_entry(
+    session: &Session,
+    meta: &Arc<Mutex<MetaCache>>,
+    entry: FeedEntry,
+) -> Value {
+    let (profile, track, playlist_name) = futures_util::join!(
+        resolve_profile(session, meta, &entry.user_uri),
+        resolve_track(session, meta, &entry.entity_uri),
+        resolve_playlist_name(session, meta, &entry.context_uri)
+    );
+
+    let mut context_name = playlist_name;
+    let resolved_context_uri = if entry.context_uri.is_empty() && !track.album_id.is_empty() {
+        format!("spotify:album:{}", track.album_id)
+    } else {
+        entry.context_uri.clone()
+    };
+
+    if context_name.is_empty() && !track.album.is_empty() {
+        context_name = track.album.clone();
+    }
+
+    let track_name = if track.name.is_empty() {
+        entry.entity_uri.clone()
+    } else {
+        track.name.clone()
+    };
+
+    json!({
+        "timestamp": entry.timestamp_ms,
+        "isPlaying": entry.is_playing,
+        "user": {
+            "uri": entry.user_uri,
+            "name": profile.name,
+            "imageUrl": profile.image_url
+        },
+        "track": {
+            "uri": entry.entity_uri,
+            "name": track_name,
+            "imageUrl": track.image_url,
+            "artist": { "name": track.artist, "id": track.artist_id },
+            "album": { "name": track.album, "id": track.album_id },
+            "context": { "name": context_name, "uri": resolved_context_uri }
+        }
+    })
+}
+
 fn fetch_listening_activity(
     runtime: &Runtime,
     session: Session,
@@ -1147,9 +1381,7 @@ fn fetch_listening_activity(
             .and_then(|v| v.as_array())
             .ok_or_else(|| "Missing entities array in listening activity feed".to_string())?;
 
-        ensure_following_profiles(&session, &meta).await;
-
-        let mut friends_out: Vec<Value> = Vec::with_capacity(entities.len());
+        let mut entries: Vec<FeedEntry> = Vec::with_capacity(entities.len());
         let mut usernames: Vec<String> = Vec::with_capacity(entities.len());
 
         for wrapper in entities {
@@ -1179,51 +1411,39 @@ fn fetch_listening_activity(
                 continue;
             };
 
-            let context_uri = activity
-                .get("contextUri")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let is_playing = activity
-                .get("isPlaying")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let timestamp_ms = parse_iso_timestamp_ms(activity.get("timestamp"));
-
-            let profile = resolve_profile(&session, &meta, user_uri).await;
-            let track = resolve_track(&session, &meta, entity_uri).await;
-            let mut context_name = resolve_playlist_name(&session, &meta, context_uri).await;
-            let resolved_context_uri = if context_uri.is_empty() && !track.album_id.is_empty() {
-                format!("spotify:album:{}", track.album_id)
-            } else {
-                context_uri.to_string()
-            };
-
-            if context_name.is_empty() && !track.album.is_empty() {
-                context_name = track.album.clone();
-            }
-
-            friends_out.push(json!({
-                "timestamp": timestamp_ms,
-                "isPlaying": is_playing,
-                "user": {
-                    "uri": user_uri,
-                    "name": profile.name,
-                    "imageUrl": profile.image_url
-                },
-                "track": {
-                    "uri": entity_uri,
-                    "name": if track.name.is_empty() { entity_uri } else { &track.name },
-                    "imageUrl": track.image_url,
-                    "artist": { "name": track.artist, "id": track.artist_id },
-                    "album": { "name": track.album, "id": track.album_id },
-                    "context": { "name": context_name, "uri": resolved_context_uri }
-                }
-            }));
+            entries.push(FeedEntry {
+                user_uri: user_uri.to_string(),
+                entity_uri: entity_uri.to_string(),
+                context_uri: activity
+                    .get("contextUri")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                is_playing: activity
+                    .get("isPlaying")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                timestamp_ms: parse_iso_timestamp_ms(activity.get("timestamp")),
+            });
         }
+
+        let mut user_uris: Vec<String> = entries.iter().map(|e| e.user_uri.clone()).collect();
+        user_uris.sort();
+        user_uris.dedup();
+        resolve_feed_profiles(&session, &meta, &user_uris).await;
+
+        // NOTE: buffered keeps the feed order while resolving tracks and playlists in parallel.
+        let session_ref = &session;
+        let meta_ref = &meta;
+        let friends_out: Vec<Value> = stream::iter(entries)
+            .map(|entry| resolve_feed_entry(session_ref, meta_ref, entry))
+            .buffered(RESOLVE_CONCURRENCY)
+            .collect()
+            .await;
 
         if should_subscribe {
             usernames.sort();
-            sync_subscriptions(&session, &sub, usernames).await;
+            spawn_subscription_sync(&session, &sub, usernames);
         }
 
         if let Ok(guard) = sub.lock() {
@@ -1243,6 +1463,17 @@ pub extern "C" fn spotify_bridge_cleanup_legacy_dir(dir: *const c_char) {
             if path.is_dir() {
                 let _ = std::fs::remove_dir_all(&path);
             }
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "C" fn spotify_bridge_set_profile_cache_dir(dir: *const c_char) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let path = cstr_to_string(dir).filter(|p| !p.is_empty()).map(PathBuf::from);
+
+        if let Ok(mut guard) = PROFILE_DIR.lock() {
+            *guard = path;
         }
     }));
 }
@@ -1306,6 +1537,12 @@ pub extern "C" fn spotify_bridge_connect_stored(
                 return -1;
             }
         };
+
+        // NOTE: The startup warm-up and the first fetch can race here; reuse the session.
+        if guard.session.is_some() {
+            CONNECTED.store(true, Ordering::Release);
+            return 0;
+        }
 
         match connect_stored(&guard.runtime, creds) {
             Ok(session) => {
@@ -1531,10 +1768,16 @@ pub extern "C" fn spotify_bridge_logout() -> c_int {
             *meta = MetaCache::new();
         }
 
+        if let Some(dir) = profile_dir() {
+            profile_cache::remove(&dir);
+        }
+
         if let Ok(mut sub) = guard.sub.lock() {
             let cb = sub.notify;
+            let generation = sub.generation + 1;
             *sub = SubscriptionState::new();
             sub.notify = cb;
+            sub.generation = generation;
         }
 
         0

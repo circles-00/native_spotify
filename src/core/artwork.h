@@ -8,6 +8,9 @@
 #include <stdint.h>
 
 #define ARTWORK_URL_CAPACITY 256
+// NOTE: Room for signed Facebook CDN profile pictures; only the image loader and friend
+// avatars use it, so catalog structs keep the smaller capacity.
+#define ARTWORK_IMAGE_URL_CAPACITY 1024
 #define ARTWORK_SIDE_LIMIT 160
 #define ARTWORK_SOURCE_LIMIT 2048
 #define ARTWORK_HTTP_LIMIT (1024 * 1024)
@@ -19,6 +22,7 @@ typedef struct {
 } Image;
 
 bool artwork_url_valid(const char *url);
+bool artwork_image_url_valid(const char *url);
 void artwork_url_parse(yyjson_val *images, char out[ARTWORK_URL_CAPACITY]);
 bool image_dimensions_valid(unsigned width, unsigned height);
 bool platform_image_decode(const void *data, size_t size, Image *image);

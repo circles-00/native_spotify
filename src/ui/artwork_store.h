@@ -12,7 +12,7 @@
 typedef enum { ART_EMPTY, ART_PENDING, ART_LOADING, ART_READY, ART_FAILED } ArtworkState;
 
 typedef struct {
-    char url[ARTWORK_URL_CAPACITY];
+    char url[ARTWORK_IMAGE_URL_CAPACITY];
     Image image;
     ArtworkState state;
     uint64_t used;

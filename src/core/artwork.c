@@ -4,9 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool valid_host(const char *host, size_t len) {
-    static const char *const suffixes[] = {".scdn.co", ".spotifycdn.com"};
+static const char *const spotify_hosts[] = {".scdn.co", ".spotifycdn.com"};
 
+// NOTE: Friend profile pictures linked from Facebook are served from Facebook's CDNs.
+static const char *const profile_hosts[] = {".fbcdn.net", ".fbsbx.com"};
+
+static bool host_chars_valid(const char *host, size_t len) {
     if (!len || len >= 128 || host[0] == '.' || host[0] == '-' || host[len - 1] == '.' ||
         host[len - 1] == '-') {
         return false;
@@ -16,12 +19,20 @@ static bool valid_host(const char *host, size_t len) {
         unsigned char ch = (unsigned char)host[i];
         bool ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '.';
 
-        if (!ok || (ch == '.' && host[i + 1] == '.')) {
+        if (!ok || (ch == '.' && i + 1 < len && host[i + 1] == '.')) {
             return false;
         }
     }
 
-    for (unsigned i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); ++i) {
+    return true;
+}
+
+static bool host_matches(const char *host, size_t len, const char *const *suffixes, size_t count) {
+    if (!host_chars_valid(host, len)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < count; ++i) {
         size_t slen = strlen(suffixes[i]);
 
         if (len > slen && !memcmp(host + len - slen, suffixes[i], slen)) {
@@ -32,23 +43,12 @@ static bool valid_host(const char *host, size_t len) {
     return false;
 }
 
-bool artwork_url_valid(const char *url) {
-    static const char https[] = "https://";
+static bool unreserved(char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
+           ch == '_' || ch == '.' || ch == '~';
+}
 
-    if (!url || strlen(url) >= ARTWORK_URL_CAPACITY || strncmp(url, https, sizeof(https) - 1)) {
-        return false;
-    }
-
-    const char *host = url + sizeof(https) - 1;
-    const char *slash = strchr(host, '/');
-
-    if (!slash || !valid_host(host, (size_t)(slash - host))) {
-        return false;
-    }
-
-    const char *path = slash + 1;
-    size_t plen = strlen(path);
-
+static bool path_valid(const char *path, size_t plen) {
     if (!plen || path[plen - 1] == '/') {
         return false;
     }
@@ -56,7 +56,7 @@ bool artwork_url_valid(const char *url) {
     const char *seg = path;
 
     for (size_t i = 0; i <= plen; ++i) {
-        char ch = path[i];
+        char ch = i < plen ? path[i] : 0;
 
         if (ch == '/' || ch == 0) {
             size_t slen = (size_t)(&path[i] - seg);
@@ -69,13 +69,93 @@ bool artwork_url_valid(const char *url) {
             continue;
         }
 
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
-              ch == '_' || ch == '.' || ch == '~')) {
+        if (!unreserved(ch)) {
             return false;
         }
     }
 
     return true;
+}
+
+static bool query_valid(const char *query) {
+    if (!query[0]) {
+        return false;
+    }
+
+    for (const char *ch = query; *ch; ++ch) {
+        bool ok = unreserved(*ch) || *ch == '&' || *ch == '=' || *ch == '%' || *ch == '+' || *ch == ',';
+
+        if (!ok) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static const char *url_host(const char *url, size_t capacity, const char **slash) {
+    static const char https[] = "https://";
+
+    if (!url || strlen(url) >= capacity || strncmp(url, https, sizeof(https) - 1)) {
+        return NULL;
+    }
+
+    const char *host = url + sizeof(https) - 1;
+    *slash = strchr(host, '/');
+
+    if (!*slash) {
+        return NULL;
+    }
+
+    return host;
+}
+
+bool artwork_url_valid(const char *url) {
+    const char *slash = NULL;
+    const char *host = url_host(url, ARTWORK_URL_CAPACITY, &slash);
+
+    if (!host) {
+        return false;
+    }
+
+    size_t host_len = (size_t)(slash - host);
+    size_t count = sizeof(spotify_hosts) / sizeof(spotify_hosts[0]);
+
+    if (!host_matches(host, host_len, spotify_hosts, count)) {
+        return false;
+    }
+
+    const char *path = slash + 1;
+    return path_valid(path, strlen(path));
+}
+
+bool artwork_image_url_valid(const char *url) {
+    if (artwork_url_valid(url)) {
+        return true;
+    }
+
+    const char *slash = NULL;
+    const char *host = url_host(url, ARTWORK_IMAGE_URL_CAPACITY, &slash);
+
+    if (!host) {
+        return false;
+    }
+
+    size_t host_len = (size_t)(slash - host);
+    size_t count = sizeof(profile_hosts) / sizeof(profile_hosts[0]);
+
+    if (!host_matches(host, host_len, profile_hosts, count)) {
+        return false;
+    }
+
+    const char *path = slash + 1;
+    const char *query = strchr(path, '?');
+
+    if (!query) {
+        return path_valid(path, strlen(path));
+    }
+
+    return path_valid(path, (size_t)(query - path)) && query_valid(query + 1);
 }
 
 void artwork_url_parse(yyjson_val *images, char out[ARTWORK_URL_CAPACITY]) {
@@ -114,7 +194,7 @@ bool artwork_fetch(const char *url, Image *image, unsigned *retry_after) {
         *retry_after = 0;
     }
 
-    if (!artwork_url_valid(url)) {
+    if (!artwork_image_url_valid(url)) {
         return false;
     }
 

@@ -23,7 +23,7 @@ typedef struct {
     bool is_playing;
     char user_name[128];
     char user_uri[128];
-    char user_image[ARTWORK_URL_CAPACITY];
+    char user_image[ARTWORK_IMAGE_URL_CAPACITY];
     char track_id[23];
     char track_name[256];
     char artist_id[23];
@@ -47,7 +47,7 @@ typedef struct {
 } Friends;
 
 bool friends_available(void);
-void friends_init(const char *cache_dir);
+void friends_init(const char *legacy_dir, const char *profile_cache_dir);
 void friends_set_notify(void (*callback)(void));
 bool friends_has_update(void);
 bool friends_has_session(void);

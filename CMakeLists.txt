@@ -229,6 +229,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_program(CARGO_EXECUTABLE NAMES cargo)
     set(SPOTIFY_BRIDGE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/Cargo.toml")
     set(SPOTIFY_BRIDGE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/target/release/libspotify_bridge.a")
+    file(GLOB SPOTIFY_BRIDGE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/src/*.rs")
 
     if(CARGO_EXECUTABLE AND EXISTS "${SPOTIFY_BRIDGE_MANIFEST}")
       add_custom_command(
@@ -236,7 +237,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND "${CARGO_EXECUTABLE}" build --release --locked --manifest-path "${SPOTIFY_BRIDGE_MANIFEST}"
         DEPENDS
           "${SPOTIFY_BRIDGE_MANIFEST}"
-          "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/src/lib.rs"
+          ${SPOTIFY_BRIDGE_SOURCES}
         COMMENT "Building Rust librespot spotify_bridge static library"
         VERBATIM
       )

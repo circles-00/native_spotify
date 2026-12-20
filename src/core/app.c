@@ -1,5 +1,4 @@
 #include "app_session_internal.h"
-#include "rec_provider.h"
 #include "spotify_bridge.h"
 
 #include <stdio.h>
@@ -30,7 +29,7 @@ void app_initialize(void) {
         if (platform_data_dir(data_dir, sizeof(data_dir))) {
             char friends_dir[PLATFORM_PATH_CAPACITY] = {0};
             app_join_data_path(friends_dir, data_dir, "friends");
-            friends_init(friends_dir);
+            friends_init(friends_dir, data_dir);
         }
 
         friends_set_notify(app_wake);
@@ -58,11 +57,12 @@ void app_initialize(void) {
         platform_wipe(probe, sizeof(probe));
     }
 
-    bool warm_bridge =
-        app_state.view.authenticated && app_state.view.settings.rec_provider != REC_PROVIDER_BUILTIN;
     platform_unlock();
 
-    // NOTE: The bridge handshake takes seconds; do it now so the first Spotify radio does not wait.
+    // NOTE: The bridge handshake and its auth tokens take seconds; do them now so the first
+    // Listening Activity load or Spotify radio does not wait. The bridge login is the opt-in.
+    bool warm_bridge = friends_available() && !getenv("NATIVE_CONTROLLER_OFFLINE");
+
     if (warm_bridge && bridge_has_login()) {
         (void)platform_start_thread(warm_bridge_session, NULL);
     }

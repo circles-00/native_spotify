@@ -595,6 +595,26 @@ static void test_friends_activity(void) {
     CHECK(!strcmp(friends.items[1].user_name, "Bob"));
     CHECK(!strcmp(friends.items[1].track_id, "1111111111111111111111"));
 
+    // A signed Facebook avatar link is far longer than catalog artwork and must not be cut.
+    char avatar[600];
+    snprintf(avatar, sizeof(avatar), "https://scontent.xx.fbcdn.net/v/a.jpg?q=");
+    size_t used = strlen(avatar);
+    memset(avatar + used, 'b', 500);
+    avatar[used + 500] = 0;
+
+    char long_sample[1024];
+    snprintf(long_sample, sizeof(long_sample),
+             "{\"friends\":[{\"timestamp\":1,\"user\":{\"uri\":\"spotify:user:fb\",\"name\":\"Fb\","
+             "\"imageUrl\":\"%s\"},\"track\":{\"uri\":\"spotify:track:3333333333333333333333\","
+             "\"name\":\"T\"}}]}",
+             avatar);
+
+    Friends long_friends = {0};
+    CHECK(friends_parse(long_sample, strlen(long_sample), &long_friends));
+    CHECK(long_friends.count == 1);
+    CHECK(!strcmp(long_friends.items[0].user_image, avatar));
+    CHECK(artwork_image_url_valid(long_friends.items[0].user_image));
+
     char age[16] = {0};
     friends_format_age(1700000000000ULL, 1700000030000ULL, age, sizeof(age));
     CHECK(!strcmp(age, "Now"));

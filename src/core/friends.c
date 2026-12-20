@@ -11,6 +11,7 @@
 
 #ifdef HAVE_SPOTIFY_BRIDGE
 extern void spotify_bridge_cleanup_legacy_dir(const char *dir);
+extern void spotify_bridge_set_profile_cache_dir(const char *dir);
 extern void spotify_bridge_set_open_url(void (*callback)(const char *url));
 extern void spotify_bridge_set_notify(void (*callback)(void));
 extern int spotify_bridge_has_update(void);
@@ -385,15 +386,20 @@ static void friends_open_url_cb(const char *url) {
 }
 #endif
 
-void friends_init(const char *cache_dir) {
+void friends_init(const char *legacy_dir, const char *profile_cache_dir) {
 #ifdef HAVE_SPOTIFY_BRIDGE
     spotify_bridge_set_open_url(friends_open_url_cb);
 
-    if (cache_dir && cache_dir[0]) {
-        spotify_bridge_cleanup_legacy_dir(cache_dir);
+    if (legacy_dir && legacy_dir[0]) {
+        spotify_bridge_cleanup_legacy_dir(legacy_dir);
+    }
+
+    if (profile_cache_dir && profile_cache_dir[0]) {
+        spotify_bridge_set_profile_cache_dir(profile_cache_dir);
     }
 #else
-    (void)cache_dir;
+    (void)legacy_dir;
+    (void)profile_cache_dir;
 #endif
 }
 

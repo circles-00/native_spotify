@@ -21,7 +21,7 @@ void artwork_store_pin(ArtworkStore *store, const char *url) {
 }
 
 ArtworkEntry *artwork_store_request(ArtworkStore *store, const char *url, uint64_t now) {
-    if (!artwork_url_valid(url)) {
+    if (!artwork_image_url_valid(url)) {
         return NULL;
     }
 
