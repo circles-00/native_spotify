@@ -3354,6 +3354,29 @@ static TEST_NOINLINE void test_wheel_settings(void) {
     CHECK(scene.main_scroll.target == 64);
     scene_wheel(&scene, &view, 2, 0, true);
     CHECK(scene.main_scroll.target == 1264);
+
+    // Settings has its own rows even when no Spotify list has loaded.
+    scene_init(&scene);
+    view.authenticated = true;
+    scene.home = false;
+    scene.section = BROWSE_SETTINGS;
+    scene_layout(&scene, &view, 960, 540);
+    CHECK(scene.main_scroll.extent > scene.main_scroll.viewport);
+    Rect toggle = scene.hits[HIT_SETTING_SEARCH_RADIO].rect;
+    scene_pointer_motion(&scene, toggle.x + 5, toggle.y + 5);
+    scene.last_ms = 100;
+
+    scene_wheel(&scene, &view, 1, 1, false);
+    CHECK(scene.main_scroll.active && scene.main_scroll.target > 0);
+    scene_tick(&scene, 250);
+    scene_layout(&scene, &view, 960, 540);
+    CHECK(scene.hits[HIT_SETTING_SEARCH_RADIO].rect.y < toggle.y);
+
+    scene_wheel(&scene, &view, -1, 0, true);
+    scene_tick(&scene, 400);
+    scene_layout(&scene, &view, 960, 540);
+    CHECK(scene.main_scroll.offset == 0);
+    CHECK(scene_hit(&scene, toggle.x + 5, toggle.y + 5) == HIT_SETTING_SEARCH_RADIO);
 }
 
 static TEST_NOINLINE void test_artist_likes(void) {

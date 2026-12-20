@@ -376,7 +376,7 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         return;
     }
 
-    if (!view->list.count && !collection_page(scene->section)) {
+    if (!view->list.count && scene->section != BROWSE_SETTINGS && !collection_page(scene->section)) {
         return;
     }
 
