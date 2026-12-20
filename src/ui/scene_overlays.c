@@ -1,5 +1,6 @@
 #include "scene_draw_internal.h"
 #include "credits_dialog.h"
+#include "share_dialog.h"
 #include "dark_palette.h"
 #include "scene_internal.h"
 #include "skeleton.h"
@@ -393,7 +394,8 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
                                          [CTX_PLAYLIST_PRIVACY] = ICON_USER,
                                          [CTX_PLAYLIST_REMOVE] = ICON_CLOSE,
                                          [CTX_REMOVE_HOME_MIX] = ICON_CLOSE,
-                                         [CTX_CREDITS] = ICON_INFO};
+                                         [CTX_CREDITS] = ICON_INFO,
+                                         [CTX_SHARE] = ICON_SEND};
             ContextAction action = scene->menu.actions[i];
             Icon icon = icons[action];
 
@@ -420,4 +422,5 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
     playlist_picker_dialog(scene, view, canvas);
     add_song_dialog(scene, view, canvas);
     credits_dialog_draw(scene, view, canvas);
+    share_dialog_draw(scene, canvas);
 }

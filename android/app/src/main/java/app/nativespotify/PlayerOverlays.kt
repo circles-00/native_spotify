@@ -48,6 +48,11 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
+internal fun ComponentActivity.shareLink(item: Item) {
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/${kindName(item.kind)}/${item.id}"), null))
+}
+
 @Composable
 internal fun ComponentActivity.SelectedTrackActions(
     core: CoreState,
@@ -61,6 +66,7 @@ internal fun ComponentActivity.SelectedTrackActions(
     openItem: (Item) -> Unit,
     showCredits: (Item) -> Unit,
     showTimer: () -> Unit,
+    shareInMessages: ((Item) -> Unit)? = null,
 ) {
     val currentList = core.list
     val currentOwner = core.details.item?.ownerId?.ifBlank { null }
@@ -109,8 +115,11 @@ internal fun ComponentActivity.SelectedTrackActions(
         },
         sleepTimer = showTimer,
         share = {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/${kindName(item.kind)}/${item.id}"), null))
+            if (shareInMessages != null) {
+                shareInMessages(item)
+            } else {
+                shareLink(item)
+            }
         },
     )
 }

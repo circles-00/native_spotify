@@ -122,6 +122,7 @@ const CatalogItem *browser_selected(const Browser *browser);
 bool browser_page_request(const Browser *browser, int direction, BrowseRequest *request);
 bool browser_child_request(const Browser *browser, BrowseRequest *request);
 
+bool search_input_valid(const char *utf8, size_t size);
 bool search_append(char query[SEARCH_CAPACITY], const char *utf8, size_t size);
 void search_backspace(char query[SEARCH_CAPACITY]);
 bool search_artist_query(char query[SEARCH_CAPACITY], const char *artist);

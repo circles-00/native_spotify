@@ -64,7 +64,9 @@ static void layout_header(Scene *scene, const View *view) {
     float min_left = rail + 97.0f;
     Rect avatar = {width - scene->caption_width - 40.0f, center_y - 16.0f, 32, 32};
     Rect friends = {avatar.x - 40.0f, center_y - 16.0f, 32, 32};
-    float max_right = friends.x - 12.0f;
+    bool chat_shown = friends_available() && view->friends.connected;
+    Rect chat = {friends.x - 40.0f, center_y - 16.0f, 32, 32};
+    float max_right = (chat_shown ? chat.x : friends.x) - 12.0f;
     Rect playing_on = playing_on_rect(scene, view, max_right, min_left, center_y);
 
     if (playing_on.w > 0) {
@@ -105,6 +107,7 @@ static void layout_header(Scene *scene, const View *view) {
         (Rect){scene->search.x + scene->search.w - 30, scene->search.y + (scene->search.h - 24) / 2, 24, 24},
         scene->query[0] != 0);
     scene_set_hit(scene, HIT_FRIENDS, friends, true);
+    scene_set_hit(scene, HIT_CHAT, chat, chat_shown);
     scene_set_hit(scene, HIT_PROFILE, avatar, true);
     scene_set_hit(scene, HIT_PLAYING_ON, playing_on, playing_on.w > 0);
 }
@@ -177,6 +180,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->add_song_open = false;
         scene->add_song_due = 0;
         scene->credits_open = false;
+        scene->share_open = false;
         scene->credits_scroll = (Scroll){0};
         scene->home_scroll = 0;
         scene->home_page = 0;
@@ -186,6 +190,13 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->panel_scroll = (Scroll){0};
         scene->popular_expanded = false;
         scene->popular_selected = 0;
+
+        if (scene->panel == PANEL_MESSAGES) {
+            app_chat_visible(false);
+        }
+
+        platform_wipe(scene->chat_draft, sizeof(scene->chat_draft));
+        scene->chat_input = (InputState){0};
         scene->panel = PANEL_NONE;
         scene->lyrics_fullscreen = false;
         scene->player_bar_reveal = 1.0f;

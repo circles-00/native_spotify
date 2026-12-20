@@ -1,5 +1,6 @@
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
+#include "panel_chat.h"
 #include "panel_scene.h"
 #include "platform.h"
 #include "ui.h"
@@ -123,6 +124,9 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
     }
     case HIT_FRIENDS:
         panel_scene_toggle(scene, PANEL_FRIENDS);
+        return;
+    case HIT_CHAT:
+        panel_scene_toggle(scene, PANEL_MESSAGES);
         return;
     case HIT_FRIENDS_CONNECT:
         if (view->friends.state == FRIENDS_LOADING && !view->friends.connected) {
@@ -389,6 +393,10 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
                 }
             }
 
+            return;
+        }
+
+        if (panel_chat_activate(scene, view, id)) {
             return;
         }
 

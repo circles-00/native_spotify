@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app.h"
 #include "app_internal.h"
+#include "app_chat_internal.h"
+#include "share_dialog.h"
 #include "app_session_internal.h"
 #include "platform.h"
 #include "player_fixture.h"
@@ -817,6 +819,50 @@ static TEST_NOINLINE void test_like_status_before_scan(void) {
     platform_unlock();
     free(view);
     app_reset_session();
+}
+
+static TEST_NOINLINE void test_chat_button_follows_connection(void) {
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+    Scene scene;
+    scene_init(&scene);
+    view->authenticated = true;
+
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(!scene.hits[HIT_CHAT].enabled && scene.hits[HIT_FRIENDS].enabled);
+
+    if (!friends_available()) {
+        free(view);
+        return;
+    }
+
+    // NOTE: The chat button only appears once the Spotify (librespot) connection is active.
+    view->friends.connected = true;
+    scene_layout(&scene, view, 1280, 800);
+    Rect chat = scene.hits[HIT_CHAT].rect;
+    Rect friends = scene.hits[HIT_FRIENDS].rect;
+    CHECK(scene.hits[HIT_CHAT].enabled);
+    CHECK(chat.x + chat.w <= friends.x && chat.y == friends.y);
+    CHECK(scene.search.x + scene.search.w <= chat.x);
+    CHECK(scene_hit(&scene, chat.x + chat.w / 2, chat.y + chat.h / 2) == HIT_CHAT);
+
+    scene_activate(&scene, view, HIT_CHAT);
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.panel == PANEL_MESSAGES && scene.hits[HIT_CHAT_REFRESH].enabled);
+    CHECK(scene.hits[HIT_PANEL_CLOSE].enabled);
+
+    // Escape leaves the message box first, then closes the panel.
+    scene.focus = HIT_CHAT_INPUT;
+    CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
+    CHECK(scene.panel == PANEL_MESSAGES && scene.focus == HIT_NONE);
+    CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
+    CHECK(scene.panel == PANEL_NONE);
+
+    scene_activate(&scene, view, HIT_CHAT);
+    view->friends.connected = false;
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.panel == PANEL_NONE && !scene.hits[HIT_CHAT].enabled);
+    free(view);
 }
 
 static TEST_NOINLINE void test_playlist_open_fills_missing_cover(void) {
@@ -1829,6 +1875,235 @@ static TEST_NOINLINE void test_navigation_rendering(void) {
     cairo_surface_destroy(surface);
 }
 
+static void fixture_chat(bool open) {
+    platform_lock();
+    app_chat_clear_locked();
+    app_chat.inbox_state = CHAT_READY;
+    app_chat.count = 3;
+    const char *names[] = {"Ana Lima", "Weekend crew", "Dee"};
+    const char *previews[] = {"Did you hear the new single?", "You: Shared a playlist", "Message request"};
+
+    for (unsigned i = 0; i < 3; ++i) {
+        ChatConversation *chat = &app_chat.chats[i];
+        snprintf(chat->id, sizeof(chat->id), "chat-%u", i);
+        snprintf(chat->name, sizeof(chat->name), "%s", names[i]);
+        snprintf(chat->preview, sizeof(chat->preview), "%s", previews[i]);
+        snprintf(chat->user, sizeof(chat->user), "%s", i == 1 ? "" : i ? "dee" : "ana");
+        chat->group = i == 1;
+        chat->unread = i == 0;
+        chat->request = i == 2 ? 2 : 0;
+    }
+
+    if (open) {
+        app_chat.open = true;
+        app_chat.active = app_chat.chats[0];
+        app_chat.history_state = CHAT_READY;
+        app_chat.history_count = 3;
+        snprintf(app_chat.history[0].id, sizeof(app_chat.history[0].id), "m1");
+        snprintf(app_chat.history[0].text, sizeof(app_chat.history[0].text),
+                 "Did you hear the new single? It has been on repeat all week, the bridge is unreal.");
+        snprintf(app_chat.history[1].id, sizeof(app_chat.history[1].id), "m2");
+        snprintf(app_chat.history[1].uri, sizeof(app_chat.history[1].uri), "spotify:track:0123456789abcdefghijkl");
+        snprintf(app_chat.history[1].share_title, sizeof(app_chat.history[1].share_title), "Fixture Song");
+        snprintf(app_chat.history[1].share_detail, sizeof(app_chat.history[1].share_detail), "Fixture Artist");
+        app_chat.history[1].share_resolved = true;
+        snprintf(app_chat.history[2].id, sizeof(app_chat.history[2].id), "m3");
+        snprintf(app_chat.history[2].text, sizeof(app_chat.history[2].text), "Love it, adding it now");
+        app_chat.history[2].mine = true;
+        app_chat.history[0].time_ms = 1764000000000ULL;
+        app_chat.history[1].time_ms = 1764000100000ULL;
+        app_chat.history[2].time_ms = 1764000200000ULL;
+        snprintf(app_chat.pending, sizeof(app_chat.pending), "Sending one more");
+        app_chat.sending = true;
+    }
+
+    ++app_chat.revision;
+    platform_unlock();
+}
+
+static void render_chat(Scene *scene, const View *view, LinuxCanvas *backend, cairo_surface_t *surface,
+                        const char *name) {
+    scene_layout(scene, view, 1280, 800);
+    cairo_t *paint = cairo_create(surface);
+    Canvas canvas;
+    linux_canvas_begin(backend, paint, &canvas);
+    scene_draw(scene, view, &canvas);
+    linux_canvas_end(backend);
+    cairo_destroy(paint);
+
+    const char *directory = getenv("NATIVE_RENDER_OUTPUT");
+
+    if (directory && *directory) {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/%s", directory, name);
+        cairo_surface_flush(surface);
+        CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
+    }
+}
+
+static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cairo_surface_t *surface) {
+    // Shares tab lists the shared song under its month and filters by kind.
+    fixture_chat(true);
+    scene_activate(scene, view, HIT_CHAT_TAB_SHARES);
+    render_chat(scene, view, backend, surface, "native-chat-shares-fixture.png");
+    CHECK(scene->chat_shares && scene->hits[HIT_CHAT_SORT].enabled && !scene->hits[HIT_CHAT_INPUT].enabled);
+    CHECK(scene->hits[HIT_CHAT_SHARE_FIRST].enabled && scene->chat_share_message[0] == 1);
+    scene_activate(scene, view, HIT_CHAT_FILTER_FIRST + 2);
+    scene_layout(scene, view, 1280, 800);
+    CHECK(scene->chat_share_filter == 3 && !scene->hits[HIT_CHAT_SHARE_FIRST].enabled);
+    scene_activate(scene, view, HIT_CHAT_FILTER_FIRST + 2);
+    scene_activate(scene, view, HIT_CHAT_TAB_MESSAGES);
+    CHECK(!scene->chat_shares);
+
+    // A long conversation scrolls with the wheel.
+    platform_lock();
+    app_chat.history_count = 60;
+
+    for (unsigned i = 3; i < 60; ++i) {
+        snprintf(app_chat.history[i].id, sizeof(app_chat.history[i].id), "m%u", i);
+        snprintf(app_chat.history[i].text, sizeof(app_chat.history[i].text), "Message number %u", i);
+        app_chat.history[i].mine = i % 2;
+    }
+
+    ++app_chat.revision;
+    platform_unlock();
+    render_chat(scene, view, backend, surface, "native-chat-long-fixture.png");
+    float bottom = scene->panel_scroll.offset;
+    CHECK(bottom > 0 && scene->panel_scroll.extent > scene->panel_scroll.viewport);
+    scene->over_panel = true;
+    scene_wheel(scene, view, -3, 3, false);
+    scroll_tick(&scene->panel_scroll, platform_milliseconds() + 1000);
+    CHECK(scene->panel_scroll.offset < bottom);
+
+    // New message lists recent people and friends, and offers an exact username.
+    fixture_chat(false);
+    scene_layout(scene, view, 1280, 800);
+    CHECK(scene->hits[HIT_CHAT_NEW].enabled);
+    snprintf(view->friends.items[0].user_name, sizeof(view->friends.items[0].user_name), "Zed Friend");
+    snprintf(view->friends.items[0].user_uri, sizeof(view->friends.items[0].user_uri), "spotify:user:zed");
+    view->friends.count = 1;
+    view->friends.state = FRIENDS_READY;
+    scene_activate(scene, view, HIT_CHAT_NEW);
+    render_chat(scene, view, backend, surface, "native-chat-new-fixture.png");
+    CHECK(scene->chat_composing && scene->focus == HIT_CHAT_RECIPIENT_SEARCH);
+    CHECK(scene->hits[HIT_CHAT_RECIPIENT_FIRST].enabled && scene->hits[HIT_CHAT_RECIPIENT_FIRST + 1].enabled);
+    CHECK(!scene->hits[HIT_CHAT_RECIPIENT_FIRST + 2].enabled);
+    CHECK(scene_input(scene, "zed", 3));
+    scene_layout(scene, view, 1280, 800);
+    CHECK(scene->hits[HIT_CHAT_RECIPIENT_FIRST].enabled && !scene->hits[HIT_CHAT_RECIPIENT_FIRST + 1].enabled);
+    CHECK(scene_input(scene, "x", 1));
+    scene_layout(scene, view, 1280, 800);
+    CHECK(scene->hits[HIT_CHAT_RECIPIENT_FIRST].enabled);
+    scene_activate(scene, view, HIT_CHAT_BACK);
+    CHECK(!scene->chat_composing);
+
+    // Many conversations scroll in the inbox.
+    platform_lock();
+    app_chat.count = 40;
+
+    for (unsigned i = 3; i < 40; ++i) {
+        app_chat.chats[i] = app_chat.chats[0];
+        snprintf(app_chat.chats[i].id, sizeof(app_chat.chats[i].id), "chat-%u", i);
+    }
+
+    ++app_chat.revision;
+    platform_unlock();
+    scene_layout(scene, view, 1280, 800);
+    scene_wheel(scene, view, 3, 3, false);
+    scroll_tick(&scene->panel_scroll, platform_milliseconds() + 1000);
+    CHECK(scene->panel_scroll.offset > 0);
+
+    // Share in Messages offers conversations, groups and friends.
+    CatalogItem song = {.kind = ITEM_TRACK, .id = "0123456789abcdefghijkl", .title = "Fixture Song"};
+    CHECK(share_dialog_available(view, &song));
+    char uri[CHAT_URI_CAPACITY];
+    CHECK(share_item_uri(&song, uri, sizeof(uri)) && !strcmp(uri, "spotify:track:0123456789abcdefghijkl"));
+    share_dialog_open(scene, view, &song);
+    render_chat(scene, view, backend, surface, "native-share-dialog-fixture.png");
+    CHECK(scene->share_open && scene->focus == HIT_SHARE_SEARCH);
+    // NOTE: Ana appears once, the group is offered, Dee's pending request is not, and Zed is a friend.
+    CHECK(scene->hits[HIT_SHARE_ROW_FIRST + 2].enabled && !scene->hits[HIT_SHARE_ROW_FIRST + 3].enabled);
+    Rect row = scene->hits[HIT_SHARE_ROW_FIRST].rect;
+    CHECK(scene_hit(scene, row.x + 10, row.y + 10) == HIT_SHARE_ROW_FIRST);
+    CHECK(scene_key(scene, view, KEY_ESCAPE, false) && !scene->share_open);
+
+    view->friends.connected = false;
+    CHECK(!share_dialog_available(view, &song));
+    view->friends.connected = true;
+}
+
+static TEST_NOINLINE void test_chat_rendering(LinuxCanvas *backend) {
+    if (!friends_available()) {
+        return;
+    }
+
+    Scene scene;
+    scene_init(&scene);
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+    view->authenticated = true;
+    view->friends.connected = true;
+    scene_activate(&scene, view, HIT_CHAT);
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 800);
+    const char *directory = getenv("NATIVE_RENDER_OUTPUT");
+
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        fixture_chat(pass == 1);
+        scene_layout(&scene, view, 1280, 800);
+
+        cairo_t *paint = cairo_create(surface);
+        Canvas canvas;
+        linux_canvas_begin(backend, paint, &canvas);
+        scene_draw(&scene, view, &canvas);
+        linux_canvas_end(backend);
+        cairo_destroy(paint);
+
+        if (pass == 0) {
+            CHECK(scene.hits[HIT_CHAT_ROW_FIRST].enabled && scene.hits[HIT_CHAT_ROW_FIRST + 2].enabled);
+            CHECK(!scene.hits[HIT_CHAT_INPUT].enabled && !scene.hits[HIT_CHAT_BACK].enabled);
+        } else {
+            Rect input = scene.hits[HIT_CHAT_INPUT].rect;
+            CHECK(scene.hits[HIT_CHAT_BACK].enabled && scene.hits[HIT_CHAT_INPUT].enabled);
+            CHECK(!scene.hits[HIT_CHAT_SEND].enabled && scene.hits[HIT_CHAT_SHARE_FIRST].enabled);
+            CHECK(scene.chat_share_message[0] == 1);
+            CHECK(input.y + input.h <= scene.side_panel.y + scene.side_panel.h);
+            CHECK(scene.hits[HIT_CHAT_SHARE_FIRST].rect.y + scene.hits[HIT_CHAT_SHARE_FIRST].rect.h <= input.y);
+        }
+
+        if (directory && *directory) {
+            char path[1024];
+            snprintf(path, sizeof(path), "%s/%s", directory,
+                     pass ? "native-chat-thread-fixture.png" : "native-chat-inbox-fixture.png");
+            cairo_surface_flush(surface);
+            CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
+        }
+    }
+
+    // Typing enables Send. The draft is limited to one message, not the search field size.
+    scene.focus = HIT_CHAT_INPUT;
+    char text[400];
+    memset(text, 'a', sizeof(text) - 1);
+    text[sizeof(text) - 1] = 0;
+    CHECK(scene_input(&scene, text, strlen(text)));
+    CHECK(strlen(scene.chat_draft) == sizeof(text) - 1);
+    platform_lock();
+    app_chat.pending[0] = 0;
+    app_chat.sending = false;
+    ++app_chat.revision;
+    platform_unlock();
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.hits[HIT_CHAT_SEND].enabled);
+
+    scene.chat_draft[0] = 0;
+    test_chat_panels(&scene, view, backend, surface);
+
+    platform_lock();
+    app_chat_clear_locked();
+    platform_unlock();
+    cairo_surface_destroy(surface);
+    free(view);
+}
+
 static TEST_NOINLINE void test_rendering(void) {
     linux_load_font();
     LinuxCanvas backend = {0};
@@ -2202,6 +2477,7 @@ static TEST_NOINLINE void test_rendering(void) {
         cairo_surface_destroy(surface);
     }
 
+    test_chat_rendering(&backend);
     linux_canvas_destroy(&backend);
     test_linux_rounded_artwork();
     test_navigation_rendering();
@@ -4620,6 +4896,7 @@ int main(void) {
     test_playlist_add_feedback();
     test_like_status_before_scan();
     test_playlist_open_fills_missing_cover();
+    test_chat_button_follows_connection();
     test_playlist_sort_filter_and_play();
     test_devices_panel_and_badge();
     test_app_managed_queue();

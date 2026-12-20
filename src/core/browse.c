@@ -321,6 +321,10 @@ static bool valid_input(const char *utf8, size_t size) {
     return true;
 }
 
+bool search_input_valid(const char *utf8, size_t size) {
+    return valid_input(utf8, size);
+}
+
 bool search_append(char query[SEARCH_CAPACITY], const char *utf8, size_t size) {
     size_t length = strlen(query);
 

@@ -25,7 +25,7 @@ static bool player_bar_pinned(const Scene *scene) {
     }
 
     if (scene->menu.open || scene->setup_popup || scene->confirm_remove_open || scene->playlist_picker_open ||
-        scene->add_song_open || scene->credits_open) {
+        scene->add_song_open || scene->credits_open || scene->share_open) {
         return true;
     }
 
@@ -243,7 +243,9 @@ bool scene_tick(Scene *scene, uint64_t now) {
     }
 
     if (panel_moving) {
-        float row_h = scene->panel == PANEL_FRIENDS ? FRIEND_ROW_HEIGHT : QUEUE_ROW_HEIGHT;
+        float row_h = scene->panel == PANEL_FRIENDS    ? FRIEND_ROW_HEIGHT
+                      : scene->panel == PANEL_MESSAGES ? CHAT_ROW_HEIGHT
+                                                       : QUEUE_ROW_HEIGHT;
         scene->panel_first = (unsigned)(scene->panel_scroll.offset / row_h);
     }
 

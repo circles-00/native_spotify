@@ -2,6 +2,7 @@
 #define NATIVE_SCENE_H
 
 #include "app.h"
+#include "app_chat.h"
 #include "canvas.h"
 #include "scroll.h"
 
@@ -18,10 +19,17 @@
 #define FRIEND_ROW_HEIGHT 68.0f
 #define FRIENDS_LIST_TOP 54.0f
 #define FRIENDS_VISIBLE_SLOTS 24
+#define CHAT_ROW_HEIGHT 64.0f
+#define CHAT_LIST_TOP 54.0f
+#define CHAT_VISIBLE_SLOTS 16
+#define CHAT_SHARE_SLOTS 16
+#define CHAT_COMPOSER_HEIGHT 60.0f
+#define CHAT_SHARE_FILTERS 5
+#define SHARE_DIALOG_ROWS 8
 #define SCENE_HISTORY_LIMIT 24
 #define HISTORY_ROW_HEIGHT 50.0f
 #define DESKTOP_SEARCH_HISTORY_LIMIT 5
-#define CONTEXT_MENU_LIMIT 8
+#define CONTEXT_MENU_LIMIT 10
 #define CREDITS_HIT_LIMIT 48
 
 #define LIBRARY_COLLAPSED_WIDTH 72.0f
@@ -58,6 +66,7 @@ typedef enum {
     HIT_SHUFFLE,
     HIT_REPEAT,
     HIT_MUTE,
+    HIT_CHAT,
     HIT_FRIENDS,
     HIT_FRIENDS_CONNECT,
     HIT_FRIENDS_REFRESH,
@@ -72,6 +81,24 @@ typedef enum {
     HIT_FRIEND_ARTIST_LAST = HIT_FRIEND_ARTIST_FIRST + FRIENDS_VISIBLE_SLOTS - 1,
     HIT_FRIEND_CONTEXT_FIRST,
     HIT_FRIEND_CONTEXT_LAST = HIT_FRIEND_CONTEXT_FIRST + FRIENDS_VISIBLE_SLOTS - 1,
+    HIT_CHAT_BACK,
+    HIT_CHAT_REFRESH,
+    HIT_CHAT_RETRY,
+    HIT_CHAT_INPUT,
+    HIT_CHAT_SEND,
+    HIT_CHAT_NEW,
+    HIT_CHAT_TAB_MESSAGES,
+    HIT_CHAT_TAB_SHARES,
+    HIT_CHAT_SORT,
+    HIT_CHAT_FILTER_FIRST,
+    HIT_CHAT_FILTER_LAST = HIT_CHAT_FILTER_FIRST + CHAT_SHARE_FILTERS - 1,
+    HIT_CHAT_RECIPIENT_SEARCH,
+    HIT_CHAT_RECIPIENT_FIRST,
+    HIT_CHAT_RECIPIENT_LAST = HIT_CHAT_RECIPIENT_FIRST + CHAT_VISIBLE_SLOTS - 1,
+    HIT_CHAT_ROW_FIRST,
+    HIT_CHAT_ROW_LAST = HIT_CHAT_ROW_FIRST + CHAT_VISIBLE_SLOTS - 1,
+    HIT_CHAT_SHARE_FIRST,
+    HIT_CHAT_SHARE_LAST = HIT_CHAT_SHARE_FIRST + CHAT_SHARE_SLOTS - 1,
     HIT_LYRICS,
     HIT_PANEL_CLOSE,
     HIT_PANEL_QUEUE,
@@ -183,6 +210,10 @@ typedef enum {
     HIT_ADD_SONG_SEARCH,
     HIT_ADD_SONG_ROW_FIRST,
     HIT_ADD_SONG_ROW_LAST = HIT_ADD_SONG_ROW_FIRST + 6,
+    HIT_SHARE_CLOSE,
+    HIT_SHARE_SEARCH,
+    HIT_SHARE_ROW_FIRST,
+    HIT_SHARE_ROW_LAST = HIT_SHARE_ROW_FIRST + SHARE_DIALOG_ROWS - 1,
     HIT_CREDITS_CLOSE,
     HIT_CREDITS_ACTION,
     HIT_CREDITS_SCROLL,
@@ -264,7 +295,14 @@ typedef struct {
     float scroll_x;
 } InputState;
 
-typedef enum { PANEL_NONE, PANEL_DEVICES, PANEL_QUEUE, PANEL_FRIENDS, PANEL_LYRICS } SidePanel;
+typedef enum {
+    PANEL_NONE,
+    PANEL_DEVICES,
+    PANEL_QUEUE,
+    PANEL_FRIENDS,
+    PANEL_LYRICS,
+    PANEL_MESSAGES
+} SidePanel;
 
 typedef enum {
     CTX_NONE,
@@ -285,7 +323,8 @@ typedef enum {
     CTX_PLAYLIST_PRIVACY,
     CTX_PLAYLIST_REMOVE,
     CTX_REMOVE_HOME_MIX,
-    CTX_CREDITS
+    CTX_CREDITS,
+    CTX_SHARE
 } ContextAction;
 
 typedef enum {
@@ -380,6 +419,27 @@ typedef struct {
     float friend_track_w[FRIENDS_VISIBLE_SLOTS];
     float friend_artist_w[FRIENDS_VISIBLE_SLOTS];
     float friend_context_w[FRIENDS_VISIBLE_SLOTS];
+    char chat_draft[CHAT_DRAFT_CAPACITY];
+    InputState chat_input;
+    unsigned chat_restore_seen;
+    unsigned chat_measure_rev;
+    float chat_measure_width;
+    float chat_heights[CHAT_HISTORY_LIMIT];
+    float chat_content_h;
+    bool chat_follow;
+    unsigned chat_seen_count;
+    unsigned chat_share_message[CHAT_SHARE_SLOTS];
+    bool chat_shares;
+    unsigned chat_share_filter;
+    bool chat_share_oldest;
+    bool chat_composing;
+    char chat_recipient_query[SEARCH_CAPACITY];
+    InputState chat_recipient_input;
+    bool share_open;
+    CatalogItem share_item;
+    Rect share_panel;
+    char share_query[SEARCH_CAPACITY];
+    InputState share_input;
     float main_origin;
     float main_row_height;
     unsigned main_columns;
@@ -515,6 +575,8 @@ bool scene_key(Scene *scene, const View *view, SceneKey key, bool shift);
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl);
 bool scene_input(Scene *scene, const char *text, size_t size);
 void scene_select_input_all(Scene *scene);
+void scene_chat_send(Scene *scene);
+void scene_chat_start_first(Scene *scene);
 bool scene_copy(Scene *scene, char *out, size_t capacity, bool cut);
 void scene_query_changed(Scene *scene);
 void scene_search(Scene *scene);

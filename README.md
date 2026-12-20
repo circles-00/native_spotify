@@ -26,7 +26,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399" alt="MIT license"></a>
 </p>
 
-Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **without Electron, WebView, GTK, or Qt**. Currently in **public beta (`0.x`)** with **Windows, Linux, and Android** supported. Messages is currently Android-only.
+Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **without Electron, WebView, GTK, or Qt**. Currently in **public beta (`0.x`)** with **Windows, Linux, and Android** supported. Messages is experimental on desktop and Android.
 
 **Playback requires Spotify Premium.** Free accounts can browse and search, but cannot control or stream playback.
 
@@ -62,7 +62,7 @@ Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **wit
 | **Android** | Jetpack Compose + shared C17 core with self-contained in-app audio (`Native Spotify Phone`), MediaSession controls, swipeable MiniPlayer, pull-down Now Playing, and Sleep Timer. |
 | **Discovery & Mixtapes** | Home sections with more than five items offer **See all** to open a card grid. Use the layout icons to switch between cards and rows. **Discover Weekly**, **Release Radar**, Daily & Discover Mixes, Song Radio, and a full **Mixtape Builder** with presets, sliders, live preview, Home pinning, and playlist export. |
 | **Built-in Shazam** | Pure C17 audio fingerprinter on Android with background recognition, notification-bar Quick Settings tile, vibration & push notifications, direct Spotify actions, and date-grouped history. |
-| **Messages (Android, experimental)** | Open the account drawer for recent conversations and the inbox. Uses the optional Spotify connection and private Speechless service for text, playable song previews, a Shares tab and groups. Pick recipients from recent chats and friends with profile photos. Availability depends on your session. |
+| **Messages (experimental)** | On Android, open the account drawer for recent conversations and the inbox. Uses the optional Spotify connection and private Speechless service for text, playable song previews, a Shares tab and groups. Pick recipients from recent chats and friends with profile photos. On desktop, the chat button beside Listening Activity opens a side panel with the inbox, conversations, a Shares tab and New message. **Share** on a song (and, on desktop, albums, playlists and artists) sends it to a conversation or friend. Availability depends on your session. |
 | **Listening Activity** | Live Friend Activity on Windows, Linux, and Android via Spotify's listening-activity feed & real-time Dealer updates (powered by `librespot-core`), with one-click playback, links to albums/artists/playlists, and a Spotify-style mobile drawer carousel. |
 | **Lyrics, Credits & Library** | Live-synced lyrics via [LRCLIB](https://lrclib.net/), **Song Credits** (performers, writers, producers, and source via the Spotify bridge), full search with history & URL paste, playlist editing, queue management, and Spotify Connect device switching. |
 

@@ -65,6 +65,9 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/app_workers.c
     ${repo}/src/core/app_worker_lanes.c
     ${repo}/src/core/app_messages.c
+    ${repo}/src/core/chat.c
+    ${repo}/src/core/app_chat.c
+    ${repo}/src/core/app_chat_worker.c
     ${repo}/src/core/app_worker_updates.c
     ${repo}/src/core/app_worker_player.c
     ${repo}/src/platform/loopback.c

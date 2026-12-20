@@ -1,6 +1,7 @@
 #include "scene.h"
 #include "builder_scene.h"
 #include "credits_dialog.h"
+#include "share_dialog.h"
 #include "lyrics_scene.h"
 
 static Rect scrollbar_track(const Scene *scene, HitId id) {
@@ -32,7 +33,8 @@ static Scroll *scrollbar_state(Scene *scene, HitId id) {
 static bool is_text_input(HitId id) {
     return id == HIT_SEARCH || id == HIT_LIST_FILTER || id == HIT_LIBRARY_FILTER ||
            id == HIT_PLAYLIST_RENAME || id == HIT_CLIENT_ID || id == HIT_BUILDER_SEARCH ||
-           id == HIT_ADD_SONG_SEARCH;
+           id == HIT_ADD_SONG_SEARCH || id == HIT_CHAT_INPUT || id == HIT_CHAT_RECIPIENT_SEARCH ||
+           id == HIT_SHARE_SEARCH;
 }
 
 void scene_motion(Scene *scene, float x) {
@@ -175,13 +177,18 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         return;
     }
 
+    if (scene->share_open && !scene_contains(scene->share_panel, x, y)) {
+        share_dialog_close(scene);
+        return;
+    }
+
     if (scene->setup_popup && !scene_contains(scene->setup_panel, x, y)) {
         scene->setup_popup = false;
         return;
     }
 
-    if (!scene->add_song_open && !scene->credits_open && (target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) &&
-        !scene_resize_hit(target)) {
+    if (!scene->add_song_open && !scene->credits_open &&
+        (target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) && !scene_resize_hit(target)) {
         HitId tracks[] = {HIT_SCROLL_MAIN, HIT_SCROLL_LIBRARY, HIT_SCROLL_PANEL};
 
         for (unsigned i = 0; i < 3; ++i) {

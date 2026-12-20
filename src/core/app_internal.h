@@ -232,6 +232,8 @@ void app_run_player(Spotify *spotify, const Job *job);
 Lane app_lane_for(Action action);
 bool app_player_command(Action action);
 bool app_submit(Job job);
+void app_chat_clear_locked(void);
+bool app_chat_poll_locked(uint64_t now, uint64_t *deadline, Job *job);
 bool app_command_pending(void);
 void app_replace_tokens(const Tokens *replacement);
 bool app_signed_in(void);

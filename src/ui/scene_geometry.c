@@ -1,5 +1,6 @@
 #include "scene_layout_internal.h"
 #include "credits_dialog.h"
+#include "share_dialog.h"
 
 #include <string.h>
 
@@ -204,6 +205,10 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         return credits_dialog_hit(scene, x, y);
     }
 
+    if (scene->share_open) {
+        return share_dialog_hit(scene, x, y);
+    }
+
     if (scene->playlist_picker_open) {
         if (hit_contains(scene, HIT_PICKER_CLOSE, x, y)) {
             return HIT_PICKER_CLOSE;
@@ -277,7 +282,7 @@ HitId scene_hit(const Scene *scene, float x, float y) {
             (i < HIT_QUEUE_ROW_FIRST || i > HIT_QUEUE_LIKE_LAST) &&
             (i < HIT_LYRICS_FULLSCREEN || i > HIT_LYRIC_LAST) &&
             (i < HIT_PANEL_RECENT_TAB || i > HIT_PANEL_RECENT_LAST) &&
-            (i < HIT_FRIENDS_CONNECT || i > HIT_FRIEND_CONTEXT_LAST)) {
+            (i < HIT_FRIENDS_CONNECT || i > HIT_CHAT_SHARE_LAST)) {
             continue;
         }
 

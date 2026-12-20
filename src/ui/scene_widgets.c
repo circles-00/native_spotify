@@ -135,13 +135,16 @@ static unsigned input_hit_pos(Canvas *canvas, Rect rect, const char *value, unsi
 
 void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *value,
                            const char *placeholder, HitId id, bool focused) {
-    InputState *state = id == HIT_CLIENT_ID         ? &scene->client_id_input
-                        : id == HIT_LIST_FILTER     ? &scene->filter_input
-                        : id == HIT_LIBRARY_FILTER  ? &scene->library_filter_input
-                        : id == HIT_PLAYLIST_RENAME ? &scene->playlist_rename_input
-                        : id == HIT_BUILDER_SEARCH  ? &scene->builder_search_input
-                        : id == HIT_ADD_SONG_SEARCH ? &scene->add_song_input
-                                                    : &scene->search_input;
+    InputState *state = id == HIT_CLIENT_ID               ? &scene->client_id_input
+                        : id == HIT_LIST_FILTER           ? &scene->filter_input
+                        : id == HIT_LIBRARY_FILTER        ? &scene->library_filter_input
+                        : id == HIT_PLAYLIST_RENAME       ? &scene->playlist_rename_input
+                        : id == HIT_BUILDER_SEARCH        ? &scene->builder_search_input
+                        : id == HIT_ADD_SONG_SEARCH       ? &scene->add_song_input
+                        : id == HIT_CHAT_INPUT            ? &scene->chat_input
+                        : id == HIT_CHAT_RECIPIENT_SEARCH ? &scene->chat_recipient_input
+                        : id == HIT_SHARE_SEARCH          ? &scene->share_input
+                                                          : &scene->search_input;
     unsigned len = (unsigned)strlen(value);
 
     if (state->cursor > len) {

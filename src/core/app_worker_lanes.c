@@ -29,6 +29,7 @@ Lane app_lane_for(Action action) {
     case ACTION_LYRICS:
         return LANE_LYRICS;
     case ACTION_MESSAGES:
+    case ACTION_CHAT:
     case ACTION_FRIENDS_LOGIN:
     case ACTION_FRIENDS_FETCH:
     case ACTION_FRIENDS_UNSUBSCRIBE:

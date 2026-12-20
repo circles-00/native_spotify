@@ -84,6 +84,38 @@ internal fun parseConversations(data: JSONObject): List<Conversation> {
     }
 }
 
+internal data class ShareTarget(
+    val chatId: String,
+    val user: String,
+    val name: String,
+    val image: String = "",
+    val group: Boolean = false,
+) {
+    fun matches(query: String) = name.contains(query, true) || user.contains(query, true)
+}
+
+// Conversations first (groups included, pending requests excluded), then friends without a chat.
+internal fun shareTargets(chats: List<Conversation>, friends: List<FriendActivityInfo>): List<ShareTarget> {
+    val targets = mutableListOf<ShareTarget>()
+    val people = mutableSetOf<String>()
+
+    for (chat in chats) {
+        if (chat.request == 2) continue
+        val user = if (chat.group) "" else chat.users.singleOrNull().orEmpty()
+
+        if (user.isNotEmpty() && !people.add(user)) continue
+        targets += ShareTarget(chat.id, user, chat.name, chat.image, chat.group)
+    }
+
+    for (person in messageRecipients(emptyList(), friends)) {
+        if (people.add(person.id)) {
+            targets += ShareTarget("", person.id, person.name, person.image)
+        }
+    }
+
+    return targets
+}
+
 private val messageLock = Mutex()
 
 private suspend fun exchange(session: Int, request: JSONObject): JSONObject = withContext(Dispatchers.IO) {
@@ -300,6 +332,50 @@ internal class Messages(
                 open(chats.find { it.id == id } ?: Conversation(id, name.ifBlank { users.joinToString() },
                     image = image, users = users, group = group))
             }
+        }
+    }
+
+    // Loads the inbox for the share sheet without touching the open conversation.
+    suspend fun loadShareTargets() {
+        if (chats.isNotEmpty()) return
+
+        try {
+            val result = transport(session, JSONObject().put("op", "inbox"))
+
+            if (result.optString("error").isEmpty()) {
+                chats = parseConversations(result)
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+        }
+    }
+
+    // Sends a Spotify URI as a share. Returns the message to show the user.
+    suspend fun shareTo(target: ShareTarget, uri: String): String {
+        try {
+            var id = target.chatId
+
+            if (id.isEmpty()) {
+                val direct = transport(session, JSONObject().put("op", "direct").put("text", target.user))
+                id = direct.optString("id")
+
+                if (id.isEmpty()) {
+                    return direct.optString("error").ifEmpty { "Couldn’t open this conversation." }
+                }
+            }
+
+            val body = JSONObject().put("op", "send").put("id", id).put("text", uri).put("share", true)
+            val result = transport(session, body)
+            val problem = result.optString("error")
+
+            if (problem.isNotEmpty()) return problem
+            if (chat?.id == id) refresh++
+            return "Shared with ${target.name.ifBlank { target.user }}"
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return "Couldn’t reach Spotify Messages."
         }
     }
 

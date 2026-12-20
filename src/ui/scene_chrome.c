@@ -96,6 +96,19 @@ void scene_draw_header(Scene *scene, const View *view, Canvas *canvas) {
     canvas_icon(canvas, ICON_FRIENDS, (Rect){friends.x + 7, friends.y + 7, 18, 18},
                 friends_active ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_FRIENDS]));
 
+    if (scene->hits[HIT_CHAT].enabled) {
+        Rect chat = scene->hits[HIT_CHAT].rect;
+        bool chat_active = scene->panel == PANEL_MESSAGES;
+
+        if (chat_active || scene->hover[HIT_CHAT] > .01f) {
+            canvas->box(canvas->context, chat, chat.w / 2,
+                        chat_active ? DARK_TILE : color_mix(DARK_CHROME, DARK_HOVER, scene->hover[HIT_CHAT]));
+        }
+
+        canvas_icon(canvas, ICON_CHAT, (Rect){chat.x + 7, chat.y + 7, 18, 18},
+                    chat_active ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_CHAT]));
+    }
+
     Rect avatar = scene->hits[HIT_PROFILE].rect;
     canvas->box(canvas->context, avatar, avatar.w / 2,
                 color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_PROFILE]));

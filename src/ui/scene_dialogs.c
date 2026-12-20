@@ -1,6 +1,7 @@
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
 #include "credits_dialog.h"
+#include "share_dialog.h"
 #include "search_scene.h"
 
 #include <string.h>
@@ -13,6 +14,12 @@ static void menu_add(ContextMenu *menu, ContextAction action, const char *label)
     menu->actions[menu->count] = action;
     copy_utf8(menu->labels[menu->count], sizeof(menu->labels[menu->count]), label);
     ++menu->count;
+}
+
+static void menu_share(Scene *scene, const View *view, const CatalogItem *item) {
+    if (share_dialog_available(view, item)) {
+        menu_add(&scene->menu, CTX_SHARE, "Share");
+    }
 }
 
 static bool item_at(const Scene *scene, const View *view, float x, float y, CatalogItem *out) {
@@ -168,6 +175,7 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
             menu_add(&scene->menu, CTX_CREDITS, "Show credits");
         }
 
+        menu_share(scene, view, &item);
         menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
     } else if (item.kind == ITEM_ALBUM) {
         menu_add(&scene->menu, CTX_PLAY, "Open album");
@@ -177,10 +185,12 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
         }
 
         menu_add(&scene->menu, CTX_RADIO, "Go to artist radio");
+        menu_share(scene, view, &item);
         menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
     } else if (item.kind == ITEM_ARTIST) {
         menu_add(&scene->menu, CTX_PLAY, "Open artist");
         menu_add(&scene->menu, CTX_RADIO, "Go to artist radio");
+        menu_share(scene, view, &item);
         menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
     } else if (item.kind == ITEM_PLAYLIST) {
         if (!strncmp(item.id, "soundlabmix", 11)) {
@@ -194,6 +204,7 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
             }
 
             menu_add(&scene->menu, CTX_PLAYLIST_REMOVE, "Remove playlist");
+            menu_share(scene, view, &item);
             menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
         }
     }
@@ -381,6 +392,11 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
 
         if (id >= HIT_CREDITS_CLOSE && id <= HIT_CREDITS_ARTIST_LAST) {
             credits_dialog_activate(scene, view, id);
+            return;
+        }
+
+        if (id >= HIT_SHARE_CLOSE && id <= HIT_SHARE_ROW_LAST) {
+            share_dialog_activate(scene, id);
             return;
         }
 

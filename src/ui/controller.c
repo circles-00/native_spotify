@@ -345,7 +345,7 @@ UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool
         if (key == 'f' && !ui_controller_is_editing(controller) && !scene->login_screen &&
             !scene->intro_screen && !scene->setup_popup && !scene->menu.open && !scene->confirm_remove_open &&
             !scene->playlist_picker_open && !scene->add_song_open && !scene->credits_open &&
-            scene->panel == PANEL_LYRICS) {
+            !scene->share_open && scene->panel == PANEL_LYRICS) {
             View *view = controller_snapshot(controller);
 
             if (view) {

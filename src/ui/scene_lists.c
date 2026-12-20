@@ -1,6 +1,7 @@
 #include "scene_layout_internal.h"
 #include "home_scene.h"
 #include "credits_dialog.h"
+#include "share_dialog.h"
 #include "skeleton.h"
 #include "search_scene.h"
 
@@ -392,6 +393,8 @@ void scene_layout_popups(Scene *scene, const View *view, float width, float heig
     if (scene->credits_open) {
         credits_dialog_layout(scene, view, width, height);
     }
+
+    share_dialog_layout(scene, view, width, height);
 
     if (scene->menu.open) {
         for (unsigned i = 0; i < scene->menu.count && i < CONTEXT_MENU_LIMIT; ++i) {

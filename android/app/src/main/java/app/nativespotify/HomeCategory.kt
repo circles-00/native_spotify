@@ -36,7 +36,7 @@ internal fun CategoryViewIcon(showList: Boolean) {
     val shapes = if (showList) categoryListRects else categoryGridRects
 
     Canvas(
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(18.dp),
         contentDescription = if (showList) "Switch to list view" else "Switch to grid view",
     ) {
         val scale = size.minDimension / 14f

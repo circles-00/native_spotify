@@ -66,6 +66,9 @@ add_library(core STATIC
   src/core/app_workers.c
   src/core/app_worker_lanes.c
   src/core/app_messages.c
+  src/core/chat.c
+  src/core/app_chat.c
+  src/core/app_chat_worker.c
   src/core/app_worker_updates.c
   src/core/app_worker_player.c
   src/platform/loopback.c
@@ -128,6 +131,12 @@ add_library(presentation STATIC
   src/ui/panel_devices.c
   src/ui/panel_scene.c
   src/ui/panel_friends.c
+  src/ui/panel_chat.c
+  src/ui/panel_chat_thread.c
+  src/ui/panel_chat_shares.c
+  src/ui/panel_chat_compose.c
+  src/ui/panel_chat_recipients.c
+  src/ui/share_dialog.c
   src/ui/lyrics_scene.c
   src/ui/mini_player.c
   src/ui/collection_scene.c
@@ -402,6 +411,10 @@ if(BUILD_TESTING)
   add_executable(artwork_tests tests/artwork_tests.c)
   target_link_libraries(artwork_tests PRIVATE core)
   add_test(NAME artwork_tests COMMAND artwork_tests)
+
+  add_executable(chat_tests tests/chat_tests.c)
+  target_link_libraries(chat_tests PRIVATE core)
+  add_test(NAME chat_tests COMMAND chat_tests)
 
   add_executable(shazam_tests tests/shazam_tests.c)
   target_link_libraries(shazam_tests PRIVATE core)

@@ -4,6 +4,8 @@
 #include "artwork_cache.h"
 #include "collection_scene.h"
 #include "home_scene.h"
+#include "panel_chat.h"
+#include "share_dialog.h"
 #include "panel_scene.h"
 #include "search_scene.h"
 #include "settings_scene.h"
@@ -30,6 +32,10 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
 
     if (scene->credits_open) {
         artwork_pin(view->credits.track_artwork);
+    }
+
+    if (scene->share_open) {
+        share_dialog_pin();
     }
 
     if (!scene->home) {
@@ -84,6 +90,8 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
                 artwork_pin(item->artwork);
             }
         }
+    } else if (scene->panel == PANEL_MESSAGES) {
+        panel_chat_pin();
     } else if (scene->panel == PANEL_FRIENDS && view->friends.state == FRIENDS_READY) {
         for (unsigned i = 0; i < FRIENDS_VISIBLE_SLOTS && scene->panel_first + i < view->friends.count; ++i) {
             const FriendActivity *item = &view->friends.items[scene->panel_first + i];

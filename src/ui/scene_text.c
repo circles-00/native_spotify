@@ -110,6 +110,15 @@ static bool active_input(Scene *scene, char **buffer, InputState **state) {
     } else if (scene->focus == HIT_SEARCH) {
         *buffer = scene->query;
         *state = &scene->search_input;
+    } else if (scene->focus == HIT_CHAT_INPUT) {
+        *buffer = scene->chat_draft;
+        *state = &scene->chat_input;
+    } else if (scene->focus == HIT_CHAT_RECIPIENT_SEARCH) {
+        *buffer = scene->chat_recipient_query;
+        *state = &scene->chat_recipient_input;
+    } else if (scene->focus == HIT_SHARE_SEARCH) {
+        *buffer = scene->share_query;
+        *state = &scene->share_input;
     } else {
         return false;
     }
@@ -145,6 +154,12 @@ static void input_notify_changed(Scene *scene) {
         return;
     }
 
+    if (scene->focus == HIT_CHAT_RECIPIENT_SEARCH) {
+        scene->panel_scroll = (Scroll){0};
+        scene->panel_first = 0;
+        return;
+    }
+
     if (scene->focus == HIT_LIBRARY_FILTER) {
         scene->library_scroll = (Scroll){0};
         scene->library_first = 0;
@@ -175,24 +190,22 @@ static void input_notify_changed(Scene *scene) {
 }
 
 static bool edit_input_replace(Scene *scene, char *buffer, InputState *state, const char *text, size_t size) {
-    if (size > 0) {
-        char check[SEARCH_CAPACITY] = {0};
-
-        if (!text || !search_append(check, text, size)) {
-            return false;
-        }
+    if (size > 0 && (!text || !search_input_valid(text, size))) {
+        return false;
     }
 
+    // NOTE: The message box holds a longer draft than the search fields.
+    size_t capacity = scene->focus == HIT_CHAT_INPUT ? CHAT_DRAFT_CAPACITY : SEARCH_CAPACITY;
     unsigned len = (unsigned)strlen(buffer);
     const unsigned start = state->cursor < state->anchor ? state->cursor : state->anchor;
     const unsigned end = state->cursor < state->anchor ? state->anchor : state->cursor;
     size_t after_len = (size_t)len - (end - start) + size;
 
-    if (after_len >= SEARCH_CAPACITY) {
+    if (after_len >= capacity) {
         return false;
     }
 
-    char next[SEARCH_CAPACITY] = {0};
+    char next[CHAT_DRAFT_CAPACITY] = {0};
 
     if (start > 0) {
         memcpy(next, buffer, start);
@@ -312,6 +325,20 @@ bool scene_edit_key(Scene *scene, const View *view, SceneKey key, bool shift, bo
 
             if (scene->focus == HIT_BUILDER_SEARCH) {
                 builder_scene_search_submit(scene);
+                return true;
+            }
+
+            if (scene->focus == HIT_CHAT_INPUT) {
+                scene_chat_send(scene);
+                return true;
+            }
+
+            if (scene->focus == HIT_CHAT_RECIPIENT_SEARCH) {
+                scene_chat_start_first(scene);
+                return true;
+            }
+
+            if (scene->focus == HIT_SHARE_SEARCH) {
                 return true;
             }
 

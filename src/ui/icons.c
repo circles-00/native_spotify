@@ -209,6 +209,26 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
                         true, 0, color);
         return;
 
+    case ICON_CHAT:
+        path(canvas, rect,
+             (Point[]){{5.5f, 4},
+                       {18.5f, 4},
+                       {20.5f, 6},
+                       {20.5f, 14},
+                       {18.5f, 16},
+                       {11, 16},
+                       {6.5f, 20},
+                       {7, 16},
+                       {5.5f, 16},
+                       {3.5f, 14},
+                       {3.5f, 6}},
+             11, true, false, color);
+        return;
+
+    case ICON_SEND:
+        path(canvas, rect, (Point[]){{3, 11}, {21, 3}, {13.5f, 21}, {11, 13}}, 4, true, true, color);
+        return;
+
     case ICON_PLAYLIST:
         path(canvas, rect, (Point[]){{3, 5}, {21, 5}}, 2, false, false, color);
         path(canvas, rect, (Point[]){{3, 11}, {11, 11}}, 2, false, false, color);

@@ -68,6 +68,7 @@ internal fun ComponentActivity.Shell(
     var selected by remember { mutableStateOf<Item?>(null) }
     var addingToPlaylist by remember { mutableStateOf<Item?>(null) }
     var creditsTrack by remember { mutableStateOf<Item?>(null) }
+    var sharingItem by remember { mutableStateOf<Item?>(null) }
     var sleepTimerOpen by rememberSaveable { mutableStateOf(false) }
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var selectedFriendIndex by remember { mutableStateOf<Int?>(null) }
@@ -263,7 +264,16 @@ internal fun ComponentActivity.Shell(
                 Core.creditsOpen(track)
             },
             showTimer = { sleepTimerOpen = true },
+            shareInMessages = if (core.friends.connected) {
+                { sharingItem = it }
+            } else {
+                null
+            },
         )
+    }
+
+    sharingItem?.let { item ->
+        ShareSheet(item, messages, core.friends, dismiss = { sharingItem = null }, moreOptions = { shareLink(item) })
     }
 
     creditsTrack?.let { track ->

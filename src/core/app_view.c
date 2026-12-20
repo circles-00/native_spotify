@@ -35,6 +35,7 @@ void app_wake(void) {
 void app_reset_session(void) {
     platform_lock();
     app_messages_clear_locked();
+    app_chat_clear_locked();
     ++app_state.view.session_revision;
     app_state.view.authenticated = false;
     memset(&app_state.browse_cache, 0, sizeof(app_state.browse_cache));

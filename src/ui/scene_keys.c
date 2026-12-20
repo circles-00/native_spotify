@@ -1,12 +1,18 @@
 #include "scene_input_internal.h"
 #include "collection_scene.h"
 #include "credits_dialog.h"
+#include "share_dialog.h"
 #include "platform.h"
 
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl) {
     if (key == KEY_ESCAPE) {
         if (scene->credits_open) {
             credits_dialog_close(scene);
+            return true;
+        }
+
+        if (scene->share_open) {
+            share_dialog_close(scene);
             return true;
         }
 
@@ -57,11 +63,17 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
             return true;
         }
 
+        if (scene->focus == HIT_CHAT_INPUT || scene->focus == HIT_CHAT_RECIPIENT_SEARCH) {
+            scene->focus = HIT_NONE;
+            return true;
+        }
+
         scene->panel = PANEL_NONE;
         app_queue_visible(false);
         app_lyrics_visible(false);
         app_devices_visible(false);
         app_friends_visible(false);
+        app_chat_visible(false);
         scene->setup_popup = false;
         scene->focus = HIT_NONE;
         return true;
@@ -72,6 +84,10 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
             int next = ((int)scene->focus + (shift ? -(int)i : (int)i) + HIT_COUNT) % HIT_COUNT;
 
             if (scene->credits_open && (next < HIT_CREDITS_CLOSE || next > HIT_CREDITS_ARTIST_LAST)) {
+                continue;
+            }
+
+            if (scene->share_open && (next < HIT_SHARE_CLOSE || next > HIT_SHARE_ROW_LAST)) {
                 continue;
             }
 
@@ -284,6 +300,17 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
                 wheel_distance(notches, lines, page, FRIEND_ROW_HEIGHT, scene->panel_scroll.viewport);
             scroll_to(&scene->panel_scroll, target, now, smooth);
             scene->panel_first = (unsigned)(scene->panel_scroll.offset / FRIEND_ROW_HEIGHT);
+
+            animate_scroll(scene, &scene->panel_scroll, now);
+        } else if (scene->panel == PANEL_MESSAGES &&
+                   scene->panel_scroll.extent > scene->panel_scroll.viewport) {
+            // NOTE: The inbox scrolls by rows; a conversation has variable heights, so the inbox row
+            // index is only used while the inbox is showing.
+            float target =
+                (scene->panel_scroll.active ? scene->panel_scroll.target : scene->panel_scroll.offset) +
+                wheel_distance(notches, lines, page, CHAT_ROW_HEIGHT * 0.6f, scene->panel_scroll.viewport);
+            scroll_to(&scene->panel_scroll, target, now, smooth);
+            scene->panel_first = (unsigned)(scene->panel_scroll.offset / CHAT_ROW_HEIGHT);
 
             animate_scroll(scene, &scene->panel_scroll, now);
         }

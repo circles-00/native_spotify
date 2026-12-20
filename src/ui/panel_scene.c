@@ -2,6 +2,7 @@
 #include "panel_scene.h"
 #include "dark_palette.h"
 #include "lyrics_scene.h"
+#include "panel_chat.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -19,6 +20,7 @@ void panel_scene_toggle(Scene *scene, SidePanel panel) {
     app_queue_visible(scene->panel == PANEL_QUEUE);
     app_devices_visible(scene->panel == PANEL_DEVICES);
     app_friends_visible(scene->panel == PANEL_FRIENDS);
+    app_chat_visible(scene->panel == PANEL_MESSAGES);
     scene->device_first = 0;
 
     if (scene->panel == PANEL_QUEUE) {
@@ -36,6 +38,16 @@ void panel_scene_layout(Scene *scene, const View *view) {
 
     if (scene->panel == PANEL_LYRICS) {
         lyrics_scene_layout(scene, view);
+        return;
+    }
+
+    if (scene->panel == PANEL_MESSAGES) {
+        if (!friends_available() || !view->friends.connected) {
+            panel_scene_toggle(scene, PANEL_MESSAGES);
+            return;
+        }
+
+        panel_chat_layout(scene, view, rect);
         return;
     }
 
@@ -114,6 +126,11 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     if (scene->panel == PANEL_LYRICS) {
         lyrics_scene_draw(scene, view, canvas, true);
+        return;
+    }
+
+    if (scene->panel == PANEL_MESSAGES) {
+        panel_chat_draw(scene, view, canvas, scene->side_panel);
         return;
     }
 
