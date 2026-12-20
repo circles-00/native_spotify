@@ -433,7 +433,17 @@ static bool order_next(unsigned *next) {
     return false;
 }
 
+// A Jam can still have local songs waiting for the next handover batch.
+// Only show them once Spotify includes them in the shared queue.
+static unsigned local_queue_count(void) {
+    return app_state.view.jam.active ? 0 : app_state.up_next_count;
+}
+
 static bool spotify_row_shown(const CatalogItem *item) {
+    if (app_state.view.jam.active) {
+        return true;
+    }
+
     bool handed_off = app_state.handoff_id[0] && !strcmp(item->id, app_state.handoff_id);
     return !handed_off && !is_stale(item->id);
 }
@@ -442,7 +452,7 @@ unsigned app_queue_total_locked(const Queue *spotify) {
     unsigned next = 0;
 
     if (order_next(&next)) {
-        return app_state.up_next_count + app_state.play_order_count - next;
+        return local_queue_count() + app_state.play_order_count - next;
     }
 
     unsigned shown = 0;
@@ -451,13 +461,13 @@ unsigned app_queue_total_locked(const Queue *spotify) {
         shown += spotify_row_shown(&spotify->items[i]);
     }
 
-    return app_state.up_next_count + shown;
+    return local_queue_count() + shown;
 }
 
 const CatalogItem *app_queue_next_locked(void) {
     const Playback *playback = &app_state.view.playback;
 
-    if (app_state.up_next_count) {
+    if (local_queue_count()) {
         return &app_state.up_next[0];
     }
 
@@ -488,11 +498,11 @@ const CatalogItem *app_queue_next_locked(void) {
 }
 
 const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index) {
-    if (index < app_state.up_next_count) {
+    if (index < local_queue_count()) {
         return &app_state.up_next[index];
     }
 
-    index -= app_state.up_next_count;
+    index -= local_queue_count();
     unsigned next = 0;
 
     if (order_next(&next)) {
@@ -519,7 +529,7 @@ void app_compose_queue_locked(const Queue *spotify, Queue *out, unsigned first) 
     unsigned next = 0;
     Queue composed = {.current = spotify->current,
                       .has_current = spotify->has_current,
-                      .queued = app_state.up_next_count,
+                      .queued = local_queue_count(),
                       .added = order_next(&next) ? 0 : spotify->added,
                       .total = total};
 

@@ -296,6 +296,22 @@ void app_engine_playback_changed(void) {
     }
 }
 
+bool app_queue_poll_locked(uint64_t now, bool playback_due, bool live, bool changed) {
+    if (changed) {
+        app_state.next_queue_check_ms = now + 5000;
+        return true;
+    }
+
+    // A command or engine event can wake playback many times per second.
+    // Only the disconnected ordinary queue needs a playback-based fallback.
+    if (!playback_due || live || app_state.view.jam.active || now < app_state.next_queue_check_ms) {
+        return false;
+    }
+
+    app_state.next_queue_check_ms = now + 5000;
+    return true;
+}
+
 int app_tick_with_progress(bool visible, bool publish_progress) {
     platform_lock();
 
@@ -327,10 +343,12 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         }
     }
 
-    bool poll = now >= app_state.sync.next_ms;
-    bool queue = poll && app_state.view.list.loaded && app_state.view.list.request.kind == BROWSE_QUEUE &&
-                 !app_state.view.list.loading;
-    bool panel_queue = poll && app_state.queue_visible;
+    bool live = app_queue_live_locked();
+    bool playback_changed = app_playback_changed_locked();
+    bool disconnected = app_state.connect_live && !live;
+    app_state.connect_live = live;
+    bool poll = playback_changed || disconnected || now >= app_state.sync.next_ms;
+
     const Playback *track = &app_state.view.playback;
     Lyrics *lyrics = &app_state.view.lyrics;
     Job lyric_job = {.action = ACTION_LYRICS};
@@ -420,12 +438,15 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
 
     bool poll_jam = app_jam_due_locked(now, &deadline, &paint);
 
-    // Spotify pushed a queue change, or an empty answer needs a second look.
-    if (app_shared_queue_due_locked(now, &deadline)) {
-        panel_queue = panel_queue || app_state.queue_visible;
-        queue = queue || (app_state.view.list.loaded && app_state.view.list.request.kind == BROWSE_QUEUE &&
-                          !app_state.view.list.loading);
-    }
+    // A Jam listens even with its panel closed. The full list also updates the panel.
+    bool pushed = false;
+    bool changed = app_shared_queue_due_locked(now, &deadline, &pushed);
+    bool jam = app_state.view.jam.active;
+    bool refresh_queue = app_queue_poll_locked(now, poll, live, changed);
+    bool queue = refresh_queue && app_state.view.list.loaded &&
+                 app_state.view.list.request.kind == BROWSE_QUEUE && !app_state.view.list.loading;
+    bool panel_queue = !queue && refresh_queue && (app_state.queue_visible || jam);
+
     bool refresh_announcements = app_poll_announcements_locked(now, &deadline, &paint);
 
     Job chat_job;
@@ -473,11 +494,11 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
     }
 
     if (queue) {
-        app_submit((Job){.action = ACTION_QUEUE});
+        app_submit((Job){.action = ACTION_QUEUE, .value = pushed});
     }
 
     if (panel_queue) {
-        app_submit((Job){.action = ACTION_QUEUE_PANEL});
+        app_submit((Job){.action = ACTION_QUEUE_PANEL, .value = pushed});
     }
 
     if (load_lyrics && !app_submit(lyric_job)) {

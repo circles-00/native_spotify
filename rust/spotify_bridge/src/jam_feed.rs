@@ -36,12 +36,18 @@ const QUEUE_LIMIT: usize = 50;
 static DIRTY: AtomicBool = AtomicBool::new(false);
 // The newest session pushed over the dealer, already in the core's format.
 static PUSHED: Mutex<Option<String>> = Mutex::new(None);
+static OBSERVING: AtomicBool = AtomicBool::new(false);
+static PLAYBACK_DIRTY: AtomicBool = AtomicBool::new(false);
 static QUEUE_DIRTY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default, PartialEq, Clone)]
 pub(super) struct Queue {
     device: String,
     playing: String,
+    running: bool,
+    position_anchor: i64,
+    volume: Option<u32>,
+    options: (bool, bool, bool),
     revision: String,
     next: Vec<ProvidedTrack>,
     prev: Vec<ProvidedTrack>,
@@ -56,6 +62,27 @@ impl Queue {
     // Rows the Web API queue would show, in order: delimiters and ads have none.
     fn rows(&self) -> impl Iterator<Item = &ProvidedTrack> {
         self.next.iter().filter(|track| playable(track)).take(QUEUE_LIMIT)
+    }
+
+    // While playing, timestamp minus position is stable across progress updates.
+    fn playback_changed(&self, other: &Self) -> bool {
+        self.device != other.device
+            || self.playing != other.playing
+            || self.running != other.running
+            || self.options != other.options
+            || self.volume != other.volume
+            || self.position_anchor.abs_diff(other.position_anchor) > 1500
+    }
+
+    // Keep revisions and history for set_queue, but only wake the UI for visible changes.
+    fn same_rows(&self, other: &Self) -> bool {
+        fn row(track: &ProvidedTrack) -> (&str, &str, Option<&String>) {
+            (&track.uri, &track.provider, track.metadata.get("queued_by"))
+        }
+
+        self.device == other.device
+            && self.playing == other.playing
+            && self.rows().map(row).eq(other.rows().map(row))
     }
 
     pub(super) fn attribution(&self, device: &str) -> Value {
@@ -112,7 +139,21 @@ fn decode(message: &Value) -> Option<Vec<u8>> {
 fn from_cluster(cluster: Cluster) -> Option<Queue> {
     let player = cluster.player_state.into_option()?;
 
+    let running = player.is_playing && !player.is_paused && !player.is_buffering;
+    let position_anchor = if running {
+        player.timestamp.saturating_sub(player.position_as_of_timestamp)
+    } else {
+        player.position_as_of_timestamp
+    };
+    let options = player.options.as_ref().map_or((false, false, false), |options| {
+        (options.shuffling_context, options.repeating_context, options.repeating_track)
+    });
+
     Some(Queue {
+        running,
+        position_anchor,
+        options,
+        volume: cluster.device.get(&cluster.active_device_id).map(|device| device.volume),
         device: cluster.active_device_id,
         playing: player.track.as_ref()?.uri.clone(),
         revision: player.queue_revision,
@@ -136,15 +177,24 @@ fn store(sub: &Arc<Mutex<SubscriptionState>>, mut next: Queue) {
 
         next.observer = guard.jam_queue.observer.clone();
 
-        if guard.jam_queue == next {
+        // Registration alone does not mean this connection supplies usable state.
+        let connected = guard.connection_id.is_some()
+            && !next.observer.is_empty()
+            && !OBSERVING.swap(true, Ordering::AcqRel);
+        let changed = !guard.jam_queue.same_rows(&next);
+        let playback = guard.jam_queue.playback_changed(&next);
+        guard.jam_queue = next;
+
+        if !changed && !playback && !connected {
             return;
         }
 
-        guard.jam_queue = next;
-        QUEUE_DIRTY.store(true, Ordering::Release);
+        if changed {
+            QUEUE_DIRTY.store(true, Ordering::Release);
+        }
 
-        if guard.jam_active {
-            DIRTY.store(true, Ordering::Release);
+        if playback || connected {
+            PLAYBACK_DIRTY.store(true, Ordering::Release);
         }
 
         guard.notify
@@ -279,6 +329,10 @@ pub(super) async fn register(session: &Session, sub: &Arc<Mutex<SubscriptionStat
     }
 
     if let Ok(mut guard) = sub.lock() {
+        if guard.connection_id.as_deref() != Some(connection) {
+            return;
+        }
+
         guard.jam_queue.observer = device;
     }
 
@@ -371,6 +425,20 @@ async fn send_clear(session: Session, queue: Queue) -> Result<String, String> {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn spotify_bridge_playback_dirty() -> i32 {
+    i32::from(PLAYBACK_DIRTY.swap(false, Ordering::AcqRel))
+}
+
+pub(super) fn disconnected() {
+    OBSERVING.store(false, Ordering::Release);
+}
+
+#[no_mangle]
+pub extern "C" fn spotify_bridge_queue_live() -> i32 {
+    i32::from(OBSERVING.load(Ordering::Acquire))
+}
+
 /// Takes the newest pushed session (1) or reports there is none (0).
 #[no_mangle]
 pub extern "C" fn spotify_bridge_jam_pushed(output: *mut c_char, capacity: usize) -> c_int {
@@ -400,11 +468,15 @@ pub extern "C" fn spotify_bridge_connect_queue(output: *mut c_char, capacity: us
         let sub = state.lock().ok()?.sub.clone();
 
         // Reading the queue starts the dealer (and so the observer) if nothing else has.
-        if let Ok((runtime, session)) = stations::connected_session(std::ptr::null_mut(), 0) {
-            let dealer = sub.clone();
-            runtime.spawn(async move {
-                super::ensure_dealer_started(&session, &dealer).await;
-            });
+        let started = sub.lock().ok()?.dealer_started;
+
+        if !started {
+            if let Ok((runtime, session)) = stations::connected_session(std::ptr::null_mut(), 0) {
+                let dealer = sub.clone();
+                runtime.spawn(async move {
+                    super::ensure_dealer_started(&session, &dealer).await;
+                });
+            }
         }
 
         let guard = sub.lock().ok()?;
@@ -485,6 +557,37 @@ mod tests {
         let mut queue = from_cluster(cluster).unwrap();
         queue.observer = "hobs_1".into();
         queue
+    }
+
+    #[test]
+    fn progress_keeps_the_same_anchor_but_seek_and_pause_wake_playback() {
+        let mut original = sample();
+        original.running = true;
+        original.position_anchor = 100_000;
+        let mut next = original.clone();
+        next.position_anchor += 10;
+        assert!(!original.playback_changed(&next));
+        next.position_anchor += 10_000;
+        assert!(original.playback_changed(&next));
+        next.position_anchor = original.position_anchor;
+        next.running = false;
+        assert!(original.playback_changed(&next));
+        assert!(original.same_rows(&next));
+    }
+
+    #[test]
+    fn queue_notifications_ignore_history_and_revision_only_changes() {
+        let original = sample();
+        let mut updated = original.clone();
+        updated.revision = "43".into();
+        updated.prev.clear();
+        assert!(original.same_rows(&updated));
+
+        updated.next[0].metadata.insert("queued_by".into(), "another".into());
+        assert!(!original.same_rows(&updated));
+        updated.next[0] = original.next[0].clone();
+        updated.next.reverse();
+        assert!(!original.same_rows(&updated));
     }
 
     #[test]

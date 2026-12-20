@@ -355,6 +355,14 @@ void app_run_player(Spotify *spotify, const Job *job) {
         }
 
         accepted = app_enqueue_command(spotify, &target, &job->item, job->session);
+
+        platform_lock();
+
+        if (accepted && job->session == app_state.view.session_revision && app_state.view.jam.active) {
+            app_queue_expect_push_locked();
+        }
+
+        platform_unlock();
         break;
     case ACTION_RADIO:
         accepted = spotify_play_radio(spotify, &target, &job->item, true);

@@ -19,14 +19,18 @@ typedef struct {
     bool invite_checked;
     JamPeople people;
     char member_ids[JAM_MEMBER_LIMIT][128];
+    char usernames[JAM_MEMBER_LIMIT][128];
     char playing[64];
     char tracks[QUEUE_LIMIT][64];
+    char queued_by[QUEUE_LIMIT][128];
 } JamSession;
 
 static JamSession current;
 static uint64_t next_check;
 static uint64_t last_check;
 static bool checking;
+static bool observed;
+static char checked_device[DEVICE_ID_CAPACITY];
 static Jam before_change;
 // A status read right after a guest-control change may still carry the old value.
 static uint64_t permission_until;
@@ -35,6 +39,8 @@ void app_jam_clear_locked(void) {
     current = (JamSession){0};
     next_check = 0;
     last_check = 0;
+    observed = false;
+    checked_device[0] = 0;
     checking = false;
     app_state.view.jam = (Jam){.revision = app_state.view.jam.revision + 1};
 }
@@ -126,10 +132,20 @@ bool app_jam_due_locked(uint64_t now, uint64_t *deadline, bool *paint) {
         static char pushed[16384];
 
         // Spotify pushed the whole session after a change on any device: show it at once,
-        // as Spotify's own apps do. Other changes (the queue) are read right away instead.
+        // including membership and guest permissions.
         if (spotify_bridge_jam_pushed(pushed, sizeof(pushed)) == 1) {
             permission_until = 0;
-            *paint = app_jam_apply_locked(pushed, JAM_POLL) || *paint;
+            bool was_active = view->jam.active;
+
+            if (app_jam_apply_locked(pushed, JAM_POLL)) {
+                *paint = true;
+
+                if (!was_active && view->jam.active) {
+                    app_queue_expect_push_locked();
+                }
+            } else {
+                next_check = now;
+            }
         } else {
             next_check = last_check + 300;
         }
@@ -138,6 +154,20 @@ bool app_jam_due_locked(uint64_t now, uint64_t *deadline, bool *paint) {
 
     if (checking || (!view->playback.device_id[0] && !view->engine_device_id[0])) {
         return false;
+    }
+
+    bool live = app_queue_live_locked();
+    const char *device = view->playback.device_id[0] ? view->playback.device_id : view->engine_device_id;
+
+    if (live != observed || strcmp(device, checked_device)) {
+        observed = live;
+        copy_utf8(checked_device, sizeof(checked_device), device);
+        next_check = now;
+    }
+
+    if (next_check == UINT64_MAX && view->jam.active && view->playback.has_device &&
+        app_state.up_next_count && !app_state.handoff_inflight) {
+        next_check = now;
     }
 
     if (now >= next_check) {
@@ -174,7 +204,16 @@ static void finish_locked(bool success, JamAction action, const char *error) {
     jam->busy = false;
     jam->updating = false;
     last_check = platform_milliseconds();
-    next_check = last_check + (success && jam->active ? 5000 : 90000);
+    bool pending = jam->active && ((!jam->has_link && !current.invite_checked) ||
+                                   (app_state.up_next_count && app_state.view.playback.has_device));
+
+    if (success && pending) {
+        next_check = last_check + 5000;
+    } else if (success && observed) {
+        next_check = UINT64_MAX;
+    } else {
+        next_check = last_check + (jam->active ? 30000 : 90000);
+    }
 }
 
 static bool submit(JamAction action, unsigned member) {
@@ -254,6 +293,59 @@ static const char *field(yyjson_val *object, const char *key) {
     return value ? value : "";
 }
 
+static void match_members(void) {
+    JamPeople *people = &current.people;
+
+    // A membership push can reorder the people without sending a new queue.
+    // Recompute the avatar indices from the usernames in the last queue.
+    memset(people->added_by, 0, sizeof(people->added_by));
+
+    for (unsigned i = 0; i < QUEUE_LIMIT; ++i) {
+        const char *user = current.queued_by[i];
+
+        if (!user[0]) {
+            continue;
+        }
+
+        for (unsigned j = 0; j < people->count; ++j) {
+            if (!strcmp(user, current.usernames[j])) {
+                people->added_by[i] = (unsigned char)(j + 1);
+                break;
+            }
+        }
+    }
+}
+
+static void read_attribution(const char *playing, yyjson_val *tracks, bool connect) {
+    copy_utf8(current.playing, sizeof(current.playing), playing);
+    memset(current.tracks, 0, sizeof(current.tracks));
+    memset(current.queued_by, 0, sizeof(current.queued_by));
+
+    for (unsigned i = 0; i < QUEUE_LIMIT && i < yyjson_arr_size(tracks); ++i) {
+        yyjson_val *entry = yyjson_arr_get(tracks, i);
+        const char *uri = connect ? field(entry, "uri") : yyjson_get_str(yyjson_arr_get(entry, 0));
+        const char *user = connect ? field(entry, "by") : yyjson_get_str(yyjson_arr_get(entry, 1));
+
+        if (!uri || !user) {
+            continue;
+        }
+
+        if (!strncmp(user, "spotify:user:", 13)) {
+            user += 13;
+        }
+
+        if (user[0] && strlen(user) < sizeof(current.queued_by[i])) {
+            copy_utf8(current.tracks[i], sizeof(current.tracks[i]), uri);
+            copy_utf8(current.queued_by[i], sizeof(current.queued_by[i]), user);
+        }
+    }
+}
+
+void app_jam_connect_locked(const char *playing, yyjson_val *next) {
+    read_attribution(playing, next, true);
+    match_members();
+}
+
 static void read_people(yyjson_val *root) {
     yyjson_val *members = yyjson_obj_get(root, "members");
     yyjson_val *queue = yyjson_obj_get(root, "queue");
@@ -264,6 +356,7 @@ static void read_people(yyjson_val *root) {
     for (unsigned i = 0; i < JAM_MEMBER_LIMIT && i < yyjson_arr_size(members); ++i) {
         yyjson_val *entry = yyjson_arr_get(members, i);
         copy_utf8(current.member_ids[people->count], sizeof(current.member_ids[0]), field(entry, "id"));
+        copy_utf8(current.usernames[i], sizeof(current.usernames[i]), field(entry, "username"));
         JamMember *member = &people->members[people->count++];
         const char *name = field(entry, "name");
         const char *image = field(entry, "image");
@@ -272,34 +365,11 @@ static void read_people(yyjson_val *root) {
         copy_utf8(member->image, sizeof(member->image), !strncmp(image, "https://", 8) ? image : "");
     }
 
-    // Replies to guest-control changes carry no queue; keep who added what until one does,
-    // so the avatars in the queue don't blink out and back.
-    if (!yyjson_is_obj(queue)) {
-        return;
+    if (yyjson_is_obj(queue)) {
+        read_attribution(field(queue, "playing"), tracks, false);
     }
 
-    copy_utf8(current.playing, sizeof(current.playing), field(queue, "playing"));
-    memset(people->added_by, 0, sizeof(people->added_by));
-    memset(current.tracks, 0, sizeof(current.tracks));
-
-    for (unsigned i = 0; i < QUEUE_LIMIT && i < yyjson_arr_size(tracks); ++i) {
-        yyjson_val *pair = yyjson_arr_get(tracks, i);
-        const char *uri = yyjson_get_str(yyjson_arr_get(pair, 0));
-        const char *user = yyjson_get_str(yyjson_arr_get(pair, 1));
-
-        if (!uri || !user || !user[0]) {
-            continue;
-        }
-
-        copy_utf8(current.tracks[i], sizeof(current.tracks[i]), uri);
-
-        for (unsigned j = 0; j < people->count; ++j) {
-            if (!strcmp(user, field(yyjson_arr_get(members, j), "username"))) {
-                people->added_by[i] = (unsigned char)(j + 1);
-                break;
-            }
-        }
-    }
+    match_members();
 }
 
 bool app_jam_apply_locked(const char *json, JamAction action) {
@@ -456,7 +526,8 @@ void app_run_jam(const Job *job) {
 #endif
     }
 
-    bool update_queue = success && (active != view->jam.active || view->jam.active);
+    bool update_queue = success && (active != view->jam.active ||
+                                    (view->jam.active && (!observed || action == JAM_REFRESH)));
     bool full_queue = view->list.request.kind == BROWSE_QUEUE;
 
     // Songs this app was still holding move into the shared queue so everyone sees them.
@@ -496,7 +567,7 @@ void app_run_jam(const Job *job) {
 
     free(handover);
 
-    if (update_queue || handover_count) {
+    if (update_queue) {
         app_submit((Job){.action = full_queue ? ACTION_QUEUE : ACTION_QUEUE_PANEL, .session = job->session});
     }
 

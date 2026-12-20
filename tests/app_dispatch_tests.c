@@ -1,4 +1,5 @@
 #include "app_internal.h"
+#include "test_storage.h"
 #include "app_session_internal.h"
 #include "app_workers_internal.h"
 
@@ -193,6 +194,28 @@ static void test_jam_session_parsing(void) {
         CHECK(people->added_by[0] == 2 && people->added_by[1] == 0);
     }
 
+    // Membership updates can move an avatar without including a new queue.
+    platform_lock();
+    CHECK(app_jam_apply_locked("{\"id\":\"s1\",\"members\":[{\"username\":\"bo\"},{\"username\":\"ana\"}]}",
+                               JAM_POLL));
+    view->jam = *jam;
+    platform_unlock();
+    app_jam_people(view, people);
+    CHECK(people->added_by[0] == 1 && !strcmp(people->members[0].name, "bo"));
+
+    // Two people can queue the same song. Keep the avatar with its position.
+    platform_lock();
+    CHECK(app_jam_apply_locked("{\"id\":\"s1\",\"members\":[{\"username\":\"bo\"},{\"username\":\"ana\"}],"
+                               "\"queue\":{\"playing\":\"spotify:track:x\",\"tracks\":["
+                               "[\"spotify:track:a\",\"spotify:user:ana\"],[\"spotify:track:a\",\"bo\"]]}}",
+                               JAM_POLL));
+    view->jam = *jam;
+    spotify->items[1] = spotify->items[0];
+    app_compose_queue_locked(spotify, &view->queue, 0);
+    platform_unlock();
+    app_jam_people(view, people);
+    CHECK(people->added_by[0] == 2 && people->added_by[1] == 1);
+
     // A different song playing means the attribution belongs to another queue.
     copy_utf8(view->playback.uri, sizeof(view->playback.uri), "spotify:track:y");
     app_jam_people(view, people);
@@ -239,7 +262,23 @@ static void test_jam_queue_is_spotifys(void) {
     app_compose_queue_locked(spotify, &shown, 0);
     CHECK(shown.count == 1 && !strcmp(shown.items[0].id, "guest"));
 
+    // A pending local batch and a previous handoff must not change Spotify's rows.
+    app_state.up_next[0] = order[1];
+    app_state.up_next_count = 1;
+    copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id), "guest");
+    spotify->current = order[0];
+    spotify->added = 1;
+    spotify->items[1] = order[2];
+    spotify->count = 2;
+    app_compose_queue_locked(spotify, &shown, 0);
+    CHECK(shown.count == 2 && shown.total == 2 && shown.queued == 0 && shown.added == 1);
+    CHECK(!strcmp(shown.items[0].id, "guest") && !strcmp(shown.items[1].id, ids[2]));
+    CHECK(app_queue_next_locked() == &spotify->items[0]);
+
     app_state.view.jam.active = false;
+    CHECK(app_queue_next_locked() == &app_state.up_next[0]);
+    app_state.up_next_count = 0;
+    app_state.handoff_id[0] = 0;
     app_capture_play_order_items_locked(NULL, 0);
     *spotify = (Queue){0};
     app_state.view.playback.uri[0] = 0;
@@ -471,6 +510,12 @@ static void test_search_radio_appends_after_current_song(void) {
 }
 
 int main(void) {
+    CHECK(test_storage_init());
+
+    char saved[PLATFORM_PATH_CAPACITY];
+    CHECK(app_data_file_path("session-playback.json", saved));
+    CHECK(!platform_file_exists(saved));
+
     test_dispatch();
     test_create_jobs();
     test_jam_guest_permissions();

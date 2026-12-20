@@ -82,6 +82,17 @@ void worker_playback_followup(Spotify *spotify, const Playback *playback, unsign
     }
 
     if (!(flags & FOLLOW_SEED)) {
+        platform_lock();
+        const Queue *shown = &app_state.view.queue;
+        bool upcoming_known = app_queue_live_locked() && shown->has_current && shown->count &&
+                              !strncmp(playback->uri, "spotify:track:", 14) &&
+                              !strcmp(playback->uri + 14, shown->current.id);
+        platform_unlock();
+
+        if (upcoming_known) {
+            return;
+        }
+
         Queue upcoming = {0};
 
         if (!spotify_queue(spotify, &upcoming) || upcoming.count) {

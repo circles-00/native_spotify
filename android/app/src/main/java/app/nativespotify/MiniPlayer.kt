@@ -92,6 +92,7 @@ internal fun MiniPlayer(
     subtitle: String,
     image: String,
     nextTrack: Item?,
+    inJam: Boolean,
     playing: Boolean,
     preparing: Boolean,
     liked: Boolean,
@@ -119,8 +120,8 @@ internal fun MiniPlayer(
         onDispose { Core.queueVisible(false) }
     }
 
-    LaunchedEffect(uri) {
-        if (uri.isNotEmpty()) {
+    LaunchedEffect(uri, inJam) {
+        if (!inJam && uri.isNotEmpty()) {
             Core.action(BuildConfig.ACTION_QUEUE)
         }
     }
@@ -354,6 +355,7 @@ internal fun MiniPlayerBar(
             },
             image = playback.artwork,
             nextTrack = core.queue.items.firstOrNull(),
+            inJam = core.jam.active,
             playing = playback.playing,
             preparing = core.playbackPreparing,
             liked = playback.liked,

@@ -237,7 +237,7 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
 
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { QueueHeading(if (queue.upcoming > 0) "Next in queue" else "Next up") }
+                Box(Modifier.weight(1f)) { QueueHeading(queue.firstHeading) }
 
                 if (queue.upcoming > 0) {
                     TextButton(
@@ -263,7 +263,7 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
             val queued = absolute < queue.queued
 
             // The playing context starts after the queued songs, under its own heading.
-            if (absolute == queue.upcoming && queue.upcoming > 0) {
+            if (queue.startsContext(index)) {
                 QueueHeading("Next up")
             }
 
@@ -298,6 +298,6 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
 }
 
 @Composable
-private fun QueueHeading(text: String) {
+internal fun QueueHeading(text: String) {
     Text(text, Modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() }, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }

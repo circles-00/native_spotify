@@ -111,6 +111,9 @@ void app_reset_session(void) {
     app_state.view.artist_likes_ready = false;
     app_state.view.artist_likes_failed = false;
     app_state.queue_visible = false;
+    app_state.next_queue_check_ms = 0;
+    app_state.queue_track_due_ms = 0;
+    app_state.connect_live = false;
     app_state.devices_visible = false;
     app_state.main_lyrics_visible = false;
     app_state.lyrics_visible = app_state.mini_lyrics_visible;

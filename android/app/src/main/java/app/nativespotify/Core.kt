@@ -192,6 +192,9 @@ internal data class QueueInfo(val first: Int = 0, val total: Int = 0, val queued
                               val items: List<Item> = emptyList(), val added: Int = 0) {
     // Songs queued in the app or by people come first, then the playing context ("Next up").
     val upcoming get() = queued + added
+    val firstHeading get() = if (upcoming > 0) "Next in queue" else "Next up"
+
+    fun startsContext(index: Int) = upcoming > 0 && first + index == upcoming
 }
 
 internal data class LyricWord(val startMs: Int, val endMs: Int, val text: String)

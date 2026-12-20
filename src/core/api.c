@@ -1,4 +1,5 @@
 #include "api_internal.h"
+#include "yyjson.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,15 +16,99 @@ bool api_request_url(Spotify *spotify, const char *url, HttpResponse *response) 
     return api_request(spotify, "GET", url, NULL, false, response);
 }
 
+// All workers, including parallel catalog reads, share this process's Retry-After
+// deadlines. Spotify does not publish quota groups, so scope quota errors to
+// the affected path and ordinary burst limits to the whole Web API.
+typedef struct {
+    char client[33];
+    char path[256];
+    uint64_t until;
+    bool quota;
+    bool token;
+} Cooldown;
+
+static Cooldown pauses[32];
+
+static bool same_scope(const Cooldown *pause, const Spotify *spotify, const char *url, bool token) {
+    if (token != pause->token || strcmp(pause->client, spotify->client_id)) {
+        return false;
+    }
+
+    size_t length = strcspn(url, "?");
+
+    return !pause->path[0] || (strlen(pause->path) == length && !strncmp(pause->path, url, length));
+}
+
+bool api_paused(Spotify *spotify, const char *url, bool token, uint64_t now) {
+    Cooldown longest = {0};
+    platform_lock();
+
+    for (unsigned i = 0; i < sizeof(pauses) / sizeof(pauses[0]); ++i) {
+        const Cooldown *pause = &pauses[i];
+
+        if (pause->until > now && pause->until > longest.until && same_scope(pause, spotify, url, token)) {
+            longest = *pause;
+        }
+    }
+
+    platform_unlock();
+    spotify->retry_at = longest.until;
+
+    if (!longest.until) {
+        return false;
+    }
+
+    spotify->last_status = 429;
+    snprintf(spotify->message, sizeof(spotify->message), "%s Try again in %llu seconds.",
+             longest.quota ? "Spotify quota exhausted." : "Rate limited.",
+             (unsigned long long)(longest.until - now));
+    return true;
+}
+
+void api_record_limit(Spotify *spotify, const char *url, bool token, const HttpResponse *response,
+                      uint64_t now) {
+    yyjson_doc *doc = response->body ? yyjson_read(response->body, response->size, 0) : NULL;
+    yyjson_val *error = yyjson_obj_get(yyjson_doc_get_root(doc), "error");
+    bool quota = yyjson_equals_str(yyjson_obj_get(error, "reason"), "QUOTA_EXCEEDED");
+    yyjson_doc_free(doc);
+
+    Cooldown incoming = {.until = now + (response->retry_after ? response->retry_after : 60),
+                         .quota = quota, .token = token};
+    copy_utf8(incoming.client, sizeof(incoming.client), spotify->client_id);
+    size_t length = strcspn(url, "?");
+
+    if (quota && length < sizeof(incoming.path)) {
+        memcpy(incoming.path, url, length);
+    }
+
+    platform_lock();
+    Cooldown *slot = &pauses[0];
+
+    for (unsigned i = 0; i < sizeof(pauses) / sizeof(pauses[0]); ++i) {
+        Cooldown *pause = &pauses[i];
+
+        if (pause->token == token && !strcmp(pause->client, incoming.client) &&
+            !strcmp(pause->path, incoming.path)) {
+            slot = pause;
+            break;
+        }
+
+        if (pause->until < slot->until) {
+            slot = pause;
+        }
+    }
+
+    if (slot->until < incoming.until) {
+        *slot = incoming;
+    }
+
+    platform_unlock();
+    api_paused(spotify, url, token, now);
+}
+
 bool api_request(Spotify *spotify, const char *method, const char *url, const char *body, bool form,
                  HttpResponse *response) {
-    uint64_t now = platform_seconds();
-
-    if (now < spotify->retry_at) {
-        spotify->last_status = 429;
-        snprintf(spotify->message, sizeof(spotify->message), "Rate limited. Try again in %llu seconds.",
-                 (unsigned long long)(spotify->retry_at - now));
-
+    if (api_paused(spotify, url, form, platform_seconds())) {
         return false;
     }
 
@@ -41,7 +126,7 @@ bool api_request(Spotify *spotify, const char *method, const char *url, const ch
         *response = (HttpResponse){0};
         spotify->tokens.expires_at = 0;
 
-        if (!spotify_ensure_token(spotify)) {
+        if (!spotify_ensure_token(spotify) || api_paused(spotify, url, false, platform_seconds())) {
             return false;
         }
 
@@ -61,9 +146,7 @@ bool api_request(Spotify *spotify, const char *method, const char *url, const ch
 
     switch (response->status) {
     case 429:
-        spotify->retry_at = now + (response->retry_after ? response->retry_after : 60);
-        snprintf(spotify->message, sizeof(spotify->message),
-                 "Spotify quota/rate limit reached. Requests paused.");
+        api_record_limit(spotify, url, form, response, platform_seconds());
         break;
 
     case 400:

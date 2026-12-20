@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -124,7 +125,12 @@ internal fun JamSheet(core: CoreState, dismiss: () -> Unit, onAddSongs: (() -> U
     var page by remember(jam.active) { mutableStateOf(JamPage.Main) }
     var confirm by remember(jam.active) { mutableStateOf<JamConfirm?>(null) }
 
-    ModalBottomSheet(onDismissRequest = dismiss, containerColor = Palette.sheet, contentColor = Palette.text) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Palette.sheet,
+        contentColor = Palette.text,
+    ) {
         if (!jam.active) {
             JamStart(jam)
         } else {
@@ -203,16 +209,21 @@ private fun JamMain(core: CoreState, open: (JamPage) -> Unit, ask: (JamConfirm) 
                 }
             }
 
-            if (playback.title.isNotEmpty()) {
-                item {
-                    JamQueueRow(playback.artwork, playback.title, playback.artist, playing = true, queuedBy = null)
+            item { QueueHeading("Now playing") }
+            item {
+                if (playback.title.isEmpty()) {
+                    Text("Nothing playing", fontSize = 13.sp, color = Palette.muted)
+                } else {
+                    JamQueueRow(playback.artwork, playback.title, playback.artist, playback.durationMs,
+                        playing = true, queuedBy = null)
                 }
             }
 
-            if (queue.upcoming > 0) {
-                item {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Next in queue", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { QueueHeading(queue.firstHeading) }
+
+                    if (queue.upcoming > 0) {
                         TextButton(enabled = jam.canSteer, onClick = { ask(JamConfirm.ClearQueue) }) {
                             Text("Clear queue", color = Palette.muted)
                         }
@@ -221,11 +232,12 @@ private fun JamMain(core: CoreState, open: (JamPage) -> Unit, ask: (JamConfirm) 
             }
 
             itemsIndexed(queue.items, key = { index, item -> "${queue.first + index}:${item.id}" }) { index, item ->
-                if (queue.first + index == queue.upcoming && queue.upcoming > 0) {
-                    Text("Next up", Modifier.padding(top = 16.dp, bottom = 4.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (queue.startsContext(index)) {
+                    QueueHeading("Next up")
                 }
 
-                JamQueueRow(item.artwork, item.title, item.detail, playing = false, queuedBy = jam.queuedByAt(index))
+                JamQueueRow(item.artwork, item.title, item.detail, item.durationMs,
+                    playing = false, queuedBy = jam.queuedByAt(index))
             }
 
             if (queue.items.isEmpty()) {
@@ -249,17 +261,27 @@ private fun JamMain(core: CoreState, open: (JamPage) -> Unit, ask: (JamConfirm) 
 }
 
 @Composable
-private fun JamQueueRow(artwork: String, title: String, subtitle: String, playing: Boolean, queuedBy: JamMember?) {
+private fun JamQueueRow(artwork: String, title: String, subtitle: String, durationMs: Int,
+                        playing: Boolean, queuedBy: JamMember?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(artwork, Icons.Filled.MusicNote, Modifier.size(56.dp), radius = 4.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(title, fontSize = 16.sp, color = if (playing) Palette.accent else Palette.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Text(subtitle, fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+            if (queuedBy != null && queuedBy.name.isNotBlank()) {
+                Text("Added by ${queuedBy.name}", fontSize = 12.sp, color = Palette.muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
 
         queuedBy?.let {
             Box(Modifier.semantics { contentDescription = "Queued by ${it.name}" }) { JamAvatar(it, 26.dp) }
+        }
+
+        if (durationMs > 0) {
+            Text(clockText(durationMs), Modifier.padding(start = 8.dp), fontSize = 13.sp, color = Palette.muted)
         }
     }
 }

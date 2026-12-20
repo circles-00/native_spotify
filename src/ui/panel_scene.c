@@ -338,11 +338,15 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
             if (heart) {
                 scene_draw_song_heart(scene, canvas, like, (SongHeart){item->liked, item->like_unknown}, 18);
-            } else if (queued_by) {
-                // "Queued by" face, where the heart appears on hover.
-                Rect face = {rect.x + rect.w - 73, cover.y + 7, 20, 20};
+            }
+
+            if (queued_by) {
+                // Keep the member visible alongside the heart on hover.
+                text_w -= 26;
+                Rect face = {rect.x + rect.w - 101, cover.y + 5, 22, 22};
                 jam_ui_avatar(canvas, queued_by, face);
             }
+
             panel_label(canvas, item->title, (Rect){rect.x + 57, cover.y - 1, text_w, 19}, 13, false,
                         DARK_TEXT);
 

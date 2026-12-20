@@ -9,6 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JamInfoTest {
+    @Test
+    fun jamQueueLabelsContextOnceWithOrWithoutAddedSongs() {
+        val context = QueueInfo(total = 3)
+        assertEquals("Next up", context.firstHeading)
+        assertFalse(context.startsContext(0))
+
+        val mixed = context.copy(added = 2)
+        assertEquals("Next in queue", mixed.firstHeading)
+        assertFalse(mixed.startsContext(1))
+        assertTrue(mixed.startsContext(2))
+        assertTrue(mixed.copy(first = 1).startsContext(1))
+    }
+
     private fun guestJam(queueOnly: Boolean = true) = JSONObject()
         .put("active", true)
         .put("owner", false)

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app.h"
 #include "app_internal.h"
+#include "test_storage.h"
 #include "app_chat_internal.h"
 #include "share_dialog.h"
 #include "ui/create_dialog.h"
@@ -5206,16 +5207,13 @@ static void test_song_credits_dialog(void) {
 }
 
 int main(void) {
-    test_queue_sections();
-#ifndef _WIN32
-    char data_template[] = "/tmp/native-spotify-tests-XXXXXX";
-    const char *data_dir = mkdtemp(data_template);
-    CHECK(data_dir != NULL);
-    setenv("XDG_DATA_HOME", data_dir, 1);
+    CHECK(test_storage_init());
 
-    // NOTE: Credentials live under the cache dir; isolate it so tests never use a real sign-in.
-    setenv("XDG_CACHE_HOME", data_dir, 1);
-#endif
+    char saved[PLATFORM_PATH_CAPACITY];
+    CHECK(app_data_file_path("session-playback.json", saved));
+    CHECK(!platform_file_exists(saved));
+
+    test_queue_sections();
     CHECK(platform_init());
     app_initialize();
     test_no_session();

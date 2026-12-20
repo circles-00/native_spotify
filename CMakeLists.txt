@@ -184,7 +184,8 @@ target_include_directories(presentation PUBLIC src/ui)
 target_link_libraries(presentation PUBLIC core)
 
 if(WIN32)
-  target_sources(core PRIVATE src/platform/win32_system.c src/platform/win32_image.c src/platform/win32_engine.c)
+  target_sources(core PRIVATE src/platform/win32_system.c src/platform/win32_image.c
+    src/platform/win32_engine.c src/platform/win32_data_dir.c)
   target_compile_definitions(core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0a00)
   target_link_libraries(core PUBLIC winhttp bcrypt advapi32 shell32 ws2_32 ole32 windowscodecs uuid)
 
@@ -469,7 +470,11 @@ if(BUILD_TESTING)
   target_link_libraries(browse_tests PRIVATE core)
   add_test(NAME browse_tests COMMAND browse_tests)
 
-  add_executable(app_dispatch_tests tests/app_dispatch_tests.c)
+  add_executable(spotify_refresh_tests tests/spotify_refresh_tests.c)
+  target_link_libraries(spotify_refresh_tests PRIVATE core)
+  add_test(NAME spotify_refresh_tests COMMAND spotify_refresh_tests)
+
+  add_executable(app_dispatch_tests tests/app_dispatch_tests.c tests/test_storage.c)
   target_link_libraries(app_dispatch_tests PRIVATE core)
   add_test(NAME app_dispatch_tests COMMAND app_dispatch_tests)
 
@@ -504,7 +509,7 @@ if(BUILD_TESTING)
   target_link_libraries(scene_draw_tests PRIVATE presentation)
   add_test(NAME scene_draw_tests COMMAND scene_draw_tests)
 
-  add_executable(interaction_tests tests/interaction_tests.c ${NATIVE_UI})
+  add_executable(interaction_tests tests/interaction_tests.c tests/test_storage.c ${NATIVE_UI})
   target_link_libraries(interaction_tests PRIVATE presentation)
 
   if(WIN32)
@@ -528,7 +533,7 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target announcement_tests app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
+  foreach(target announcement_tests spotify_refresh_tests app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()

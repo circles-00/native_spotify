@@ -102,7 +102,6 @@ impl MetaCache {
 
 struct SubscriptionState {
     jam_queue: jam_feed::Queue,
-    jam_active: bool,
     dealer_started: bool,
     connection_id: Option<String>,
     subscribed_users: Vec<String>,
@@ -116,7 +115,6 @@ impl SubscriptionState {
     fn new() -> Self {
         Self {
             jam_queue: jam_feed::Queue::default(),
-            jam_active: false,
             dealer_started: false,
             connection_id: None,
             subscribed_users: Vec::new(),
@@ -658,12 +656,17 @@ async fn ensure_dealer_started(session: &Session, sub_state: &Arc<Mutex<Subscrip
 
     tokio::spawn(async move {
         let mut conn_tx = Some(conn_tx);
+        let mut last_frame = tokio::time::Instant::now();
         let mut ping_interval = tokio::time::interval(Duration::from_secs(30));
         ping_interval.tick().await;
 
         loop {
             tokio::select! {
                 _ = ping_interval.tick() => {
+                    if last_frame.elapsed() >= Duration::from_secs(90) {
+                        break;
+                    }
+
                     if ws_sink.send(WsMessage::Text(r#"{"type":"ping"}"#.into())).await.is_err() {
                         break;
                     }
@@ -673,6 +676,7 @@ async fn ensure_dealer_started(session: &Session, sub_state: &Arc<Mutex<Subscrip
                         break;
                     };
 
+                    last_frame = tokio::time::Instant::now();
                     if let WsMessage::Text(text) = frame {
                         if let Ok(val) = serde_json::from_str::<Value>(text.as_str()) {
                             let uri = val.get("uri").and_then(|v| v.as_str()).unwrap_or("");
@@ -711,9 +715,16 @@ async fn ensure_dealer_started(session: &Session, sub_state: &Arc<Mutex<Subscrip
             }
         }
 
-        if let Ok(mut guard) = sub_arc.lock() {
+        let notify = sub_arc.lock().ok().and_then(|mut guard| {
             guard.dealer_started = false;
             guard.connection_id = None;
+            guard.jam_queue = Default::default();
+            jam_feed::disconnected();
+            guard.notify
+        });
+
+        if let Some(notify) = notify {
+            notify();
         }
     });
 
@@ -1791,6 +1802,7 @@ pub extern "C" fn spotify_bridge_logout() -> c_int {
         if let Ok(mut sub) = guard.sub.lock() {
             let cb = sub.notify;
             let generation = sub.generation + 1;
+            jam_feed::disconnected();
             *sub = SubscriptionState::new();
             sub.notify = cb;
             sub.generation = generation;

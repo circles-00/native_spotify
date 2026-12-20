@@ -4,6 +4,9 @@
 #include "api.h"
 #include "platform.h"
 
+bool api_paused(Spotify *spotify, const char *url, bool token, uint64_t now);
+void api_record_limit(Spotify *spotify, const char *url, bool token, const HttpResponse *response,
+                      uint64_t now);
 void api_response_free(HttpResponse *response);
 bool api_request_url(Spotify *spotify, const char *url, HttpResponse *response);
 bool api_request(Spotify *spotify, const char *method, const char *url, const char *body, bool form,

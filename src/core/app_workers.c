@@ -321,6 +321,11 @@ void worker_run_sync(Spotify *spotify, const Job *job) {
             copy_utf8(app_state.sync.prefetched_uri, sizeof(app_state.sync.prefetched_uri), playback.uri);
             fetch_upcoming =
                 !app_state.view.queue.has_current || strcmp(id + 1, app_state.view.queue.current.id);
+
+            if (fetch_upcoming && app_state.view.jam.active && app_queue_live_locked()) {
+                app_state.queue_track_due_ms = now + 1200;
+                fetch_upcoming = false;
+            }
         }
 
         app_state.view.playback = playback;
@@ -366,6 +371,22 @@ void worker_run_sync(Spotify *spotify, const Job *job) {
     if (job->session == app_state.view.session_revision) {
         uint64_t retry_at = from_engine ? 0 : spotify->retry_at * 1000;
         player_sync_received(&app_state.sync, now, ok, app_state.view.playback.playing, retry_at);
+
+        // The local engine has its own timing. Remote Connect events wake us on
+        // transport changes. Keep a safety check and the existing end-of-track work.
+        if (applied && !from_engine && !app_state.sync.settling && app_queue_live_locked()) {
+            app_state.sync.next_ms = now + 60000;
+
+            if (playback.playing && playback.position_known && playback.duration_ms > playback.position_ms) {
+                unsigned remaining = playback.duration_ms - playback.position_ms;
+
+                if (remaining >= 20000 && remaining < 80000) {
+                    app_state.sync.next_ms = now + remaining - 19999;
+                } else if (remaining < 20000 && app_state.up_next_count) {
+                    app_state.sync.next_ms = now + 5000;
+                }
+            }
+        }
 
         if (!fresh || settling || refresh_options || ((ok || device[0]) && app_state.seek.pending)) {
             app_state.sync.next_ms = now + (from_engine ? 100 : 300);

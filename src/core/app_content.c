@@ -131,11 +131,7 @@ static void handle_save_collection(Spotify *spotify, const Job *job) {
 
 static void handle_queue(Spotify *spotify, const Job *job) {
     Queue queue;
-    bool ok = spotify_queue(spotify, &queue);
-
-    if (ok) {
-        app_queue_reconcile(&queue);
-    }
+    bool ok = app_fetch_queue(spotify, &queue, job);
 
     platform_lock();
 
@@ -258,11 +254,7 @@ void app_run_content(Spotify *spotify, const Job *job) {
 
     if (job->action == ACTION_QUEUE_PANEL) {
         Queue queue;
-        bool ok = spotify_queue(spotify, &queue);
-
-        if (ok) {
-            app_queue_reconcile(&queue);
-        }
+        bool ok = app_fetch_queue(spotify, &queue, job);
 
         platform_lock();
 

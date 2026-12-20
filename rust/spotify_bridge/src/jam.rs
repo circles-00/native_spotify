@@ -299,18 +299,8 @@ pub extern "C" fn spotify_bridge_jam(
             super::ensure_dealer_started(&source, &dealer).await;
         });
 
-        let text = run_on_worker(&runtime, execute(session, op, target))?;
-        if let Ok(mut guard) = sub.lock() {
-            if text.starts_with("{\"removed\"") {
-                return Ok::<String, String>(text);
-            }
-
-            guard.jam_active = text != "{}";
-            if !guard.jam_active {
-                guard.jam_queue = Default::default();
-            }
-        }
-        Ok::<String, String>(text)
+        // The observer also serves the ordinary queue outside a Jam.
+        run_on_worker(&runtime, execute(session, op, target))
     });
 
     match result {

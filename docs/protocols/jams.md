@@ -166,9 +166,12 @@ Dealer envelope before wiring this into the bridge. The older
   `VOLUME_CONTROL_PERMISSIONS_CHANGED`; `YOU_LEFT`, `YOU_WERE_KICKED` and
   `SESSION_DELETED` end it locally). The bridge converts the pushed session
   and the core applies it at once, like Spotify's desktop client, without a
-  REST read. Queue changes (`connect-state/v1/cluster`) still trigger a
-  `jam_status` read within 0.3 seconds. A regular read every 5 seconds during
-  a Jam (90 seconds without one) covers missed pushes.
+  REST read. Queue changes (`connect-state/v1/cluster`) carry the ordered
+  tracks, providers and attribution. The app reuses metadata from the current
+  queue when possible. Revision and history changes alone do not fetch the queue.
+  Device changes and reconnects trigger a session check. Without a working
+  observer, status checks run every 30 seconds during a Jam and 90 seconds
+  otherwise. Pending invites and queue transfers can need an earlier check.
 * **Bodiless writes need a length.** The guest-control `PUT`s and the
   leave and kick `POST`s carry no body, but spclient answers
   `411 Length Required` unless `Content-Length: 0` is sent. With it, the
