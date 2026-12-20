@@ -197,7 +197,7 @@ static const Golden frames[] = {
     {FILTERED, "FILTERED", 132, UINT64_C(10892283580823282303)},
     {COLLAPSED, "COLLAPSED", 112, UINT64_C(11445122994803502966)},
     {PLAYER, "PLAYER", 142, UINT64_C(11193488746797361152)},
-    {LYRICS, "LYRICS", 60, UINT64_C(8231171251047914266)},
+    {LYRICS, "LYRICS", 24, UINT64_C(4602401307090771762)},
     {MENU, "MENU", 146, UINT64_C(12190494468240822881)},
     {CONFIRM, "CONFIRM", 142, UINT64_C(3996244577065655707)},
     {PICKER, "PICKER", 141, UINT64_C(6836282553220985448)},
@@ -277,7 +277,7 @@ static bool check_frame(Golden frame) {
 
     Recorder r = {.hash = UINT64_C(14695981039346656037)};
     Canvas canvas = {&r,    box,  gradient, draw_text, path,   ellipse, measure,
-                     image, clip, unclip,   retain,    replay, release};
+                     image, clip, unclip,   retain,    replay, release, NULL};
     scene_draw(&scene, &view, &canvas);
 
     if (r.underflow || r.depth || !r.calls || r.calls != frame.calls || r.hash != frame.hash) {

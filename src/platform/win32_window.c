@@ -302,6 +302,8 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
             main_window->timer_active = false;
         }
 
+        win32_refresh_cursor();
+
         InvalidateRect(hwnd, NULL, FALSE);
         return 0;
 

@@ -124,5 +124,7 @@ bool browser_child_request(const Browser *browser, BrowseRequest *request);
 
 bool search_append(char query[SEARCH_CAPACITY], const char *utf8, size_t size);
 void search_backspace(char query[SEARCH_CAPACITY]);
+bool search_artist_query(char query[SEARCH_CAPACITY], const char *artist);
+bool browse_track_by_artist(const CatalogItem *track, const char *artist_name, const char *artist_id);
 
 #endif

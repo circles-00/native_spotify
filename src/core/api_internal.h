@@ -9,8 +9,33 @@ bool api_request_url(Spotify *spotify, const char *url, HttpResponse *response);
 bool api_request(Spotify *spotify, const char *method, const char *url, const char *body, bool form,
                  HttpResponse *response);
 
-void api_rec_fetch_cooccurring_playlists(Spotify *spotify, const char *artist_name, const char *track_title,
-                                         unsigned max_playlists, RecCandidate *pool, unsigned *pool_count,
-                                         unsigned source_flags, unsigned seed_bit);
+#define API_PARALLEL_LIMIT 8
+
+typedef struct {
+    void (*run)(Spotify *spotify, void *context);
+    void *context;
+} ApiCall;
+
+typedef struct {
+    BrowseRequest request;
+    BrowsePage page;
+    bool ok;
+} ApiBrowseCall;
+
+typedef struct {
+    BrowseRequest request;
+    TrackPage page;
+    bool ok;
+} ApiTracksCall;
+
+// NOTE: Runs independent requests concurrently on private copies of spotify, then merges token
+// refreshes, rate-limit backoff and the reported status back into spotify.
+void api_run_parallel(Spotify *spotify, const ApiCall *calls, unsigned count);
+void api_browse_parallel(Spotify *spotify, ApiBrowseCall *calls, unsigned count);
+void api_tracks_parallel(Spotify *spotify, ApiTracksCall *calls, unsigned count);
+
+// NOTE: Artist-filtered song search; artist_id may be NULL, and decides matches when valid.
+void api_rec_fetch_artist_songs(Spotify *spotify, const char *artist_name, const char *artist_id,
+                                RecCandidate *pool, unsigned *pool_count, unsigned source_flags);
 
 #endif

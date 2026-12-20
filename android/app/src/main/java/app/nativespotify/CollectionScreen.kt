@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,13 +32,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -132,7 +137,12 @@ private fun FilterSortBar(list: ListState) {
                     maxLines = 1,
                 )
             }
-            DropdownMenu(menu, { menu = false }, Modifier.background(Palette.sheet)) {
+            DropdownMenu(
+                expanded = menu,
+                onDismissRequest = { menu = false },
+                containerColor = Palette.sheet,
+                shape = RoundedCornerShape(12.dp),
+            ) {
                 sortLabels.forEach { (label, value) ->
                     val active = list.sort == value
                     DropdownMenuItem(
@@ -194,17 +204,22 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
         AlertDialog(
             onDismissRequest = { renameOpen = false },
             containerColor = Palette.sheet,
-            title = { Text("Rename playlist") },
+            titleContentColor = Palette.text,
+            textContentColor = Palette.text,
+            title = { Text("Rename playlist", color = Palette.text) },
             text = {
                 OutlinedTextField(
                     value = renameDraft,
                     onValueChange = { renameDraft = it.take(100) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Palette.tile,
+                        unfocusedContainerColor = Palette.tile,
                         focusedBorderColor = Palette.accent,
                         unfocusedBorderColor = Palette.border,
                         focusedTextColor = Palette.text,
                         unfocusedTextColor = Palette.text,
+                        cursorColor = Palette.accent,
                     ),
                 )
             },
@@ -229,7 +244,9 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
         AlertDialog(
             onDismissRequest = { deleteOpen = false },
             containerColor = Palette.sheet,
-            title = { Text("Remove playlist?") },
+            titleContentColor = Palette.text,
+            textContentColor = Palette.muted,
+            title = { Text("Remove playlist?", color = Palette.text) },
             text = { Text("“${list.title}” will be removed from your Spotify library.", color = Palette.muted) },
             confirmButton = {
                 TextButton(
@@ -248,6 +265,91 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
 
     if (addSongsOpen) {
         AddSongsSheet(core, list.id, list.title) { addSongsOpen = false }
+    }
+
+    if (moreMenu && ownedPlaylist) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+        ModalBottomSheet(
+            onDismissRequest = { moreMenu = false },
+            sheetState = sheetState,
+            containerColor = Palette.sheet,
+            contentColor = Palette.text,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            dragHandle = { SpotifySheetHandle() },
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(
+                        list.artwork,
+                        fallbackIcon(PLACEHOLDER_PLAYLIST),
+                        Modifier.size(48.dp),
+                        radius = 6.dp,
+                        tint = Palette.coverPlaylist,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            list.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Palette.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (list.total > 0) {
+                            Text(
+                                "${list.total} songs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Palette.muted,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = Palette.border.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+
+                SpotifySheetRow(
+                    icon = Icons.Filled.Add,
+                    label = "Add songs",
+                    iconTint = Palette.accent,
+                ) {
+                    moreMenu = false
+                    addSongsOpen = true
+                }
+                SpotifySheetRow(
+                    icon = Icons.Filled.Edit,
+                    label = "Rename playlist",
+                    iconTint = Palette.text,
+                ) {
+                    moreMenu = false
+                    renameDraft = list.title
+                    renameOpen = true
+                }
+                SpotifySheetRow(
+                    icon = Icons.Filled.Delete,
+                    label = "Remove playlist",
+                    iconTint = Palette.error,
+                    textColor = Palette.error,
+                ) {
+                    moreMenu = false
+                    deleteOpen = true
+                }
+            }
+        }
     }
 
     LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -300,46 +402,11 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
                         }
                     }
 
-                    if (ownedPlaylist) {
-                        IconButton(onClick = { addSongsOpen = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = "Add songs", tint = Palette.accent)
-                        }
-                    }
-
                     Spacer(Modifier.weight(1f))
 
                     if (ownedPlaylist) {
-                        Box {
-                            IconButton(onClick = { moreMenu = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = Palette.muted)
-                            }
-                            DropdownMenu(moreMenu, { moreMenu = false }, Modifier.background(Palette.sheet)) {
-                                DropdownMenuItem(
-                                    text = { Text("Add songs", color = Palette.text) },
-                                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, tint = Palette.accent) },
-                                    onClick = {
-                                        moreMenu = false
-                                        addSongsOpen = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Rename playlist", color = Palette.text) },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = Palette.text) },
-                                    onClick = {
-                                        moreMenu = false
-                                        renameDraft = list.title
-                                        renameOpen = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Remove playlist", color = Palette.error) },
-                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = Palette.error) },
-                                    onClick = {
-                                        moreMenu = false
-                                        deleteOpen = true
-                                    },
-                                )
-                            }
+                        IconButton(onClick = { moreMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = Palette.muted)
                         }
                     }
                 }

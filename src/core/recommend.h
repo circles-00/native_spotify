@@ -27,6 +27,7 @@
 #define REC_CAND_PLAYLIST (1u << 4)
 #define REC_CAND_ALBUM (1u << 5)
 #define REC_CAND_SEARCH (1u << 6)
+#define REC_CAND_STATION (1u << 7)
 
 typedef struct {
     ItemKind kind;
@@ -67,6 +68,7 @@ typedef struct {
     unsigned liked_count;
     const RecEngine *engine;
     uint32_t random_seed;
+    bool keep_order; // candidates arrive in a curated order: rank by position, keep caps and limits
 } RecContext;
 
 typedef struct {

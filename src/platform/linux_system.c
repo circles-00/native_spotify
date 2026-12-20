@@ -18,6 +18,46 @@
 #include <time.h>
 #include <unistd.h>
 
+// NOTE: One share handle lets every request reuse pooled connections, DNS and TLS sessions, so
+// repeated Spotify calls skip the TCP and TLS handshake. curl calls the lock hooks per data kind.
+static CURLSH *http_share;
+static pthread_mutex_t http_share_locks[CURL_LOCK_DATA_LAST];
+
+static void lock_http_share(CURL *handle, curl_lock_data data, curl_lock_access access, void *context) {
+    (void)handle;
+    (void)access;
+    (void)context;
+
+    pthread_mutex_lock(&http_share_locks[data]);
+}
+
+static void unlock_http_share(CURL *handle, curl_lock_data data, void *context) {
+    (void)handle;
+    (void)context;
+
+    pthread_mutex_unlock(&http_share_locks[data]);
+}
+
+static void open_http_share(void) {
+    for (int i = 0; i < CURL_LOCK_DATA_LAST; ++i) {
+        pthread_mutex_init(&http_share_locks[i], NULL);
+    }
+
+    http_share = curl_share_init();
+
+    if (!http_share) {
+        return;
+    }
+
+    curl_share_setopt(http_share, CURLSHOPT_LOCKFUNC, lock_http_share);
+    curl_share_setopt(http_share, CURLSHOPT_UNLOCKFUNC, unlock_http_share);
+    curl_share_setopt(http_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+    curl_share_setopt(http_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+#if LIBCURL_VERSION_NUM >= 0x073900
+    curl_share_setopt(http_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+#endif
+}
+
 bool platform_init(void) {
 #ifdef __GLIBC__
     // NOTE: Bound glibc arenas/mmap thresholds so large HTTP/JSON buffers return to the OS.
@@ -25,7 +65,13 @@ bool platform_init(void) {
     mallopt(M_MMAP_THRESHOLD, 128 * 1024);
 #endif
 
-    return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+        return false;
+    }
+
+    open_http_share();
+
+    return true;
 }
 
 void platform_trim_memory(void) {
@@ -95,6 +141,11 @@ static size_t receive_header(char *data, size_t size, size_t count, void *contex
 
 bool platform_http(const char *method, const char *url, const char *token, const char *body, bool form,
                    HttpResponse *response) {
+    return platform_http_timed(method, url, token, body, form, 0, response);
+}
+
+bool platform_http_timed(const char *method, const char *url, const char *token, const char *body, bool form,
+                         unsigned timeout_ms, HttpResponse *response) {
     CURL *curl = curl_easy_init();
 
     if (!curl) {
@@ -127,6 +178,11 @@ bool platform_http(const char *method, const char *url, const char *token, const
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+
+    if (timeout_ms) {
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)timeout_ms);
+    }
+
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "NativeController/0.1");
@@ -134,6 +190,11 @@ bool platform_http(const char *method, const char *url, const char *token, const
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, receive_header);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &buffer);
+    curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+
+    if (http_share) {
+        curl_easy_setopt(curl, CURLOPT_SHARE, http_share);
+    }
 
     if (body) {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);

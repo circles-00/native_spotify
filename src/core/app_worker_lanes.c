@@ -93,6 +93,10 @@ bool app_command_pending(void) {
 }
 
 void worker_lane_begin(Spotify *spotify) {
+    platform_lock();
+    spotify->rec_provider = app_state.view.settings.rec_provider;
+    platform_unlock();
+
     platform_token_lock();
     spotify->tokens = app_state.tokens;
 

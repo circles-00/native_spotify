@@ -49,6 +49,7 @@ typedef enum {
     ACTION_REC_SEED_SEARCH,
     ACTION_REC_SEED_OPEN,
     ACTION_REC_SAVE_PLAYLIST,
+    ACTION_PLAYLIST_CREATE,
     ACTION_PLAYLIST_UPDATE,
     ACTION_PLAYLIST_REMOVE,
     ACTION_PLAYLIST_ADD_TRACK,
@@ -98,9 +99,12 @@ const CatalogItem *list_row(const ListView *list, unsigned index);
 
 typedef struct {
     bool search_radio;
+    bool lyrics_hide_player_bar;
+    int rec_provider; // RecProviderChoice: where radio and mixes get their songs
     float library_width;
     float panel_width;
     bool library_collapsed;
+    int zoom_percent; // interface zoom on top of the display scale, 100 = default
     char client_id[33];
 } AppSettings;
 
@@ -306,6 +310,8 @@ void app_engine_forget(void);
 void app_engine_stop(void);
 void app_engine_restart(void);
 bool app_set_search_radio(bool enabled);
+bool app_set_lyrics_hide_player_bar(bool enabled);
+bool app_set_rec_provider(int choice);
 bool app_regenerate_home_suggestions(unsigned mask);
 bool app_rec_generate(const RecEngine *engine);
 bool app_rec_play_preview(unsigned start_index);
@@ -317,6 +323,7 @@ bool app_remove_custom_mix(unsigned index);
 bool app_remove_custom_mix_by_id(const char *id, const char *title);
 bool app_custom_mix_remove_track(const char *mix_id, const char *mix_title, const char *track_id);
 bool app_rec_save_playlist(const char *name);
+bool app_playlist_create(const char *name, const char *track_id);
 bool app_playlist_update(const char *playlist_id, const char *name, int make_public);
 bool app_playlist_remove(const char *playlist_id);
 bool app_playlist_add_track(const char *playlist_id, const char *track_id);
@@ -329,6 +336,8 @@ bool app_access_token(char *out, size_t capacity);
 void app_open_developer_dashboard(void);
 void app_open_setup_guide(void);
 void app_set_layout(float library_width, bool library_collapsed, float panel_width);
+int app_zoom_percent(void);
+void app_set_zoom_percent(int percent);
 void app_dismiss_status(const View *shown);
 void app_snapshot_into(View *out);
 View app_snapshot(void);

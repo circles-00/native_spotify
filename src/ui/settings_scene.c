@@ -1,11 +1,102 @@
 #include "settings_scene.h"
 #include "dark_palette.h"
 
+#include <stdio.h>
+
+// NOTE: The page is a table of rows grouped into sections. One layout pass assigns every row's
+// position and hit area; drawing walks the same table, so adding a setting is one table entry.
+
+#define SETTINGS_ROW_LIMIT 16
+#define SETTINGS_TOP 102.0f
+#define SETTINGS_SECTION_GAP 28.0f
+#define SETTINGS_HEADER_HEIGHT 34.0f
+#define SETTINGS_ROW_GAP 10.0f
+#define SETTINGS_BOTTOM_PADDING 40.0f
+
+typedef enum { ROW_SECTION, ROW_TOGGLE, ROW_ACTION, ROW_CHOICE } RowKind;
+
+typedef struct {
+    RowKind kind;
+    HitId id;
+    const char *title;
+    float top;
+    float height;
+} SettingsRow;
+
+static const char *const source_labels[3] = {"Automatic", "Built-in", "Spotify"};
+
 static void label(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size, bold ? TEXT_BOLD : 0, color);
 }
 
-static Rect settings_card_rect(const Scene *scene, float top) {
+static float row_height(RowKind kind) {
+    switch (kind) {
+    case ROW_SECTION:
+        return SETTINGS_HEADER_HEIGHT;
+    case ROW_TOGGLE:
+        return 88.0f;
+    case ROW_CHOICE:
+        return 112.0f;
+    case ROW_ACTION:
+    default:
+        return 66.0f;
+    }
+}
+
+static unsigned add_row(SettingsRow *rows, unsigned count, RowKind kind, HitId id, const char *title) {
+    if (count >= SETTINGS_ROW_LIMIT) {
+        return count;
+    }
+
+    rows[count] = (SettingsRow){.kind = kind, .id = id, .title = title, .height = row_height(kind)};
+    return count + 1;
+}
+
+static unsigned settings_rows(SettingsRow *rows) {
+    unsigned count = 0;
+
+    count = add_row(rows, count, ROW_SECTION, HIT_NONE, "Playback");
+    count = add_row(rows, count, ROW_TOGGLE, HIT_SETTING_SEARCH_RADIO, NULL);
+
+    count = add_row(rows, count, ROW_SECTION, HIT_NONE, "Radio & mixes");
+    count = add_row(rows, count, ROW_CHOICE, HIT_SETTING_SOURCE_AUTO, NULL);
+    count = add_row(rows, count, ROW_ACTION, HIT_SETTING_REGEN_MIXES, NULL);
+    count = add_row(rows, count, ROW_ACTION, HIT_SETTING_REGEN_PLAYLISTS, NULL);
+    count = add_row(rows, count, ROW_ACTION, HIT_SETTING_REGEN_TRACKS, NULL);
+    count = add_row(rows, count, ROW_ACTION, HIT_SETTING_REGEN_ALL, NULL);
+
+    count = add_row(rows, count, ROW_SECTION, HIT_NONE, "Lyrics");
+    count = add_row(rows, count, ROW_TOGGLE, HIT_SETTING_LYRICS_HIDE_BAR, NULL);
+
+    if (friends_available()) {
+        count = add_row(rows, count, ROW_SECTION, HIT_NONE, "Spotify connection");
+        count = add_row(rows, count, ROW_ACTION, HIT_SETTING_FRIENDS, NULL);
+    }
+
+    float top = SETTINGS_TOP;
+
+    for (unsigned i = 0; i < count; ++i) {
+        if (rows[i].kind == ROW_SECTION && i > 0) {
+            top += SETTINGS_SECTION_GAP - SETTINGS_ROW_GAP;
+        }
+
+        rows[i].top = top;
+        top += rows[i].height + (rows[i].kind == ROW_SECTION ? 0.0f : SETTINGS_ROW_GAP);
+    }
+
+    return count;
+}
+
+static float settings_height(const SettingsRow *rows, unsigned count) {
+    if (!count) {
+        return SETTINGS_TOP;
+    }
+
+    const SettingsRow *last = &rows[count - 1];
+    return last->top + last->height + SETTINGS_BOTTOM_PADDING;
+}
+
+static Rect row_rect(const Scene *scene, const SettingsRow *row) {
     float x = scene->content.x + 24;
     float y = scene->content.y - scene->main_scroll.offset;
     float card_w = scene->content.w - 48;
@@ -18,37 +109,203 @@ static Rect settings_card_rect(const Scene *scene, float top) {
         card_w = 260;
     }
 
-    return (Rect){x, y + top, card_w, 88};
+    return (Rect){x, y + row->top, card_w, row->height};
+}
+
+static bool row_visible(const Scene *scene, Rect card) {
+    return card.y + card.h > scene->content.y && card.y < scene->content.y + scene->content.h;
+}
+
+static Rect choice_segment(Rect card, unsigned index) {
+    float width = card.w - 40.0f;
+
+    if (width > 420.0f) {
+        width = 420.0f;
+    }
+
+    float segment = width / 3.0f;
+    return (Rect){card.x + 20.0f + segment * (float)index, card.y + card.h - 48.0f, segment, 32.0f};
+}
+
+static bool spotify_source_ready(const View *view) {
+    return friends_available() && view->friends.connected;
 }
 
 void settings_scene_layout(Scene *scene, const View *view) {
-    scroll_layout(&scene->main_scroll, 750, scene->content.h);
-    Rect radio_card = settings_card_rect(scene, 136);
-    Rect toggle = {radio_card.x + radio_card.w - 64, radio_card.y + (radio_card.h - 24) * 0.5f, 44, 24};
-    bool radio_visible =
-        radio_card.y + radio_card.h > scene->content.y && radio_card.y < scene->content.y + scene->content.h;
-    scene->hits[HIT_SETTING_SEARCH_RADIO] = (Hit){toggle, radio_visible};
+    SettingsRow rows[SETTINGS_ROW_LIMIT];
+    unsigned count = settings_rows(rows);
 
-    static const HitId home_ids[4] = {HIT_SETTING_REGEN_MIXES, HIT_SETTING_REGEN_PLAYLISTS,
-                                      HIT_SETTING_REGEN_TRACKS, HIT_SETTING_REGEN_ALL};
+    scroll_layout(&scene->main_scroll, settings_height(rows, count), scene->content.h);
 
-    for (unsigned i = 0; i < 4; ++i) {
-        Rect card = settings_card_rect(scene, 286.0f + i * 76.0f);
-        card.h = 66;
-        float btn_w = 112.0f;
-        Rect btn = {card.x + card.w - btn_w - 20.0f, card.y + (card.h - 32.0f) * 0.5f, btn_w, 32.0f};
-        bool visible = card.y + card.h > scene->content.y && card.y < scene->content.y + scene->content.h;
-        scene->hits[home_ids[i]] = (Hit){btn, visible && view->authenticated};
+    for (unsigned i = 0; i < count; ++i) {
+        const SettingsRow *row = &rows[i];
+        Rect card = row_rect(scene, row);
+        bool visible = row_visible(scene, card);
+
+        if (row->kind == ROW_TOGGLE) {
+            Rect toggle = {card.x + card.w - 64, card.y + (card.h - 24) * 0.5f, 44, 24};
+            scene->hits[row->id] = (Hit){toggle, visible};
+        } else if (row->kind == ROW_ACTION) {
+            float btn_w = 112.0f;
+            Rect btn = {card.x + card.w - btn_w - 20.0f, card.y + (card.h - 32.0f) * 0.5f, btn_w, 32.0f};
+            bool needs_session = row->id != HIT_SETTING_FRIENDS;
+            scene->hits[row->id] = (Hit){btn, visible && (!needs_session || view->authenticated)};
+        } else if (row->kind == ROW_CHOICE) {
+            for (unsigned option = 0; option < 3; ++option) {
+                bool usable = option != 2 || friends_available();
+                scene->hits[HIT_SETTING_SOURCE_AUTO + option] =
+                    (Hit){choice_segment(card, option), visible && usable};
+            }
+        }
+    }
+}
+
+static void draw_card(const Scene *scene, Canvas *canvas, Rect card, HitId id) {
+    float hover = id != HIT_NONE ? scene->hover[id] : 0.0f;
+    canvas->box(canvas->context, card, 8, color_mix(DARK_TILE, DARK_HOVER, hover * 0.35f));
+}
+
+static float text_width(Rect card, float reserved) {
+    float width = card.w - reserved;
+    return width < 120 ? 120 : width;
+}
+
+static void draw_toggle(const Scene *scene, const View *view, Canvas *canvas, const SettingsRow *row) {
+    Rect card = row_rect(scene, row);
+    bool search = row->id == HIT_SETTING_SEARCH_RADIO;
+    bool enabled = search ? view->settings.search_radio : view->settings.lyrics_hide_player_bar;
+    const char *title =
+        search ? "Autoplay song radio from search" : "Auto-hide player bar in fullscreen lyrics";
+    const char *line1 = search ? "Queue similar songs when you play a search result"
+                               : "Slide the player bar out of view in fullscreen lyrics";
+    const char *line2 = search ? "with repeat off or turn it off during playback."
+                               : "and reveal it when moving the pointer to the bottom edge.";
+    float width = text_width(card, 100);
+    float hover = scene->hover[row->id];
+
+    draw_card(scene, canvas, card, row->id);
+    label(canvas, title, (Rect){card.x + 20, card.y + 16, width, 22}, 14, true, DARK_TEXT);
+    label(canvas, line1, (Rect){card.x + 20, card.y + 42, width, 18}, 12, false, DARK_MUTED);
+    label(canvas, line2, (Rect){card.x + 20, card.y + 60, width, 18}, 12, false, DARK_MUTED);
+
+    Rect toggle = scene->hits[row->id].rect;
+    Color track = enabled ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
+                          : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
+    canvas->box(canvas->context, toggle, toggle.h * 0.5f, track);
+
+    float knob_x = enabled ? toggle.x + toggle.w - 21 : toggle.x + 3;
+    canvas->ellipse(canvas->context, (Rect){knob_x, toggle.y + 3, 18, 18}, true, 0,
+                    enabled ? DARK_BODY : DARK_TEXT);
+}
+
+static const char *source_summary(const View *view) {
+    int choice = view->settings.rec_provider;
+    bool ready = spotify_source_ready(view);
+
+    if (!friends_available()) {
+        return "Spotify radio needs the Spotify bridge, which is not part of this build.";
     }
 
-    if (friends_available()) {
-        Rect card = settings_card_rect(scene, 636.0f);
-        card.h = 66;
-        float btn_w = 112.0f;
-        Rect btn = {card.x + card.w - btn_w - 20.0f, card.y + (card.h - 32.0f) * 0.5f, btn_w, 32.0f};
-        bool visible = card.y + card.h > scene->content.y && card.y < scene->content.y + scene->content.h;
-        scene->hits[HIT_SETTING_FRIENDS] = (Hit){btn, visible};
+    if (choice == 1) {
+        return "Always uses the built-in engine, which builds radio from public playlists.";
     }
+
+    if (choice == 2) {
+        return ready ? "Uses Spotify's own radio and your Daily Mixes."
+                     : "Sign in under Spotify connection; the built-in engine is used until then.";
+    }
+
+    return ready ? "Now using Spotify's own radio and your Daily Mixes."
+                 : "Now using the built-in engine. Sign in below to switch to Spotify radio.";
+}
+
+static void draw_choice(const Scene *scene, const View *view, Canvas *canvas, const SettingsRow *row) {
+    Rect card = row_rect(scene, row);
+    float width = text_width(card, 40);
+
+    draw_card(scene, canvas, card, HIT_NONE);
+    label(canvas, "Where radio and mixes come from", (Rect){card.x + 20, card.y + 16, width, 22}, 14, true,
+          DARK_TEXT);
+    label(canvas, source_summary(view), (Rect){card.x + 20, card.y + 40, width, 18}, 12, false, DARK_MUTED);
+
+    for (unsigned option = 0; option < 3; ++option) {
+        HitId id = HIT_SETTING_SOURCE_AUTO + option;
+        Rect segment = scene->hits[id].rect;
+        bool selected = view->settings.rec_provider == (int)option;
+        bool usable = scene->hits[id].enabled;
+        float hover = scene->hover[id];
+        Rect pill = {segment.x + 2, segment.y, segment.w - 4, segment.h};
+        Color fill = selected ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
+                              : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
+        Color text = selected ? DARK_BODY : usable ? DARK_TEXT : DARK_MUTED;
+
+        canvas->box(canvas->context, pill, pill.h * 0.5f, fill);
+        canvas->text(canvas->context, source_labels[option], pill, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
+                     text);
+    }
+}
+
+static void action_text(const View *view, HitId id, const char **title, const char **subtitle,
+                        const char **button, bool *primary) {
+    *primary = false;
+    *button = "Refresh";
+
+    switch (id) {
+    case HIT_SETTING_REGEN_MIXES:
+        *title = "Daily mixes";
+        *subtitle = "Your Daily Mixes and top mixes, or mixes from artists you played.";
+        return;
+    case HIT_SETTING_REGEN_PLAYLISTS:
+        *title = "Suggested playlists";
+        *subtitle = "Playlists featuring artists you listen to.";
+        return;
+    case HIT_SETTING_REGEN_TRACKS:
+        *title = "Recommended songs";
+        *subtitle = "Songs based on your recent listening.";
+        return;
+    case HIT_SETTING_REGEN_ALL:
+        *title = "All Home suggestions";
+        *subtitle = "Refresh all suggestions before the next daily update.";
+        *primary = true;
+        return;
+    case HIT_SETTING_FRIENDS:
+    default: {
+        bool connected = view->friends.connected;
+        bool waiting = view->friends.state == FRIENDS_LOADING && !connected;
+
+        *title = "Spotify sign-in";
+        *subtitle = waiting     ? "Waiting for Spotify sign-in in your browser…"
+                    : connected ? "Connected: Spotify radio, Daily Mixes and Listening activity."
+                                : "Sign in for Spotify radio, Daily Mixes and Listening activity.";
+        *button = waiting ? "Cancel" : connected ? "Disconnect" : "Connect";
+        *primary = !connected && !waiting;
+        return;
+    }
+    }
+}
+
+static void draw_action(const Scene *scene, const View *view, Canvas *canvas, const SettingsRow *row) {
+    Rect card = row_rect(scene, row);
+    const char *title = "";
+    const char *subtitle = "";
+    const char *button = "";
+    bool primary = false;
+
+    action_text(view, row->id, &title, &subtitle, &button, &primary);
+
+    float width = text_width(card, 164);
+    float hover = scene->hover[row->id];
+
+    draw_card(scene, canvas, card, row->id);
+    label(canvas, title, (Rect){card.x + 20, card.y + 13, width, 20}, 14, true, DARK_TEXT);
+    label(canvas, subtitle, (Rect){card.x + 20, card.y + 36, width, 18}, 12, false, DARK_MUTED);
+
+    Rect btn = scene->hits[row->id].rect;
+    Color fill = primary ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
+                         : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
+    canvas->box(canvas->context, btn, btn.h * 0.5f, fill);
+    canvas->text(canvas->context, button, btn, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
+                 primary ? DARK_BODY : DARK_TEXT);
 }
 
 void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
@@ -57,103 +314,31 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     float width = scene->content.w - 48;
 
     label(canvas, "Settings", (Rect){x, y + 36, width, 46}, 32, true, DARK_TEXT);
-    label(canvas, "Playback", (Rect){x, y + 102, width, 24}, 16, true, DARK_TEXT);
 
-    Rect card = settings_card_rect(scene, 136);
-    canvas->box(canvas->context, card, 8,
-                color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO] * 0.35f));
+    SettingsRow rows[SETTINGS_ROW_LIMIT];
+    unsigned count = settings_rows(rows);
 
-    float text_w = card.w - 100;
+    for (unsigned i = 0; i < count; ++i) {
+        const SettingsRow *row = &rows[i];
+        Rect card = row_rect(scene, row);
 
-    if (text_w < 120) {
-        text_w = 120;
-    }
-
-    label(canvas, "Autoplay song radio from search", (Rect){card.x + 20, card.y + 16, text_w, 22}, 14, true,
-          DARK_TEXT);
-    label(canvas, "Queue similar songs when you play a search result",
-          (Rect){card.x + 20, card.y + 42, text_w, 18}, 12, false, DARK_MUTED);
-    label(canvas, "with repeat off or turn it off during playback.",
-          (Rect){card.x + 20, card.y + 60, text_w, 18}, 12, false, DARK_MUTED);
-
-    Rect toggle = scene->hits[HIT_SETTING_SEARCH_RADIO].rect;
-    bool enabled = view->settings.search_radio;
-    Color track = enabled
-                      ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO])
-                      : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, scene->hover[HIT_SETTING_SEARCH_RADIO]);
-    canvas->box(canvas->context, toggle, toggle.h * 0.5f, track);
-
-    float knob_x = enabled ? toggle.x + toggle.w - 21 : toggle.x + 3;
-    canvas->ellipse(canvas->context, (Rect){knob_x, toggle.y + 3, 18, 18}, true, 0,
-                    enabled ? DARK_BODY : DARK_TEXT);
-
-    label(canvas, "Home", (Rect){x, y + 252, width, 24}, 16, true, DARK_TEXT);
-
-    static const HitId home_ids[4] = {HIT_SETTING_REGEN_MIXES, HIT_SETTING_REGEN_PLAYLISTS,
-                                      HIT_SETTING_REGEN_TRACKS, HIT_SETTING_REGEN_ALL};
-    static const char *home_titles[4] = {"Daily mixes", "Suggested playlists", "Recommended songs",
-                                         "All Home suggestions"};
-    static const char *home_subs[4] = {
-        "Mixes based on artists you’ve played recently.", "Playlists featuring artists you listen to.",
-        "Songs based on your recent listening.", "Refresh all suggestions before the next daily update."};
-    static const char *home_btns[4] = {"Refresh", "Refresh", "Refresh", "Refresh"};
-
-    for (unsigned i = 0; i < 4; ++i) {
-        Rect row = settings_card_rect(scene, 286.0f + i * 76.0f);
-        row.h = 66;
-        float hover = scene->hover[home_ids[i]];
-        canvas->box(canvas->context, row, 8, color_mix(DARK_TILE, DARK_HOVER, hover * 0.35f));
-
-        float row_text_w = row.w - 164.0f;
-
-        if (row_text_w < 120) {
-            row_text_w = 120;
+        if (!row_visible(scene, card)) {
+            continue;
         }
 
-        label(canvas, home_titles[i], (Rect){row.x + 20, row.y + 13, row_text_w, 20}, 14, true, DARK_TEXT);
-        label(canvas, home_subs[i], (Rect){row.x + 20, row.y + 36, row_text_w, 18}, 12, false, DARK_MUTED);
-
-        Rect btn = scene->hits[home_ids[i]].rect;
-        Color pill_fill = i == 3 ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
-                                 : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
-        Color pill_text = i == 3 ? DARK_BODY : DARK_TEXT;
-        canvas->box(canvas->context, btn, btn.h * 0.5f, pill_fill);
-        canvas->text(canvas->context, home_btns[i], btn, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                     pill_text);
-    }
-
-    if (friends_available()) {
-        label(canvas, "Social", (Rect){x, y + 602, width, 24}, 16, true, DARK_TEXT);
-
-        Rect row = settings_card_rect(scene, 636.0f);
-        row.h = 66;
-        float hover = scene->hover[HIT_SETTING_FRIENDS];
-        canvas->box(canvas->context, row, 8, color_mix(DARK_TILE, DARK_HOVER, hover * 0.35f));
-
-        float row_text_w = row.w - 164.0f;
-
-        if (row_text_w < 120) {
-            row_text_w = 120;
+        switch (row->kind) {
+        case ROW_SECTION:
+            label(canvas, row->title, (Rect){x, card.y, width, 24}, 16, true, DARK_TEXT);
+            break;
+        case ROW_TOGGLE:
+            draw_toggle(scene, view, canvas, row);
+            break;
+        case ROW_CHOICE:
+            draw_choice(scene, view, canvas, row);
+            break;
+        case ROW_ACTION:
+            draw_action(scene, view, canvas, row);
+            break;
         }
-
-        bool connected = view->friends.connected;
-        bool waiting_login = view->friends.state == FRIENDS_LOADING && !connected;
-        label(canvas, "Listening activity", (Rect){row.x + 20, row.y + 13, row_text_w, 20}, 14, true,
-              DARK_TEXT);
-        label(canvas,
-              waiting_login ? "Waiting for Spotify sign-in in your browser…"
-              : connected   ? "Connected to Spotify Listening Activity."
-                            : "Sign in to see what your friends are listening to.",
-              (Rect){row.x + 20, row.y + 36, row_text_w, 18}, 12, false, DARK_MUTED);
-
-        Rect btn = scene->hits[HIT_SETTING_FRIENDS].rect;
-        Color pill_fill = (connected || waiting_login)
-                              ? color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover)
-                              : color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover);
-        Color pill_text = (connected || waiting_login) ? DARK_TEXT : DARK_BODY;
-        const char *btn_label = waiting_login ? "Cancel" : connected ? "Disconnect" : "Connect";
-        canvas->box(canvas->context, btn, btn.h * 0.5f, pill_fill);
-        canvas->text(canvas->context, btn_label, btn, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                     pill_text);
     }
 }

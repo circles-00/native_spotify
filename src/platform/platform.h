@@ -22,11 +22,19 @@ void platform_sleep(unsigned milliseconds);
 void platform_wipe(void *data, size_t size);
 bool platform_http(const char *method, const char *url, const char *token, const char *body, bool form,
                    HttpResponse *response);
+
+// NOTE: Caps the whole request at timeout_ms; 0 keeps the defaults. Android's host ignores it.
+bool platform_http_timed(const char *method, const char *url, const char *token, const char *body, bool form,
+                         unsigned timeout_ms, HttpResponse *response);
 bool platform_open_url(const char *url);
 bool platform_secret_load(const char *account, char *out, size_t capacity);
 bool platform_secret_save(const char *account, const char *secret);
 bool platform_secret_delete(const char *account);
 bool platform_start_thread(void (*function)(void *), void *argument);
+
+// NOTE: Calls function(arguments[i]) for every i concurrently and returns once all calls finished.
+// The first call runs on the calling thread; a call whose thread cannot start also runs there.
+void platform_run_parallel(void (*function)(void *), void *const *arguments, unsigned count);
 void platform_lock(void);
 void platform_unlock(void);
 

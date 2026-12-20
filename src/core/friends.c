@@ -1,5 +1,6 @@
 #include "friends.h"
 
+#include "spotify_bridge.h"
 #include "browse.h"
 #include "platform.h"
 #include "yyjson.h"
@@ -8,22 +9,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FRIENDS_SECRET_ACCOUNT "native-spotify-friends-session"
-#define FRIENDS_SECRET_CAPACITY 2048
-
-#ifdef HAVE_FRIENDS_BRIDGE
-extern void friends_bridge_cleanup_legacy_dir(const char *dir);
-extern void friends_bridge_set_open_url(void (*callback)(const char *url));
-extern void friends_bridge_set_notify(void (*callback)(void));
-extern int friends_bridge_has_update(void);
-extern int friends_bridge_is_connected(void);
-extern int friends_bridge_connect_stored(const char *creds_json, char *error_out, size_t error_capacity);
-extern int friends_bridge_login(char **creds_out, char *error_out, size_t error_capacity);
-extern void friends_bridge_cancel_login(void);
-extern int friends_bridge_fetch(char **json_out, char *error_out, size_t error_capacity);
-extern int friends_bridge_unsubscribe(void);
-extern int friends_bridge_logout(void);
-extern void friends_bridge_free_string(char *ptr);
+#ifdef HAVE_SPOTIFY_BRIDGE
+extern void spotify_bridge_cleanup_legacy_dir(const char *dir);
+extern void spotify_bridge_set_open_url(void (*callback)(const char *url));
+extern void spotify_bridge_set_notify(void (*callback)(void));
+extern int spotify_bridge_has_update(void);
+extern int spotify_bridge_fetch(char **json_out, char *error_out, size_t error_capacity);
+extern int spotify_bridge_unsubscribe(void);
+extern void spotify_bridge_free_string(char *ptr);
 #endif
 
 static void copy_json_str(yyjson_val *object, const char *key, char *out, size_t capacity) {
@@ -377,14 +370,14 @@ bool friends_profile_id(const FriendActivity *entry, char *out, size_t capacity)
 }
 
 bool friends_available(void) {
-#ifdef HAVE_FRIENDS_BRIDGE
+#ifdef HAVE_SPOTIFY_BRIDGE
     return true;
 #else
     return false;
 #endif
 }
 
-#ifdef HAVE_FRIENDS_BRIDGE
+#ifdef HAVE_SPOTIFY_BRIDGE
 static void friends_open_url_cb(const char *url) {
     if (url && url[0]) {
         (void)platform_open_url(url);
@@ -393,11 +386,11 @@ static void friends_open_url_cb(const char *url) {
 #endif
 
 void friends_init(const char *cache_dir) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    friends_bridge_set_open_url(friends_open_url_cb);
+#ifdef HAVE_SPOTIFY_BRIDGE
+    spotify_bridge_set_open_url(friends_open_url_cb);
 
     if (cache_dir && cache_dir[0]) {
-        friends_bridge_cleanup_legacy_dir(cache_dir);
+        spotify_bridge_cleanup_legacy_dir(cache_dir);
     }
 #else
     (void)cache_dir;
@@ -405,81 +398,31 @@ void friends_init(const char *cache_dir) {
 }
 
 void friends_set_notify(void (*callback)(void)) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    friends_bridge_set_notify(callback);
+#ifdef HAVE_SPOTIFY_BRIDGE
+    spotify_bridge_set_notify(callback);
 #else
     (void)callback;
 #endif
 }
 
 bool friends_has_update(void) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    return friends_bridge_has_update() != 0;
+#ifdef HAVE_SPOTIFY_BRIDGE
+    return spotify_bridge_has_update() != 0;
 #else
     return false;
 #endif
 }
 
 bool friends_has_session(void) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    if (friends_bridge_is_connected() != 0) {
-        return true;
-    }
-
-    char probe[FRIENDS_SECRET_CAPACITY];
-    bool ok = platform_secret_load(FRIENDS_SECRET_ACCOUNT, probe, sizeof(probe)) && probe[0] != '\0';
-    platform_wipe(probe, sizeof(probe));
-    return ok;
-#else
-    return false;
-#endif
+    return bridge_has_login();
 }
 
 bool friends_login(char *error, size_t error_capacity, bool *cancelled) {
-    if (cancelled) {
-        *cancelled = false;
-    }
-
-#ifdef HAVE_FRIENDS_BRIDGE
-    if (error && error_capacity > 0) {
-        error[0] = '\0';
-    }
-
-    char *creds = NULL;
-    int rc = friends_bridge_login(&creds, error, error_capacity);
-
-    if (rc != 0) {
-        if (creds) {
-            friends_bridge_free_string(creds);
-        }
-
-        if (rc == -2 && cancelled) {
-            *cancelled = true;
-        }
-
-        return false;
-    }
-
-    if (creds) {
-        (void)platform_secret_save(FRIENDS_SECRET_ACCOUNT, creds);
-        platform_wipe(creds, strlen(creds));
-        friends_bridge_free_string(creds);
-    }
-
-    return true;
-#else
-    if (error && error_capacity > 0) {
-        snprintf(error, error_capacity, "Listening Activity bridge is not enabled in this build.");
-    }
-
-    return false;
-#endif
+    return bridge_login(error, error_capacity, cancelled);
 }
 
 void friends_cancel_login(void) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    friends_bridge_cancel_login();
-#endif
+    bridge_cancel_login();
 }
 
 bool friends_fetch(Friends *out, bool *needs_login) {
@@ -491,44 +434,24 @@ bool friends_fetch(Friends *out, bool *needs_login) {
         return false;
     }
 
-#ifdef HAVE_FRIENDS_BRIDGE
+#ifdef HAVE_SPOTIFY_BRIDGE
     char error[160] = {0};
+    bool must_login = false;
 
-    if (friends_bridge_is_connected() == 0) {
-        char stored[FRIENDS_SECRET_CAPACITY];
-        bool loaded = platform_secret_load(FRIENDS_SECRET_ACCOUNT, stored, sizeof(stored)) && stored[0];
-
-        if (!loaded) {
-            platform_wipe(stored, sizeof(stored));
-
-            if (needs_login) {
-                *needs_login = true;
-            }
-
-            out->state = FRIENDS_NEEDS_LOGIN;
-            out->connected = false;
-            out->revision++;
-            return false;
+    if (!bridge_connect(error, sizeof(error), &must_login)) {
+        if (needs_login) {
+            *needs_login = must_login;
         }
 
-        int rc = friends_bridge_connect_stored(stored, error, sizeof(error));
-        platform_wipe(stored, sizeof(stored));
-
-        if (rc != 0) {
-            if (needs_login) {
-                *needs_login = true;
-            }
-
-            out->state = FRIENDS_NEEDS_LOGIN;
-            out->connected = false;
-            copy_utf8(out->error, sizeof(out->error), error);
-            out->revision++;
-            return false;
-        }
+        out->state = FRIENDS_NEEDS_LOGIN;
+        out->connected = false;
+        copy_utf8(out->error, sizeof(out->error), error);
+        out->revision++;
+        return false;
     }
 
     char *json = NULL;
-    int status = friends_bridge_fetch(&json, error, sizeof(error));
+    int status = spotify_bridge_fetch(&json, error, sizeof(error));
 
     if (status == -2) {
         if (needs_login) {
@@ -544,18 +467,17 @@ bool friends_fetch(Friends *out, bool *needs_login) {
 
     if (status != 0 || !json) {
         if (json) {
-            friends_bridge_free_string(json);
+            spotify_bridge_free_string(json);
         }
 
         out->state = FRIENDS_ERROR;
-        copy_utf8(out->error, sizeof(out->error),
-                  error[0] ? error : "Could not load Listening Activity.");
+        copy_utf8(out->error, sizeof(out->error), error[0] ? error : "Could not load Listening Activity.");
         out->revision++;
         return false;
     }
 
     bool parsed = friends_parse(json, strlen(json), out);
-    friends_bridge_free_string(json);
+    spotify_bridge_free_string(json);
 
     if (!parsed) {
         out->state = FRIENDS_ERROR;
@@ -574,14 +496,11 @@ bool friends_fetch(Friends *out, bool *needs_login) {
 }
 
 void friends_unsubscribe(void) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    (void)friends_bridge_unsubscribe();
+#ifdef HAVE_SPOTIFY_BRIDGE
+    (void)spotify_bridge_unsubscribe();
 #endif
 }
 
 void friends_logout(void) {
-#ifdef HAVE_FRIENDS_BRIDGE
-    (void)friends_bridge_logout();
-    (void)platform_secret_delete(FRIENDS_SECRET_ACCOUNT);
-#endif
+    bridge_logout();
 }

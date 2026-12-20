@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app.h"
 #include "app_internal.h"
+#include "app_session_internal.h"
 #include "platform.h"
 #include "player_fixture.h"
 #include "ui/artwork_cache.h"
@@ -131,7 +132,7 @@ static TEST_NOINLINE void test_layout(void) {
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.sidebar.x == 0 && scene.sidebar.y == 0 && scene.sidebar.w == 223);
     CHECK(scene.content.x == scene.sidebar.x + scene.sidebar.w);
-    CHECK(scene_view_scale(1920, 1200, 1.0f) == 1.5f && scene_view_scale(1920, 800, 1.0f) == 1.0f);
+    CHECK(scene_view_scale(1920, 1200, 1.0f, SCENE_ZOOM_DEFAULT) == 1.0f);
     CHECK(scene.player.y >= scene.content.y + scene.content.h);
     CHECK(scene.search.x > scene.content.x && scene.search.y + scene.search.h < scene.content.y);
     CHECK(scene.search.w > 320 && scene.search.h > 30);
@@ -2633,6 +2634,71 @@ static TEST_NOINLINE void test_recent_search_popup(void) {
     app_reset_session();
 }
 
+static TEST_NOINLINE void test_view_zoom(void) {
+    // The view scale is the display scale times the zoom, independent of window size.
+    CHECK(scene_view_scale(1920, 1200, 1.0f, 100) == 1.0f);
+    CHECK(scene_view_scale(960, 640, 1.0f, 100) == 1.0f);
+    CHECK(scene_view_scale(2560, 1600, 1.5f, 100) == 1.5f);
+    CHECK(scene_view_scale(2560, 1600, 1.0f, 150) == 1.5f);
+    CHECK(scene_view_scale(2560, 1600, 1.25f, 50) == 0.625f);
+
+    // Zooming in stops at the minimum logical viewport, but never below the display scale.
+    CHECK(scene_view_scale(1440, 1400, 1.0f, 300) == 1440 / SCENE_MIN_VIEW_WIDTH);
+    CHECK(scene_view_scale(700, 500, 1.0f, 200) == 1.0f);
+    CHECK(scene_view_scale(700, 500, 1.5f, 200) == 1.5f);
+
+    // Unknown zoom or display values fall back to the defaults.
+    CHECK(scene_view_scale(1920, 1200, 0.0f, 100) == 1.0f);
+    CHECK(scene_view_scale(1920, 1200, 1.0f, 0) == 1.0f);
+    CHECK(scene_view_scale(1920, 1200, 1.0f, 999) == 1.0f);
+
+    CHECK(scene_zoom_step(100, 1) == 110 && scene_zoom_step(100, -1) == 90);
+    CHECK(scene_zoom_step(150, 1) == 175 && scene_zoom_step(175, -1) == 150);
+    CHECK(scene_zoom_step(300, 1) == 300 && scene_zoom_step(50, -1) == 50);
+    CHECK(scene_zoom_step(250, 0) == 100);
+    CHECK(scene_zoom_step(140, 1) == 150 && scene_zoom_step(140, -1) == 125);
+
+    platform_lock();
+    AppSettings saved = app_state.view.settings;
+    platform_unlock();
+
+    UiController controller = {0};
+    ui_controller_init(&controller, 0);
+    CHECK(ui_controller_zoom_percent(&controller) == 100);
+    CHECK(!ui_controller_zoom(&controller, 0));
+    CHECK(ui_controller_zoom(&controller, 1) && ui_controller_zoom(&controller, 1));
+    CHECK(ui_controller_zoom_percent(&controller) == 125);
+    CHECK(app_zoom_percent() == 125 && app_snapshot().settings.zoom_percent == 125);
+
+    char path[PLATFORM_PATH_CAPACITY];
+    char text[4096];
+    CHECK(app_data_file_path("settings.json", path));
+    CHECK(platform_read_file(path, text, sizeof(text)) && strstr(text, "\"zoom_percent\":125"));
+
+    // The persisted zoom survives a reload; out-of-range values keep the default.
+    app_load_settings();
+    CHECK(app_zoom_percent() == 125);
+    CHECK(platform_write_file(path, "{\"zoom_percent\":900}"));
+    app_load_settings();
+    CHECK(app_zoom_percent() == 100);
+    CHECK(platform_write_file(path, "{\"search_radio\":false}"));
+    app_load_settings();
+    CHECK(app_zoom_percent() == 100 && !app_snapshot().settings.search_radio);
+
+    app_set_zoom_percent(175);
+    ui_controller_init(&controller, 0);
+    CHECK(ui_controller_zoom_percent(&controller) == 175);
+    CHECK(ui_controller_zoom(&controller, -1) && ui_controller_zoom_percent(&controller) == 150);
+    CHECK(ui_controller_zoom(&controller, 0) && ui_controller_zoom_percent(&controller) == 100);
+    ui_controller_destroy(&controller);
+
+    // Later tests depend on the layout settings from earlier ones.
+    platform_lock();
+    app_state.view.settings = saved;
+    app_save_settings_locked();
+    platform_unlock();
+}
+
 static TEST_NOINLINE void test_wheel_settings(void) {
     Scene scene;
     scene_init(&scene);
@@ -2832,6 +2898,52 @@ static TEST_NOINLINE void test_lyrics_parser(void) {
                          "\"syncedLyrics\":\"[00:03.25] Matching version\"}]";
     CHECK(lyrics_parse(search, strlen(search), &track, true, &lyrics));
     CHECK(lyrics.state == LYRICS_SYNCED && lyrics.count == 1 && lyrics.lines[0].time_ms == 3250);
+
+    const char *word_yaml =
+        "{\"hasWordSync\":true,\"syncedLyrics\":\"[00:01.00] Fallback\","
+        "\"lyricsfile\":\"version: \\\"1.0\\\"\\nlines:\\n"
+        "- text: \\\"I'm enough\\\"\\n  start_ms: 1000\\n  end_ms: 2600\\n  voice: v1\\n  words:\\n"
+        "  - text: 'I''m '\\n    start_ms: 1000\\n    end_ms: 1400\\n"
+        "  - text: e\\n    start_ms: 1400\\n    end_ms: 1800\\n"
+        "  - text: \\\"nough \\\"\\n    start_ms: 1800\\n    end_ms: 2600\\n"
+        "- text: \\\"Echo\\\"\\n  start_ms: 7000\\n  end_ms: 8200\\n  background: true\\n  voice: v2\\n"
+        "  words:\\n  - text: Echo\\n    start_ms: 7000\\n\"}";
+    Lyrics *word_lyrics = calloc(1, sizeof(*word_lyrics));
+    CHECK(word_lyrics != NULL);
+    CHECK(lyrics_parse(word_yaml, strlen(word_yaml), &track, false, word_lyrics));
+    CHECK(word_lyrics->state == LYRICS_SYNCED && word_lyrics->word_synced && word_lyrics->count == 2);
+    CHECK(!strcmp(word_lyrics->text + word_lyrics->lines[0].text, "I'm enough"));
+    CHECK(word_lyrics->lines[0].word_count == 3 && word_lyrics->lines[0].end_ms == 2600);
+    CHECK(word_lyrics->words[1].offset == 4 && word_lyrics->words[1].length == 1);
+    CHECK(word_lyrics->words[2].offset == 5 && word_lyrics->words[2].length == 5);
+    CHECK(lyrics_word_progress(&word_lyrics->words[1], 1400) == 0.0f);
+    CHECK(lyrics_word_progress(&word_lyrics->words[1], 1600) > 0.49f &&
+          lyrics_word_progress(&word_lyrics->words[1], 1600) < 0.51f);
+    CHECK(lyrics_word_progress(&word_lyrics->words[1], 1800) == 1.0f);
+    CHECK((word_lyrics->lines[1].flags & LYRIC_LINE_BACKGROUND) != 0);
+    CHECK((word_lyrics->lines[1].flags & LYRIC_LINE_OPPOSITE) != 0);
+    CHECK(word_lyrics->words[word_lyrics->lines[1].word_start].end_ms == 8200);
+
+    const char *elrc = "{\"syncedLyrics\":\"[00:02.00]<00:02.00>Hello <00:02.50>world\\n\"}";
+    memset(word_lyrics, 0, sizeof(*word_lyrics));
+    CHECK(lyrics_parse(elrc, strlen(elrc), &track, false, word_lyrics));
+    CHECK(word_lyrics->state == LYRICS_SYNCED && word_lyrics->word_synced && word_lyrics->count == 1);
+    CHECK(!strcmp(word_lyrics->text + word_lyrics->lines[0].text, "Hello world"));
+    CHECK(word_lyrics->lines[0].word_count == 2);
+    CHECK(word_lyrics->words[0].start_ms == 2000 && word_lyrics->words[0].end_ms == 2500);
+
+    const char *upgrade_search = "[{\"trackName\":\"Song\",\"artistName\":\"Artist\",\"duration\":30.0,"
+                                 "\"syncedLyrics\":\"[00:01.00] Line only\"},"
+                                 "{\"trackName\":\"Song\",\"artistName\":\"Artist\",\"duration\":30.0,"
+                                 "\"hasWordSync\":true,\"lyricsfile\":\"version: '1.0'\\nlines:\\n"
+                                 "- text: Upgraded\\n  start_ms: 1000\\n  end_ms: 2000\\n  words:\\n"
+                                 "  - text: Upgraded\\n    start_ms: 1000\\n    end_ms: 2000\\n\"}]";
+    memset(word_lyrics, 0, sizeof(*word_lyrics));
+    word_lyrics->state = LYRICS_SYNCED;
+    word_lyrics->word_synced = false;
+    CHECK(lyrics_parse(upgrade_search, strlen(upgrade_search), &track, true, word_lyrics));
+    CHECK(word_lyrics->word_synced && !strcmp(word_lyrics->text + word_lyrics->lines[0].text, "Upgraded"));
+    free(word_lyrics);
 }
 
 static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
@@ -2886,6 +2998,173 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     scene_layout(&scene, &view, 1280, 800);
     scene_draw(&scene, &view, canvas);
     CHECK(scene.lyric_active == -1 && !scene.hits[HIT_LYRIC_FIRST].enabled);
+
+    /* Word-synced lyrics render line by line: no continuous animation once the line transition settles. */
+    const char *word_json = "{\"hasWordSync\":true,\"lyricsfile\":\"version: '1.0'\\nlines:\\n"
+                            "- text: 'First word '\\n  start_ms: 4000\\n  end_ms: 6000\\n  words:\\n"
+                            "  - text: 'First '\\n    start_ms: 4000\\n    end_ms: 5000\\n"
+                            "  - text: 'word '\\n    start_ms: 5000\\n    end_ms: 6000\\n"
+                            "- text: 'After break'\\n  start_ms: 12000\\n  end_ms: 14000\\n\"}";
+    CHECK(lyrics_parse(word_json, strlen(word_json), &view.playback, false, &view.lyrics));
+    view.playback.playing = true;
+    view.playback.position_ms = 4500;
+    scene_layout(&scene, &view, 1280, 800);
+    scene_draw(&scene, &view, canvas);
+    CHECK(scene.lyric_active == 0);
+
+    scene.lyric_transition_ms = 0;
+    scene.panel_scroll.active = false;
+    scene.lyric_animating = false;
+    view.playback.position_ms = 4600;
+    scene_layout(&scene, &view, 1280, 800);
+    CHECK(!scene.lyric_animating);
+
+    /* Interlude dots render cleanly during a long gap (>= 3200ms). */
+    view.playback.position_ms = 8000;
+    scene_layout(&scene, &view, 1280, 800);
+    scene_draw(&scene, &view, canvas);
+    CHECK(scene.lyric_animating);
+
+    /* Pausing stops lyrics animation after scroll/transition settle. */
+    view.playback.playing = false;
+    scene.lyric_transition_ms = 0;
+    scene.panel_scroll.active = false;
+    scene_layout(&scene, &view, 1280, 800);
+    CHECK(!scene.lyric_animating);
+
+    /* Fullscreen player bar auto-hide setting (issue #1627). */
+    UiController ctrl;
+    ui_controller_init(&ctrl, 1000);
+    app_set_lyrics_hide_player_bar(false);
+    platform_lock();
+    app_state.view.authenticated = true;
+    app_state.view.playback = view.playback;
+    app_state.view.lyrics = view.lyrics;
+    platform_unlock();
+    ui_controller_layout(&ctrl, 1280, 800);
+    scene_activate(&ctrl.scene, ctrl.snapshot, HIT_LYRICS);
+    CHECK(ctrl.scene.panel == PANEL_LYRICS);
+    CHECK(ui_controller_shortcut(&ctrl, 'f', false) == UI_SHORTCUT_HANDLED);
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(ctrl.scene.lyrics_fullscreen && ctrl.scene.side_panel.h == 800.0f &&
+          ctrl.scene.player_bar_reveal == 1.0f);
+    CHECK(ctrl.scene.hits[HIT_PLAY].enabled && ctrl.scene.hits[HIT_MUTE].enabled &&
+          !ctrl.scene.hits[HIT_VOLUME].enabled);
+    CHECK(!ctrl.scene.hits[HIT_SEEK].enabled && !ctrl.scene.hits[HIT_SHUFFLE].enabled &&
+          !ctrl.scene.hits[HIT_QUEUE].enabled && !ctrl.scene.hits[HIT_PLAYER_SONG].enabled);
+    CHECK(ui_controller_shortcut(&ctrl, 'F', false) == UI_SHORTCUT_HANDLED);
+    CHECK(!ctrl.scene.lyrics_fullscreen);
+
+    app_set_lyrics_hide_player_bar(true);
+    ui_controller_layout(&ctrl, 1280, 800);
+    ui_controller_motion(&ctrl, 400, 300, 2000, NULL);
+    CHECK(ui_controller_shortcut(&ctrl, 'f', false) == UI_SHORTCUT_HANDLED);
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(ctrl.scene.lyrics_fullscreen && ctrl.scene.side_panel.h == 800.0f);
+
+    /* Advance past the idle period and slide-out duration: header and controls both hide. */
+    for (uint64_t t = 2050; t <= 4800; t += 50) {
+        ui_controller_tick(&ctrl, t);
+    }
+
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(ctrl.scene.player_bar_reveal == 0.0f);
+    CHECK(!ctrl.scene.hits[HIT_PLAY].enabled);
+    CHECK(!ctrl.scene.hits[HIT_PANEL_CLOSE].enabled && !ctrl.scene.hits[HIT_LYRICS_FULLSCREEN].enabled);
+    CHECK(!ctrl.scene.hits[HIT_SCROLL_PANEL].enabled);
+    CHECK(ui_controller_cursor(&ctrl) == UI_CURSOR_NONE);
+
+    /* Keyboard shortcut Space still works while the controls are hidden. */
+    worker->count = 0;
+    CHECK(ui_controller_key(&ctrl, KEY_SPACE, false, 4850));
+    CHECK(worker->count == 1);
+
+    /* Moving the pointer anywhere reveals header and controls. */
+    ui_controller_motion(&ctrl, 640, 300, 4900, NULL);
+    for (uint64_t t = 4950; t <= 5200; t += 50) {
+        ui_controller_tick(&ctrl, t);
+    }
+
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(ctrl.scene.player_bar_reveal == 1.0f && ctrl.scene.hits[HIT_PLAY].enabled);
+    CHECK(ctrl.scene.hits[HIT_PANEL_CLOSE].enabled && ctrl.scene.hits[HIT_LYRICS_FULLSCREEN].enabled);
+    CHECK(ui_controller_cursor(&ctrl) != UI_CURSOR_NONE);
+
+    /* The volume slider stays collapsed until the volume icon is hovered, then expands. */
+    CHECK(ctrl.scene.lyrics_volume_open == 0.0f && !ctrl.scene.hits[HIT_VOLUME].enabled);
+    float collapsed_w = ctrl.scene.lyrics_controls.w;
+    Rect mute = ctrl.scene.hits[HIT_MUTE].rect;
+    ui_controller_motion(&ctrl, mute.x + mute.w / 2, mute.y + mute.h / 2, 5210, NULL);
+    for (uint64_t t = 5220; t <= 5420; t += 20) {
+        ui_controller_tick(&ctrl, t);
+    }
+
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(ctrl.scene.lyrics_volume_open == 1.0f && ctrl.scene.hits[HIT_VOLUME].enabled);
+    CHECK(ctrl.scene.lyrics_controls.w > collapsed_w);
+
+    /* Moving onto the slider keeps it open; leaving the pill collapses it. */
+    Rect slider = ctrl.scene.hits[HIT_VOLUME].rect;
+    ui_controller_motion(&ctrl, slider.x + slider.w / 2, slider.y + slider.h / 2, 5430, NULL);
+    ui_controller_tick(&ctrl, 5450);
+    CHECK(ctrl.scene.lyrics_volume_open == 1.0f);
+    ui_controller_motion(&ctrl, 640, 300, 5460, NULL);
+    for (uint64_t t = 5470; t <= 5700; t += 20) {
+        ui_controller_tick(&ctrl, t);
+    }
+
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(ctrl.scene.lyrics_volume_open == 0.0f && !ctrl.scene.hits[HIT_VOLUME].enabled);
+
+    /* They hide again once the pointer stays idle. */
+    for (uint64_t t = 5750; t <= 7900; t += 50) {
+        ui_controller_tick(&ctrl, t);
+    }
+
+    CHECK(ctrl.scene.player_bar_reveal == 0.0f);
+
+    /* Dragging volume keeps the controls visible while the pointer is elsewhere. */
+    ui_controller_motion(&ctrl, 640, 300, 7950, NULL);
+    ctrl.scene.dragging = HIT_VOLUME;
+    ui_controller_motion(&ctrl, 640, 200, 8000, NULL);
+    for (uint64_t t = 8050; t <= 10000; t += 50) {
+        ui_controller_tick(&ctrl, t);
+    }
+
+    CHECK(ctrl.scene.player_bar_reveal == 1.0f);
+    ctrl.scene.dragging = HIT_NONE;
+
+    /* Leaving fullscreen immediately restores normal bar. */
+    CHECK(ui_controller_key(&ctrl, KEY_ESCAPE, false, 10050));
+    ui_controller_layout(&ctrl, 1280, 800);
+    CHECK(!ctrl.scene.lyrics_fullscreen && ctrl.scene.player_bar_reveal == 1.0f &&
+          ctrl.scene.player.y == 722.0f);
+    app_set_lyrics_hide_player_bar(false);
+    ui_controller_destroy(&ctrl);
+
+    /* Friend Activity equalizer animation runs only while visible playing friends exist. */
+    Scene eq_scene;
+    scene_init(&eq_scene);
+    View eq_view = view;
+    eq_view.friends.state = FRIENDS_READY;
+    eq_view.friends.connected = true;
+    eq_view.friends.count = 1;
+    eq_view.friends.items[0].is_playing = true;
+    copy_utf8(eq_view.friends.items[0].user_name, sizeof(eq_view.friends.items[0].user_name), "Kamendolieva");
+    copy_utf8(eq_view.friends.items[0].track_name, sizeof(eq_view.friends.items[0].track_name), "Margaret");
+    eq_scene.panel = PANEL_FRIENDS;
+    scene_layout(&eq_scene, &eq_view, 1280, 800);
+    CHECK(eq_scene.friends_eq_active && eq_scene.animating);
+    float phase_before = eq_scene.eq_phase;
+    CHECK(scene_tick(&eq_scene, eq_scene.last_ms + 32));
+    CHECK(eq_scene.eq_phase > phase_before);
+    scene_draw(&eq_scene, &eq_view, canvas);
+
+    eq_view.friends.items[0].is_playing = false;
+    scene_layout(&eq_scene, &eq_view, 1280, 800);
+    CHECK(!eq_scene.friends_eq_active);
+    CHECK(!scene_tick(&eq_scene, eq_scene.last_ms + 64));
+
     copy_utf8(view.playback.uri, sizeof(view.playback.uri), "spotify:track:another");
     scene_layout(&scene, &view, 1280, 800);
     CHECK(scene.lyric_state == LYRICS_IDLE);
@@ -3045,6 +3324,27 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     CHECK(app_set_search_radio(true));
     app_snapshot_into(view);
     CHECK(view->settings.search_radio);
+
+    view->authenticated = true;
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(view->settings.rec_provider == 0);
+    CHECK(scene.hits[HIT_SETTING_SOURCE_AUTO].enabled && scene.hits[HIT_SETTING_SOURCE_BUILTIN].enabled);
+    CHECK(scene.hits[HIT_SETTING_SOURCE_SPOTIFY].enabled == friends_available());
+    CHECK(scene.hits[HIT_SETTING_SOURCE_AUTO].rect.y > toggle.y);
+    CHECK(scene.hits[HIT_SETTING_SOURCE_AUTO].rect.y < scene.hits[HIT_SETTING_REGEN_MIXES].rect.y);
+    CHECK(scene.hits[HIT_SETTING_REGEN_ALL].rect.y < scene.hits[HIT_SETTING_LYRICS_HIDE_BAR].rect.y);
+    Rect builtin = scene.hits[HIT_SETTING_SOURCE_BUILTIN].rect;
+    CHECK(scene_hit(&scene, builtin.x + builtin.w * 0.5f, builtin.y + builtin.h * 0.5f) ==
+          HIT_SETTING_SOURCE_BUILTIN);
+    scene_activate(&scene, view, HIT_SETTING_SOURCE_BUILTIN);
+    app_snapshot_into(view);
+    CHECK(view->settings.rec_provider == 1);
+    app_initialize();
+    app_snapshot_into(view);
+    CHECK(view->settings.rec_provider == 1);
+    CHECK(app_set_rec_provider(0) && !app_set_rec_provider(3));
+    app_snapshot_into(view);
+    CHECK(view->settings.rec_provider == 0);
 
     CatalogItem p1 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij01", .title = "Playlist One"};
     CatalogItem p2 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij02", .title = "Playlist Two"};
@@ -3808,6 +4108,9 @@ int main(void) {
     const char *data_dir = mkdtemp(data_template);
     CHECK(data_dir != NULL);
     setenv("XDG_DATA_HOME", data_dir, 1);
+
+    // NOTE: Credentials live under the cache dir; isolate it so tests never use a real sign-in.
+    setenv("XDG_CACHE_HOME", data_dir, 1);
 #endif
     CHECK(platform_init());
     app_initialize();
@@ -3843,6 +4146,7 @@ int main(void) {
     test_sidebar_resize_and_collapse();
     test_recent_search_popup();
     test_wheel_settings();
+    test_view_zoom();
     test_artist_likes();
     test_optimistic_likes();
     test_playlist_add_feedback();

@@ -23,12 +23,18 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/recommend_rank.c
     ${repo}/src/core/player.c
     ${repo}/src/core/lyrics.c
+    ${repo}/src/core/lyrics_yaml.c
     ${repo}/src/core/friends.c
     ${repo}/src/core/shazam.c
     ${repo}/src/core/api.c
     ${repo}/src/core/api_catalog.c
     ${repo}/src/core/api_player.c
     ${repo}/src/core/api_radio.c
+    ${repo}/src/core/spotify_bridge.c
+    ${repo}/src/core/rec_provider.c
+    ${repo}/src/core/rec_provider_crawl.c
+    ${repo}/src/core/rec_crawl_playlists.c
+    ${repo}/src/core/rec_provider_station.c
     ${repo}/src/core/api_recommend.c
     ${repo}/src/core/api_playlist.c
     ${repo}/src/core/artwork.c
@@ -73,8 +79,8 @@ target_link_options(native_spotify_android PRIVATE -Wl,--gc-sections)
 set_target_properties(native_spotify_android PROPERTIES C_VISIBILITY_PRESET hidden)
 target_link_libraries(native_spotify_android PRIVATE m)
 
-set(FRIENDS_BRIDGE_LIB "${repo}/rust/friends_bridge/target/aarch64-linux-android/release/libfriends_bridge.a")
-if(EXISTS "${FRIENDS_BRIDGE_LIB}")
-    target_compile_definitions(native_spotify_android PRIVATE HAVE_FRIENDS_BRIDGE=1)
-    target_link_libraries(native_spotify_android PRIVATE "${FRIENDS_BRIDGE_LIB}" dl)
+set(SPOTIFY_BRIDGE_LIB "${repo}/rust/spotify_bridge/target/aarch64-linux-android/release/libspotify_bridge.a")
+if(EXISTS "${SPOTIFY_BRIDGE_LIB}")
+    target_compile_definitions(native_spotify_android PRIVATE HAVE_SPOTIFY_BRIDGE=1)
+    target_link_libraries(native_spotify_android PRIVATE "${SPOTIFY_BRIDGE_LIB}" dl)
 endif()

@@ -12,12 +12,15 @@ Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linu
 - **Library & playlists:** Browse Liked Songs, playlists, saved albums, followed artists, artist pages (with discography filters and liked-songs-by-artist), and albums. Sort and filter playlists, create or rename playlists you own, and add or remove tracks.
 - **Home & discovery:**
   - **Made for you:** Spotify's official **Discover Weekly** and **Release Radar** playlists.
-  - **Daily Mixes & Discover Mixes:** Generated locally from your recent listening.
+  - **Daily Mixes & Discover Mixes:** With Spotify radio (see below), your real Daily Mixes and top genre and mood mixes; otherwise generated locally from your recent listening.
   - **Recommended Songs & Suggested Playlists:** Refreshed individually or all at once in place from Home or Settings (without clearing existing shelves while loading).
 - **Mixtape Builder:** Pick up to 10 seed songs from search or recent/recommended tracks, choose style presets (*Balanced*, *Familiar*, *Explorer*, *Deep Cuts*), tune Discovery, Artist variety, Popularity, and Era sliders, apply advanced filters, preview tracks live, pin mixtapes to Home, or save them as Spotify playlists.
 - **Song Radio:** Generate song mixes using the shared C17 recommendation engine (`RecEngine`).
+- **Radio & mix sources:** Song radio, Daily/Discover mixes, Mixtapes and recommended songs gather candidates from a pluggable provider (`src/core/rec_provider.h`), then share one ranker, so sliders, artist caps and same-song limits behave the same everywhere. **Settings → Radio & mixes** chooses *Automatic* (default), *Built-in* or *Spotify*:
+  - *Built-in* rebuilds Spotify's playlist co-occurrence signal on demand from public playlists, skipping incoherent (keyword-stuffed) playlists and matching artists by ID, never by song title.
+  - *Spotify* uses Spotify's own personalized radio stations through the optional bridge (same sign-in as Listening Activity), and opens Spotify-owned playlists such as Daily Mix that the public Web API refuses. Any failure or thin result falls back to the built-in engine.
 - **Playback, queue & synced lyrics:** Play/pause, skip, shuffle, repeat, seeking, volume, queue management, Spotify Connect device switching, and synced lyrics via [LRCLIB](https://lrclib.net/).
-- **Listening Activity (Friend Activity):** See what your friends are playing in real time via Spotify's `listening-activity/v1` feed and Dealer push subscriptions (automatically subscribed when opened and unsubscribed when closed), backed by an optional Rust FFI bridge (`rust/friends_bridge`, using `librespot-core`). Supports direct playback, opening albums, playlists, artists, and profiles, a separate opt-in Spotify sign-in stored in the OS credential store, and disconnecting with confirmation in **Settings → Social**.
+- **Listening Activity (Friend Activity):** See what your friends are playing in real time via Spotify's `listening-activity/v1` feed and Dealer push subscriptions (automatically subscribed when opened and unsubscribed when closed), backed by an optional Rust FFI bridge (`rust/spotify_bridge`, using `librespot-core`). Supports direct playback, opening albums, playlists, artists, and profiles, a separate opt-in Spotify sign-in stored in the OS credential store (shared with Spotify radio), and disconnecting with confirmation in **Settings → Spotify connection**.
 - **OAuth PKCE sign-in:** Browser-based login with your own Spotify Client ID and no client secret. Windows and Android use the OS credential store; Linux uses mode `0600` owner-only files.
 
 ---
@@ -28,6 +31,7 @@ Native Spotify shares a single C17 core (`src/core/`) across **Windows**, **Linu
 - **Flexible workspace:** Resizable side panels (Queue, Lyrics, and Listening Activity with hover play controls and skeleton loading), collapsible library with persisted layout, and a detachable mini player.
 - **Local audio playback:** Plays locally via [Spotify Soloist](https://developer.spotify.com/documentation/soloist) (downloaded on demand, no official Spotify app needed open).
 - **System integration & shortcuts:** Windows SMTC and Linux MPRIS media controls, plus keyboard navigation (`Ctrl+L` search, `Space` play/pause, `Tab`/`Shift+Tab` focus, `Escape` dismiss).
+- **Display scaling & zoom:** The interface follows the display scale (per-monitor DPI on Windows; `Xft.dpi` and `GDK_SCALE` on Linux) and does not grow with the window size. `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl` + mouse wheel) zoom from 50% to 300% in the same steps as Spotify's desktop app. Zoom in stops when the window would drop below a 720 × 520 logical viewport. The zoom is saved as `zoom_percent` in `settings.json`.
 
 ---
 

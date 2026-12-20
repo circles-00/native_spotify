@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +57,19 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted
     var libraryQuery by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var createOpen by remember { mutableStateOf(false) }
+
+    if (createOpen) {
+        CreatePlaylistDialog(
+            title = "Create playlist",
+            confirmLabel = "Create",
+            onConfirm = { name ->
+                Core.playlistCreate(name)
+                createOpen = false
+            },
+            onDismiss = { createOpen = false },
+        )
+    }
 
     LaunchedEffect(section) {
         if (section != LIBRARY_PLAYLISTS) {
@@ -101,26 +116,39 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
             }
 
             if (section == LIBRARY_PLAYLISTS) {
-                IconButton(
-                    onClick = {
-                        if (searchOpen) {
-                            searchOpen = false
-                            if (libraryQuery.isNotEmpty()) {
-                                libraryQuery = ""
-                                Core.libraryFilter("")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { createOpen = true },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = "Create playlist",
+                            tint = Palette.text,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (searchOpen) {
+                                searchOpen = false
+                                if (libraryQuery.isNotEmpty()) {
+                                    libraryQuery = ""
+                                    Core.libraryFilter("")
+                                }
+                            } else {
+                                searchOpen = true
                             }
-                        } else {
-                            searchOpen = true
-                        }
-                    },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
-                        contentDescription = if (searchOpen) "Close search" else "Search library",
-                        tint = if (searchOpen || libraryQuery.isNotEmpty()) Palette.text else Palette.muted,
-                        modifier = Modifier.size(20.dp),
-                    )
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = if (searchOpen) "Close search" else "Search library",
+                            tint = if (searchOpen || libraryQuery.isNotEmpty()) Palette.text else Palette.muted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }

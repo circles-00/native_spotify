@@ -107,27 +107,34 @@ cmake --build build-windows --target package
 
 Cross-compilation checks the build, not Windows runtime behavior or performance.
 
-## Listening Activity bridge (optional)
+## Spotify bridge (optional)
 
-Listening Activity is powered by a small Rust FFI static library in `rust/friends_bridge/` (`librespot-core`, `librespot-protocol`, `tokio`, `reqwest` with `rustls-tls-webpki-roots`). Both the desktop and Android CMake builds automatically detect and link the compiled static library when present (`HAVE_FRIENDS_BRIDGE=1`), and cleanly omit Listening Activity if it has not been built.
+Listening Activity and Spotify radio (stations, Daily Mixes, Spotify-owned playlists) are powered by a small Rust FFI static library in `rust/spotify_bridge/` (`librespot-core`, `librespot-protocol`, `tokio`, `reqwest` with `rustls-tls-webpki-roots`). Both the desktop and Android CMake builds automatically detect and link the compiled static library when present (`HAVE_SPOTIFY_BRIDGE=1`), and cleanly omit both features if it has not been built: radio and mixes then always use the built-in engine. The CMake option is `ENABLE_SPOTIFY_BRIDGE` (renamed from `ENABLE_FRIENDS_BRIDGE`); rebuild the library after pulling, since its file name changed to `libspotify_bridge.a`.
 
 Build the bridge for your target before running CMake/Gradle:
 
 ```sh
 # Linux (x64)
-(cd rust/friends_bridge && cargo build --release)
+(cd rust/spotify_bridge && cargo build --release)
 
 # Windows (x64, MSVC or GNU)
-(cd rust/friends_bridge && cargo build --release --target x86_64-pc-windows-gnu)
+(cd rust/spotify_bridge && cargo build --release --target x86_64-pc-windows-gnu)
 
 # Android (ARM64, using Android NDK 27 clang)
-(cd rust/friends_bridge && \
+(cd rust/spotify_bridge && \
   CC_aarch64_linux_android=$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang \
   CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang \
   cargo build --release --target aarch64-linux-android)
 ```
 
-Listening Activity uses a separate Spotify OAuth session (redirect URI `http://127.0.0.1:8898/login`) serialized in memory and persisted through the platform's credential store (`platform_secret_save`/`platform_secret_load`), never as plaintext on Windows or Android.
+Distribution builds of `rustc` (for example Arch's `rust` package) cannot use the official
+`aarch64-linux-android` standard library, even at the same version: rustc rejects crates whose embedded
+version label differs. Use `rustup target add aarch64-linux-android`, or install the official standalone
+toolchain (`rustc`, `cargo`, `rust-std` for the host and for `aarch64-linux-android` from
+static.rust-lang.org, each via its `install.sh --prefix=...`) and run that toolchain's `cargo` for the
+Android build. Keep it outside `/tmp`, which is cleared on reboot.
+
+The bridge uses a separate Spotify OAuth session (redirect URI `http://127.0.0.1:8898/login`) serialized in memory and persisted through the platform's credential store (`platform_secret_save`/`platform_secret_load`), never as plaintext on Windows or Android.
 
 ## Android
 

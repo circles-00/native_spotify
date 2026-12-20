@@ -132,6 +132,29 @@ bool catalog_track_has_artist(const CatalogItem *item, const char *id) {
     return false;
 }
 
+unsigned catalog_parse_tracks_batch(const char *json, CatalogItem *out, unsigned limit) {
+    yyjson_doc *doc = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *tracks = yyjson_obj_get(yyjson_doc_get_root(doc), "tracks");
+    unsigned count = 0;
+    size_t index;
+    size_t max;
+    yyjson_val *track;
+
+    // NOTE: Unknown IDs come back as null entries; they are skipped.
+    yyjson_arr_foreach(tracks, index, max, track) {
+        if (count >= limit) {
+            break;
+        }
+
+        if (yyjson_is_obj(track) && catalog_item_parse(track, ITEM_TRACK, &out[count])) {
+            ++count;
+        }
+    }
+
+    yyjson_doc_free(doc);
+    return count;
+}
+
 bool recent_albums_parse(const char *json, BrowsePage *page) {
     yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
 

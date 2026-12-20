@@ -38,6 +38,8 @@
 
 #define DARK_BLACK 0x000000u
 #define DARK_SCRIM 0xa8000000u
+#define DARK_GLASS 0xa018161eu
+#define DARK_GLASS_EDGE 0x26ffffffu
 #define DARK_DANGER 0xd63649u
 #define DARK_DANGER_HOVER 0xe84a5eu
 #define DARK_REMOVE_HOVER 0xdc2626u

@@ -3,7 +3,7 @@
 
 #include "scene.h"
 
-typedef enum { UI_CURSOR_ARROW, UI_CURSOR_HAND, UI_CURSOR_IBEAM, UI_CURSOR_RESIZE } UiCursor;
+typedef enum { UI_CURSOR_ARROW, UI_CURSOR_HAND, UI_CURSOR_IBEAM, UI_CURSOR_RESIZE, UI_CURSOR_NONE } UiCursor;
 
 typedef enum {
     UI_SHORTCUT_NONE,
@@ -21,6 +21,7 @@ typedef struct {
     bool pointer_inside;
     float pointer_x;
     float pointer_y;
+    int zoom_percent;
 } UiController;
 
 void ui_controller_init(UiController *controller, uint64_t now);
@@ -38,6 +39,8 @@ void ui_controller_leave(UiController *controller, uint64_t now);
 bool ui_controller_press(UiController *controller, float x, float y, uint64_t now);
 void ui_controller_release(UiController *controller, float x, float y, uint64_t now);
 void ui_controller_context_press(UiController *controller, float x, float y);
+bool ui_controller_zoom(UiController *controller, int direction);
+int ui_controller_zoom_percent(const UiController *controller);
 UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool ctrl);
 bool ui_controller_copy(UiController *controller, char *out, size_t capacity, bool cut);
 bool ui_controller_key(UiController *controller, SceneKey key, bool shift, uint64_t now);

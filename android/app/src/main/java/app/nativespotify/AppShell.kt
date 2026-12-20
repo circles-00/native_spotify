@@ -423,7 +423,14 @@ internal fun ComponentActivity.Shell(
                                 list = homeList,
                                 openLiked = { push(Destination("Collection", "browse:${BuildConfig.BROWSE_SAVED_TRACKS}")) },
                                 open = ::openItem,
-                                openMix = { push(Destination("Collection", "radio", it.json)) },
+                                // NOTE: Spotify's own mixes are playlists; built-in mixes are seed radios.
+                                openMix = {
+                                    if (it.kind == BuildConfig.ITEM_PLAYLIST) {
+                                        openItem(it)
+                                    } else {
+                                        push(Destination("Collection", "radio", it.json))
+                                    }
+                                },
                                 openTab = ::selectTab,
                                 openMixtape = { navigate("Mixtape") },
                                 openCustomMix = { index ->

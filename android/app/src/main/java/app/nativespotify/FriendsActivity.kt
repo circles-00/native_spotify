@@ -1,5 +1,12 @@
 package app.nativespotify
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,11 +64,48 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
 @Composable
-internal fun EqualizerBars(color: Color, modifier: Modifier = Modifier.size(12.dp)) {
+internal fun EqualizerBars(
+    color: Color,
+    modifier: Modifier = Modifier.size(12.dp),
+    phaseIndex: Int = 0,
+) {
+    val transition = rememberInfiniteTransition(label = "friendEqualizer")
+    val seed = ((phaseIndex % 7) + 7) % 7
+    val h0 by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 390, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset((seed * 73) % 390),
+        ),
+        label = "eqBar0",
+    )
+    val h1 by transition.animateFloat(
+        initialValue = 0.34f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 470, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset((170 + seed * 91) % 470),
+        ),
+        label = "eqBar1",
+    )
+    val h2 by transition.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.86f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 530, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset((310 + seed * 67) % 530),
+        ),
+        label = "eqBar2",
+    )
+
     Canvas(modifier) {
         val barWidth = size.width * 0.22f
         val gap = (size.width - barWidth * 3f) / 2f
-        val heights = floatArrayOf(0.55f, 1.0f, 0.72f)
+        val heights = floatArrayOf(h0, h1, h2)
         val radius = CornerRadius(barWidth * 0.45f, barWidth * 0.45f)
 
         for (i in 0 until 3) {
@@ -381,7 +426,11 @@ internal fun FriendsDrawerSection(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 if (friend.isPlaying) {
-                                    EqualizerBars(color = Palette.accent, modifier = Modifier.size(10.dp))
+                                    EqualizerBars(
+                                        color = Palette.accent,
+                                        modifier = Modifier.size(10.dp),
+                                        phaseIndex = index,
+                                    )
                                 }
                                 Text(
                                     friend.trackName.ifBlank { "Listening" },
@@ -468,7 +517,11 @@ internal fun FriendActivitySheet(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         if (friend.isPlaying) {
-                            EqualizerBars(color = Palette.accent, modifier = Modifier.size(11.dp))
+                            EqualizerBars(
+                                color = Palette.accent,
+                                modifier = Modifier.size(11.dp),
+                                phaseIndex = friend.userName.hashCode(),
+                            )
                         }
                         Text(
                             if (friend.isPlaying) "Listening now" else friend.age.ifBlank { "Recently active" },
@@ -652,11 +705,12 @@ internal fun FriendsDisconnectDialog(
         titleContentColor = Palette.text,
         textContentColor = Palette.muted,
         title = {
-            Text("Disconnect listening activity?", style = MaterialTheme.typography.titleMedium)
+            Text("Disconnect Spotify?", style = MaterialTheme.typography.titleMedium)
         },
         text = {
             Text(
-                "This removes your stored listening activity session on this device. You can reconnect any time.",
+                "Listening activity and Spotify radio stop until you sign in again. Radio and mixes use the " +
+                    "built-in engine meanwhile.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         },

@@ -55,6 +55,7 @@ static inline RECT bounds(const WindowsCanvas *backend, Rect rect) {
 void win32_occlude_text(WindowsCanvas *backend, Rect rect, float radius);
 void win32_text(void *context, const char *value, Rect rect, float size, unsigned style, Color value_color);
 float win32_measure(void *context, const char *value, float size);
+float win32_measure_bold(void *context, const char *value, float size);
 void win32_clear_fonts(WindowsCanvas *backend);
 void win32_discard_text(WindowsCanvas *backend);
 bool win32_retain(void *context, Rect rect);

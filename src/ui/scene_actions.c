@@ -321,7 +321,7 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
 
             if (shelf == 0) {
                 scene_open_custom_mix(scene, card_index % HOME_SHELF_COLUMNS, item);
-            } else if (shelf == 1 || shelf == 2) {
+            } else if ((shelf == 1 || shelf == 2) && item->kind != ITEM_PLAYLIST) {
                 scene_open_song_radio(scene, item);
             } else if (item->kind == ITEM_TRACK) {
                 app_play_track(item);

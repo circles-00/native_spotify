@@ -178,6 +178,14 @@ bool platform_sha256(const char *text, unsigned char out[32]) {
 
 bool platform_http(const char *method, const char *url, const char *token, const char *body, bool form,
                    HttpResponse *response) {
+    return platform_http_timed(method, url, token, body, form, 0, response);
+}
+
+bool platform_http_timed(const char *method, const char *url, const char *token, const char *body, bool form,
+                         unsigned timeout_ms, HttpResponse *response) {
+    // NOTE: The Kotlin host owns connection timeouts; a per-request cap is not plumbed through yet.
+    (void)timeout_ms;
+
     JNIEnv *env = android_env();
 
     if (!env) {

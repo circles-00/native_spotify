@@ -59,7 +59,12 @@ internal fun DeviceSheet(core: CoreState, setupReady: Boolean, openSetup: () -> 
         onDispose { Core.devicesVisible(false) }
     }
 
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = state, containerColor = Palette.sheet) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = state,
+        containerColor = Palette.sheet,
+        contentColor = Palette.text,
+    ) {
         LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Palette.tile).padding(16.dp)) {

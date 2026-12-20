@@ -47,6 +47,26 @@ void ui_controller_init(UiController *controller, uint64_t now) {
     controller->list_revision = 0;
     controller->last_home = controller->scene.home;
     controller->scene.last_ms = now;
+    controller->zoom_percent = app_zoom_percent();
+}
+
+// direction > 0 zooms in, < 0 zooms out and 0 restores 100%. Returns true when
+// the zoom changed, so the platform must recompute the logical viewport.
+bool ui_controller_zoom(UiController *controller, int direction) {
+    int next = scene_zoom_step(controller->zoom_percent, direction);
+
+    if (next == controller->zoom_percent) {
+        return false;
+    }
+
+    controller->zoom_percent = next;
+    app_set_zoom_percent(next);
+
+    return true;
+}
+
+int ui_controller_zoom_percent(const UiController *controller) {
+    return controller->zoom_percent;
 }
 
 void ui_controller_destroy(UiController *controller) {
@@ -73,6 +93,15 @@ bool ui_controller_is_editing(const UiController *controller) {
 }
 
 UiCursor ui_controller_cursor(const UiController *controller) {
+    const Scene *scene = &controller->scene;
+    bool chrome_hidden = scene->lyrics_fullscreen && scene->lyrics_hide_bar_enabled &&
+                         scene->player_bar_reveal <= 0.0f && scene->player_bar_hide_at == 0 &&
+                         scene->dragging == HIT_NONE;
+
+    if (chrome_hidden) {
+        return UI_CURSOR_NONE;
+    }
+
     if (scene_resize_hit(controller->scene.dragging) || scene_resize_hit(controller->scene.hot)) {
         return UI_CURSOR_RESIZE;
     }
@@ -95,6 +124,9 @@ static void remember_pointer(UiController *controller, float x, float y) {
     controller->pointer_inside = true;
     controller->pointer_x = x;
     controller->pointer_y = y;
+    controller->scene.pointer_inside = true;
+    controller->scene.pointer_x = x;
+    controller->scene.pointer_y = y;
     controller->scene.keyboard_focus = false;
 }
 
@@ -192,10 +224,30 @@ void ui_controller_wheel(UiController *controller, float x, float y, float notch
 
 bool ui_controller_motion(UiController *controller, float x, float y, uint64_t now, bool *cursor_changed) {
     Scene *scene = &controller->scene;
+    UiCursor cursor_before = ui_controller_cursor(controller);
     HitId target = scene_hit(scene, x, y);
     bool hot_changed = scene->hot != target;
     bool changed = hot_changed || scene->dragging != HIT_NONE || scene->keyboard_focus;
     remember_pointer(controller, x, y);
+
+    if (scene->lyrics_fullscreen && scene->lyrics_hide_bar_enabled) {
+        bool over_controls = scene_contains(scene->lyrics_controls, x, y);
+        bool over_header = y < 56.0f;
+        bool over_chrome = scene->player_bar_reveal > 0.05f && (over_controls || over_header);
+
+        if (scene->player_bar_reveal < 1.0f || scene->player_bar_hover != over_chrome) {
+            changed = true;
+        }
+
+        scene->player_bar_hover = over_chrome;
+        scene->player_bar_hide_at = over_chrome ? 0 : now + LYRICS_CHROME_IDLE_MS;
+
+        if (!scene->animating) {
+            scene->last_ms = now;
+        }
+
+        scene->animating = true;
+    }
 
     if (scene->dragging != HIT_NONE) {
         scene_pointer_motion(scene, x, y);
@@ -203,16 +255,45 @@ bool ui_controller_motion(UiController *controller, float x, float y, uint64_t n
 
     scene_hover(scene, target, now);
 
+    if (scene->lyrics_fullscreen) {
+        float volume_target = scene_lyrics_volume_wanted(scene) ? 1.0f : 0.0f;
+
+        if (scene->lyrics_volume_open != volume_target) {
+            if (!scene->animating) {
+                scene->last_ms = now;
+            }
+
+            scene->animating = true;
+            changed = true;
+        }
+    }
+
     if (cursor_changed) {
-        *cursor_changed = hot_changed;
+        *cursor_changed = hot_changed || cursor_before != ui_controller_cursor(controller);
     }
 
     return changed;
 }
 
 void ui_controller_leave(UiController *controller, uint64_t now) {
+    Scene *scene = &controller->scene;
     controller->pointer_inside = false;
-    scene_hover(&controller->scene, HIT_NONE, now);
+    scene->pointer_inside = false;
+    scene->player_bar_hover = false;
+
+    if (scene->lyrics_fullscreen && scene->lyrics_hide_bar_enabled && scene->player_bar_reveal > 0.0f) {
+        if (scene->player_bar_hide_at == 0) {
+            scene->player_bar_hide_at = now + 650;
+        }
+
+        if (!scene->animating) {
+            scene->last_ms = now;
+        }
+
+        scene->animating = true;
+    }
+
+    scene_hover(scene, HIT_NONE, now);
 }
 
 bool ui_controller_press(UiController *controller, float x, float y, uint64_t now) {
@@ -254,15 +335,27 @@ void ui_controller_context_press(UiController *controller, float x, float y) {
 }
 
 UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool ctrl) {
-    if (!ctrl) {
-        return UI_SHORTCUT_NONE;
-    }
-
     if (key >= 'A' && key <= 'Z') {
         key = (char)(key - 'A' + 'a');
     }
 
     Scene *scene = &controller->scene;
+
+    if (!ctrl) {
+        if (key == 'f' && !ui_controller_is_editing(controller) && !scene->login_screen &&
+            !scene->intro_screen && !scene->setup_popup && !scene->menu.open && !scene->confirm_remove_open &&
+            !scene->playlist_picker_open && !scene->add_song_open && scene->panel == PANEL_LYRICS) {
+            View *view = controller_snapshot(controller);
+
+            if (view) {
+                scene_activate(scene, view, HIT_LYRICS_FULLSCREEN);
+            }
+
+            return UI_SHORTCUT_HANDLED;
+        }
+
+        return UI_SHORTCUT_NONE;
+    }
 
     if (key == 'l') {
         if (!scene->login_screen && !scene->lyrics_fullscreen) {

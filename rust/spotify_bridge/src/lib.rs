@@ -42,6 +42,8 @@ use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
+mod stations;
+
 const OAUTH_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
 const OAUTH_REDIRECT_URI: &str = "http://127.0.0.1:8898/login";
 const OAUTH_LISTEN_ADDR: &str = "127.0.0.1:8898";
@@ -162,7 +164,7 @@ fn state() -> Result<&'static Mutex<BridgeState>, String> {
 
     STATE
         .get()
-        .ok_or_else(|| "Failed to initialize friends bridge state".to_string())
+        .ok_or_else(|| "Failed to initialize Spotify bridge state".to_string())
 }
 
 fn cstr_to_string(ptr: *const c_char) -> Option<String> {
@@ -1234,7 +1236,7 @@ fn fetch_listening_activity(
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_cleanup_legacy_dir(dir: *const c_char) {
+pub extern "C" fn spotify_bridge_cleanup_legacy_dir(dir: *const c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(path_str) = cstr_to_string(dir) {
             let path = PathBuf::from(path_str);
@@ -1246,7 +1248,7 @@ pub extern "C" fn friends_bridge_cleanup_legacy_dir(dir: *const c_char) {
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_set_open_url(callback: Option<OpenUrlCallback>) {
+pub extern "C" fn spotify_bridge_set_open_url(callback: Option<OpenUrlCallback>) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Ok(mut guard) = OPEN_URL_CB.lock() {
             *guard = callback;
@@ -1255,7 +1257,7 @@ pub extern "C" fn friends_bridge_set_open_url(callback: Option<OpenUrlCallback>)
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_set_notify(callback: Option<NotifyCallback>) {
+pub extern "C" fn spotify_bridge_set_notify(callback: Option<NotifyCallback>) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Ok(mutex) = state() {
             if let Ok(guard) = mutex.lock() {
@@ -1268,17 +1270,17 @@ pub extern "C" fn friends_bridge_set_notify(callback: Option<NotifyCallback>) {
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_has_update() -> c_int {
+pub extern "C" fn spotify_bridge_has_update() -> c_int {
     i32::from(DIRTY.load(Ordering::Acquire))
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_is_connected() -> c_int {
+pub extern "C" fn spotify_bridge_is_connected() -> c_int {
     i32::from(CONNECTED.load(Ordering::Acquire))
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_connect_stored(
+pub extern "C" fn spotify_bridge_connect_stored(
     creds_json: *const c_char,
     error_out: *mut c_char,
     error_capacity: usize,
@@ -1300,7 +1302,7 @@ pub extern "C" fn friends_bridge_connect_stored(
         let mut guard = match mutex.lock() {
             Ok(g) => g,
             Err(_) => {
-                write_c_buffer(error_out, error_capacity, "Friends bridge lock poisoned");
+                write_c_buffer(error_out, error_capacity, "Spotify bridge lock poisoned");
                 return -1;
             }
         };
@@ -1330,13 +1332,13 @@ pub extern "C" fn friends_bridge_connect_stored(
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_cancel_login() {
+pub extern "C" fn spotify_bridge_cancel_login() {
     LOGIN_CANCELLED.store(true, Ordering::Release);
     login_notify().notify_waiters();
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_login(
+pub extern "C" fn spotify_bridge_login(
     creds_out: *mut *mut c_char,
     error_out: *mut c_char,
     error_capacity: usize,
@@ -1359,7 +1361,7 @@ pub extern "C" fn friends_bridge_login(
         let runtime = match mutex.lock() {
             Ok(g) => g.runtime.clone(),
             Err(_) => {
-                write_c_buffer(error_out, error_capacity, "Friends bridge lock poisoned");
+                write_c_buffer(error_out, error_capacity, "Spotify bridge lock poisoned");
                 return -1;
             }
         };
@@ -1401,7 +1403,7 @@ pub extern "C" fn friends_bridge_login(
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_fetch(
+pub extern "C" fn spotify_bridge_fetch(
     json_out: *mut *mut c_char,
     error_out: *mut c_char,
     error_capacity: usize,
@@ -1427,7 +1429,7 @@ pub extern "C" fn friends_bridge_fetch(
         let mut guard = match mutex.lock() {
             Ok(g) => g,
             Err(_) => {
-                write_c_buffer(error_out, error_capacity, "Friends bridge lock poisoned");
+                write_c_buffer(error_out, error_capacity, "Spotify bridge lock poisoned");
                 return -1;
             }
         };
@@ -1475,7 +1477,7 @@ pub extern "C" fn friends_bridge_fetch(
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_unsubscribe() -> c_int {
+pub extern "C" fn spotify_bridge_unsubscribe() -> c_int {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let Ok(mutex) = state() else {
             return -1;
@@ -1502,7 +1504,7 @@ pub extern "C" fn friends_bridge_unsubscribe() -> c_int {
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_logout() -> c_int {
+pub extern "C" fn spotify_bridge_logout() -> c_int {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let Ok(mutex) = state() else {
             return -1;
@@ -1542,7 +1544,7 @@ pub extern "C" fn friends_bridge_logout() -> c_int {
 }
 
 #[no_mangle]
-pub extern "C" fn friends_bridge_free_string(ptr: *mut c_char) {
+pub extern "C" fn spotify_bridge_free_string(ptr: *mut c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if !ptr.is_null() {
             unsafe {

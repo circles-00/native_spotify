@@ -14,11 +14,13 @@ typedef struct {
     cairo_surface_t *buffer;
     XIC input;
     Atom clipboard, utf8, targets, paste, key_paste, close;
-    Cursor hand, caret, resize;
+    Cursor hand, caret, resize, blank;
+    UiCursor applied_cursor;
     bool focused, input_active, visible;
     bool lyrics_fullscreen;
     bool space_down;
     int width, height;
+    float display_scale;
     char clipboard_text[SEARCH_CAPACITY];
     size_t clipboard_size;
     UiController controller;
@@ -37,6 +39,7 @@ typedef struct {
 } NativeWindow;
 
 uint64_t linux_milliseconds(void);
+float linux_view_scale(const NativeWindow *window);
 void linux_input_focus(NativeWindow *window);
 void linux_apply_cursor(NativeWindow *window);
 bool linux_mapped_key(KeySym symbol, SceneKey *mapped);

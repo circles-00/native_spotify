@@ -142,15 +142,26 @@ static void text(void *context, const char *value, Rect rect, float size, unsign
     pango_cairo_show_layout(backend->paint, backend->layout);
 }
 
-static float measure(void *context, const char *value, float size) {
+static float measure_font(void *context, const char *value, float size, bool bold) {
     if (!value || !value[0] || size <= 0.0f) {
         return 0.0f;
     }
 
     LinuxCanvas *backend = context;
-    pango_font_description_set_absolute_size(backend->fonts[0], size * PANGO_SCALE);
-    pango_layout_set_font_description(backend->layout, backend->fonts[0]);
+    PangoFontDescription *font = backend->fonts[bold ? 1 : 0];
+    pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
+    pango_layout_set_font_description(backend->layout, font);
     pango_layout_set_text(backend->layout, value, -1);
+
+    if (size >= 18.0f && bold) {
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_letter_spacing_new((int)(-0.018f * size * PANGO_SCALE)));
+        pango_layout_set_attributes(backend->layout, attrs);
+        pango_attr_list_unref(attrs);
+    } else {
+        pango_layout_set_attributes(backend->layout, NULL);
+    }
+
     pango_layout_set_width(backend->layout, -1);
     pango_layout_set_height(backend->layout, -1);
     pango_layout_set_single_paragraph_mode(backend->layout, TRUE);
@@ -160,6 +171,14 @@ static float measure(void *context, const char *value, float size) {
     PangoRectangle logical;
     pango_layout_get_extents(backend->layout, NULL, &logical);
     return (float)((double)logical.width / PANGO_SCALE);
+}
+
+static float measure(void *context, const char *value, float size) {
+    return measure_font(context, value, size, false);
+}
+
+static float measure_bold(void *context, const char *value, float size) {
+    return measure_font(context, value, size, true);
 }
 
 static void path(void *context, const Point *points, unsigned count, bool closed, bool fill, float width,
@@ -347,7 +366,7 @@ void linux_canvas_begin(LinuxCanvas *backend, cairo_t *paint, Canvas *canvas) {
     }
 
     *canvas = (Canvas){backend, box,  gradient, text,   path,   ellipse, measure,
-                       image,   clip, unclip,   retain, replay, release};
+                       image,   clip, unclip,   retain, replay, release, measure_bold};
 }
 
 void linux_canvas_end(LinuxCanvas *backend) {

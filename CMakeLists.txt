@@ -4,7 +4,7 @@ project(native_spotify VERSION 0.20.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 option(ENABLE_SANITIZERS "Enable address/undefined sanitizers" OFF)
-option(ENABLE_FRIENDS_BRIDGE "Enable librespot Rust FFI Friend Activity bridge" ON)
+option(ENABLE_SPOTIFY_BRIDGE "Enable the librespot Rust bridge (Listening Activity, Spotify radio)" ON)
 
 add_library(yyjson STATIC vendor/yyjson/yyjson.c)
 target_include_directories(yyjson PUBLIC vendor/yyjson)
@@ -24,12 +24,18 @@ add_library(core STATIC
   src/core/recommend_rank.c
   src/core/player.c
   src/core/lyrics.c
+  src/core/lyrics_yaml.c
   src/core/friends.c
   src/core/shazam.c
   src/core/api.c
   src/core/api_catalog.c
   src/core/api_player.c
   src/core/api_radio.c
+  src/core/spotify_bridge.c
+  src/core/rec_provider.c
+  src/core/rec_provider_crawl.c
+  src/core/rec_crawl_playlists.c
+  src/core/rec_provider_station.c
   src/core/api_recommend.c
   src/core/api_playlist.c
   src/core/artwork.c
@@ -142,22 +148,22 @@ if(WIN32)
   target_compile_definitions(core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0a00)
   target_link_libraries(core PUBLIC winhttp bcrypt advapi32 shell32 ws2_32 ole32 windowscodecs uuid)
 
-  if(ENABLE_FRIENDS_BRIDGE)
-    set(FRIENDS_BRIDGE_WIN_GNU_LIB
-        "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/x86_64-pc-windows-gnu/release/libfriends_bridge.a")
-    set(FRIENDS_BRIDGE_WIN_MSVC_LIB
-        "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/release/friends_bridge.lib")
+  if(ENABLE_SPOTIFY_BRIDGE)
+    set(SPOTIFY_BRIDGE_WIN_GNU_LIB
+        "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/target/x86_64-pc-windows-gnu/release/libspotify_bridge.a")
+    set(SPOTIFY_BRIDGE_WIN_MSVC_LIB
+        "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/target/release/spotify_bridge.lib")
 
-    if(EXISTS "${FRIENDS_BRIDGE_WIN_GNU_LIB}")
-      target_compile_definitions(core PRIVATE HAVE_FRIENDS_BRIDGE=1)
+    if(EXISTS "${SPOTIFY_BRIDGE_WIN_GNU_LIB}")
+      target_compile_definitions(core PRIVATE HAVE_SPOTIFY_BRIDGE=1)
       target_link_libraries(core PUBLIC
-        "${FRIENDS_BRIDGE_WIN_GNU_LIB}"
+        "${SPOTIFY_BRIDGE_WIN_GNU_LIB}"
         unwind crypt32 secur32 ncrypt ntdll userenv iphlpapi powrprof psapi pdh netapi32 oleaut32 propsys
       )
-    elseif(EXISTS "${FRIENDS_BRIDGE_WIN_MSVC_LIB}")
-      target_compile_definitions(core PRIVATE HAVE_FRIENDS_BRIDGE=1)
+    elseif(EXISTS "${SPOTIFY_BRIDGE_WIN_MSVC_LIB}")
+      target_compile_definitions(core PRIVATE HAVE_SPOTIFY_BRIDGE=1)
       target_link_libraries(core PUBLIC
-        "${FRIENDS_BRIDGE_WIN_MSVC_LIB}"
+        "${SPOTIFY_BRIDGE_WIN_MSVC_LIB}"
         crypt32 secur32 ncrypt ntdll userenv iphlpapi powrprof psapi pdh netapi32 oleaut32 propsys
       )
     endif()
@@ -219,25 +225,25 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(core PUBLIC PkgConfig::WEBP)
   endif()
 
-  if(ENABLE_FRIENDS_BRIDGE)
+  if(ENABLE_SPOTIFY_BRIDGE)
     find_program(CARGO_EXECUTABLE NAMES cargo)
-    set(FRIENDS_BRIDGE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/Cargo.toml")
-    set(FRIENDS_BRIDGE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/target/release/libfriends_bridge.a")
+    set(SPOTIFY_BRIDGE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/Cargo.toml")
+    set(SPOTIFY_BRIDGE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/target/release/libspotify_bridge.a")
 
-    if(CARGO_EXECUTABLE AND EXISTS "${FRIENDS_BRIDGE_MANIFEST}")
+    if(CARGO_EXECUTABLE AND EXISTS "${SPOTIFY_BRIDGE_MANIFEST}")
       add_custom_command(
-        OUTPUT "${FRIENDS_BRIDGE_LIB}"
-        COMMAND "${CARGO_EXECUTABLE}" build --release --locked --manifest-path "${FRIENDS_BRIDGE_MANIFEST}"
+        OUTPUT "${SPOTIFY_BRIDGE_LIB}"
+        COMMAND "${CARGO_EXECUTABLE}" build --release --locked --manifest-path "${SPOTIFY_BRIDGE_MANIFEST}"
         DEPENDS
-          "${FRIENDS_BRIDGE_MANIFEST}"
-          "${CMAKE_CURRENT_SOURCE_DIR}/rust/friends_bridge/src/lib.rs"
-        COMMENT "Building Rust librespot friends_bridge static library"
+          "${SPOTIFY_BRIDGE_MANIFEST}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/rust/spotify_bridge/src/lib.rs"
+        COMMENT "Building Rust librespot spotify_bridge static library"
         VERBATIM
       )
-      add_custom_target(friends_bridge_build DEPENDS "${FRIENDS_BRIDGE_LIB}")
-      add_dependencies(core friends_bridge_build)
-      target_compile_definitions(core PRIVATE HAVE_FRIENDS_BRIDGE=1)
-      target_link_libraries(core PUBLIC "${FRIENDS_BRIDGE_LIB}" ${CMAKE_DL_LIBS} m)
+      add_custom_target(spotify_bridge_build DEPENDS "${SPOTIFY_BRIDGE_LIB}")
+      add_dependencies(core spotify_bridge_build)
+      target_compile_definitions(core PRIVATE HAVE_SPOTIFY_BRIDGE=1)
+      target_link_libraries(core PUBLIC "${SPOTIFY_BRIDGE_LIB}" ${CMAKE_DL_LIBS} m)
     endif()
   endif()
 

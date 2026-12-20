@@ -143,7 +143,10 @@ static void draw_caption(HWND hwnd, Canvas *canvas) {
 }
 
 static float client_scale(RECT client, UINT dpi) {
-    return scene_view_scale((float)client.right, (float)client.bottom, (float)dpi / 96);
+    WindowState *main_window = win32_window_state();
+
+    return scene_view_scale((float)client.right, (float)client.bottom, (float)dpi / 96,
+                            ui_controller_zoom_percent(&main_window->controller));
 }
 
 void win32_layout(void) {
@@ -228,8 +231,16 @@ void win32_paint(HWND hwnd) {
         main_window->timer_active = false;
     }
 
+    win32_refresh_cursor();
+
     ui_controller_draw(&main_window->controller, win32_logical(client.right), win32_logical(client.bottom),
                        &canvas);
+
+    if (main_window->controller.scene.animating && !main_window->timer_active) {
+        SetTimer(hwnd, 1, 16, NULL);
+        main_window->timer_active = true;
+    }
+
     draw_caption(hwnd, &canvas);
     main_window->painted =
         BitBlt(screen, 0, 0, client.right, client.bottom, main_window->paint_buffer.dc, 0, 0, SRCCOPY) != 0;

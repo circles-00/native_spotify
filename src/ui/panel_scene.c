@@ -11,6 +11,9 @@ void panel_scene_toggle(Scene *scene, SidePanel panel) {
     scene->panel_first = 0;
     scene->panel_scroll = (Scroll){0};
     scene->lyrics_fullscreen = false;
+    scene->player_bar_reveal = 1.0f;
+    scene->player_bar_hide_at = 0;
+    scene->player_bar_hover = false;
     lyrics_scene_reset(scene);
     app_lyrics_visible(scene->panel == PANEL_LYRICS);
     app_queue_visible(scene->panel == PANEL_QUEUE);

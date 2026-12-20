@@ -96,6 +96,24 @@ void scene_draw_header(Scene *scene, const View *view, Canvas *canvas) {
     }
 }
 
+static void draw_volume(Scene *scene, Canvas *canvas, float opacity) {
+    Rect volume = scene->hits[HIT_VOLUME].rect;
+    bool hot_volume = scene->hot == HIT_VOLUME || scene->dragging == HIT_VOLUME;
+    float vol_fill = volume.w * scene->draft.volume / 100;
+    Color fill = hot_volume ? DARK_ACCENT_HOVER : DARK_TEXT;
+
+    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, volume.w, 4}, 2,
+                color_fade(DARK_TRACK, opacity));
+    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, vol_fill, 4}, 2, color_fade(fill, opacity));
+
+    if (hot_volume && scene->hits[HIT_VOLUME].enabled) {
+        float knob = 8;
+        canvas->ellipse(canvas->context,
+                        (Rect){volume.x + vol_fill - knob / 2, volume.y + 8 - knob / 2, knob, knob}, true, 1,
+                        color_fade(DARK_TEXT, opacity));
+    }
+}
+
 void scene_draw_player(Scene *scene, const View *view, Canvas *canvas) {
     float y = scene->player.y;
     const char *title = view->playback.title[0] ? view->playback.title : "Nothing playing";
@@ -228,17 +246,41 @@ void scene_draw_player(Scene *scene, const View *view, Canvas *canvas) {
     canvas->text(canvas->context, position, (Rect){seek.x + seek.w + 6, seek.y, 40, 14}, 11, TEXT_VCENTER,
                  DARK_MUTED);
 
-    Rect volume = scene->hits[HIT_VOLUME].rect;
-    bool hot_volume = scene->hot == HIT_VOLUME || scene->dragging == HIT_VOLUME;
-    float vol_fill = volume.w * scene->draft.volume / 100;
-    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, volume.w, 4}, 2, DARK_TRACK);
-    canvas->box(canvas->context, (Rect){volume.x, volume.y + 6, vol_fill, 4}, 2,
-                hot_volume ? DARK_ACCENT_HOVER : DARK_TEXT);
+    draw_volume(scene, canvas, 1.0f);
+}
 
-    if (hot_volume && scene->hits[HIT_VOLUME].enabled) {
-        float knob = 8;
-        canvas->ellipse(canvas->context,
-                        (Rect){volume.x + vol_fill - knob / 2, volume.y + 8 - knob / 2, knob, knob}, true, 1,
-                        DARK_TEXT);
+void scene_draw_lyrics_controls(Scene *scene, const View *view, Canvas *canvas) {
+    Rect pill = scene->lyrics_controls;
+    float radius = pill.h * 0.5f;
+
+    canvas->box(canvas->context, (Rect){pill.x - 1, pill.y - 1, pill.w + 2, pill.h + 2}, radius + 1,
+                DARK_GLASS_EDGE);
+    canvas->box(canvas->context, pill, radius, DARK_GLASS);
+
+    scene_draw_button(scene, canvas, HIT_PREVIOUS, NULL, ICON_PREVIOUS, false, DARK_CHROME, 18, true);
+
+    if (view->playback_preparing) {
+        Rect play_r = scene->hits[HIT_PLAY].rect;
+        canvas->box(canvas->context, play_r, play_r.h * 0.5f, DARK_TEXT);
+        canvas_spinner(canvas, (Rect){play_r.x + 7, play_r.y + 7, 18, 18}, scene->play_spin, DARK_BODY);
+    } else {
+        scene_draw_button(scene, canvas, HIT_PLAY, NULL, view->playback.playing ? ICON_PAUSE : ICON_PLAY,
+                          true, DARK_CHROME, 18, false);
+    }
+
+    scene_draw_button(scene, canvas, HIT_NEXT, NULL, ICON_NEXT, false, DARK_CHROME, 18, true);
+    scene_draw_button(scene, canvas, HIT_MUTE, NULL,
+                      scene->draft.volume == 0 && scene->hits[HIT_MUTE].enabled ? ICON_MUTE : ICON_VOLUME,
+                      false, DARK_CHROME, 17, true);
+
+    float open = scene->lyrics_volume_open;
+
+    if (open > 0.02f) {
+        float opacity = open * open * (3.0f - 2.0f * open);
+        Rect inner = {pill.x, pill.y, pill.w - pill.h * 0.25f, pill.h};
+
+        canvas->clip(canvas->context, inner, 0);
+        draw_volume(scene, canvas, opacity);
+        canvas->unclip(canvas->context);
     }
 }

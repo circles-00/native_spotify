@@ -98,6 +98,10 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->popular_selected = 0;
         scene->panel = PANEL_NONE;
         scene->lyrics_fullscreen = false;
+        scene->player_bar_reveal = 1.0f;
+        scene->player_bar_hide_at = 0;
+        scene->friends_eq_active = false;
+        scene->lyric_animating = false;
         scene->panel_recent = false;
         scene->search_due = 0;
         scene->search_history_open = false;
@@ -135,6 +139,19 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     scene->width = width;
     scene->height = height;
+    scene->lyrics_hide_bar_enabled = view->settings.lyrics_hide_player_bar;
+    scene->friends_eq_active = false;
+    scene->lyric_animating = false;
+
+    if (!scene->lyrics_fullscreen) {
+        scene->lyrics_volume_open = 0.0f;
+    }
+
+    if (!scene->lyrics_fullscreen || !scene->lyrics_hide_bar_enabled) {
+        scene->player_bar_reveal = 1.0f;
+        scene->player_bar_hide_at = 0;
+    }
+
     const bool docked = width >= 1080;
     float rail = library_width(scene, width);
     float panel = panel_width(scene, width, rail);
@@ -146,14 +163,15 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     scene->side_panel = (Rect){width - panel, scene->header.h, panel, scene->content.h};
 
     if (scene->lyrics_fullscreen) {
-        scene->side_panel = (Rect){0, 0, width, height - 78};
+        scene->side_panel = (Rect){0, 0, width, height};
     }
 
     if (scene->panel != PANEL_NONE && docked) {
         scene->content.w -= panel;
     }
 
-    scene->player = (Rect){0, height - 78, width, 78};
+    float bar_y = height - 78.0f * scene_chrome_reveal(scene);
+    scene->player = (Rect){0, bar_y, width, 78};
 
     float header_h = 38.0f;
     float center_y = scene->header.h * 0.5f;
@@ -318,9 +336,10 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     scene_set_hit(scene, HIT_TRACKS, (Rect){11, expanded ? 168 : 96, rail - 22, LIBRARY_ROW_HEIGHT}, true);
     scene_set_hit(scene, HIT_LIBRARY_RESIZE,
                   (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
-    scene_set_hit(scene, HIT_QUEUE, (Rect){width - 227, height - 54, 26, 28}, true);
-    scene_set_hit(scene, HIT_DEVICES, (Rect){width - 195, height - 54, 26, 28}, true);
-    scene_set_hit(scene, HIT_LYRICS, (Rect){width - 259, height - 54, 26, 28}, true);
+    float py = scene->player.y;
+    scene_set_hit(scene, HIT_QUEUE, (Rect){width - 227, py + 24, 26, 28}, true);
+    scene_set_hit(scene, HIT_DEVICES, (Rect){width - 195, py + 24, 26, 28}, true);
+    scene_set_hit(scene, HIT_LYRICS, (Rect){width - 259, py + 24, 26, 28}, true);
 
     scroll_layout(&scene->library_scroll, view->playlists.count * LIBRARY_ROW_HEIGHT, scene->library_rows.h);
     scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);
@@ -387,23 +406,23 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
 
     float seek_w = width >= 1200 ? 400 : width >= 1000 ? 352 : 260;
     scene_set_hit(scene, HIT_REFRESH, (Rect){rail - 35, 59, 27, 24}, !scene->library_collapsed);
-    scene_set_hit(scene, HIT_PREVIOUS, (Rect){width / 2 - 52, height - 60, 28, 28},
+    scene_set_hit(scene, HIT_PREVIOUS, (Rect){width / 2 - 52, py + 18, 28, 28},
                   playback_can_command(&view->playback, "previous"));
-    scene_set_hit(scene, HIT_PLAY, (Rect){width / 2 - 16, height - 62, 32, 32}, !view->playback_preparing);
-    scene_set_hit(scene, HIT_SHUFFLE, (Rect){width / 2 - 87, height - 60, 28, 28},
+    scene_set_hit(scene, HIT_PLAY, (Rect){width / 2 - 16, py + 16, 32, 32}, !view->playback_preparing);
+    scene_set_hit(scene, HIT_SHUFFLE, (Rect){width / 2 - 87, py + 18, 28, 28},
                   view->playback.has_device && !view->playback.restricted);
-    scene_set_hit(scene, HIT_REPEAT, (Rect){width / 2 + 60, height - 60, 28, 28},
+    scene_set_hit(scene, HIT_REPEAT, (Rect){width / 2 + 60, py + 18, 28, 28},
                   view->playback.has_device && !view->playback.restricted);
-    scene_set_hit(scene, HIT_NEXT, (Rect){width / 2 + 22, height - 60, 28, 28},
+    scene_set_hit(scene, HIT_NEXT, (Rect){width / 2 + 22, py + 18, 28, 28},
                   playback_can_command(&view->playback, "next"));
-    scene_set_hit(scene, HIT_SEEK, (Rect){(width - seek_w) / 2, height - 26, seek_w, 14},
+    scene_set_hit(scene, HIT_SEEK, (Rect){(width - seek_w) / 2, py + 52, seek_w, 14},
                   playback_can_seek(&view->playback));
-    scene_set_hit(scene, HIT_MUTE, (Rect){width - 162, height - 54, 26, 28},
+    scene_set_hit(scene, HIT_MUTE, (Rect){width - 162, py + 24, 26, 28},
                   playback_can_volume(&view->playback));
-    scene_set_hit(scene, HIT_VOLUME, (Rect){width - 128, height - 48, 82, 16},
+    scene_set_hit(scene, HIT_VOLUME, (Rect){width - 128, py + 30, 82, 16},
                   playback_can_volume(&view->playback));
 
-    scene_set_hit(scene, HIT_MINI_PLAYER, (Rect){width - 38, height - 54, 26, 28}, true);
+    scene_set_hit(scene, HIT_MINI_PLAYER, (Rect){width - 38, py + 24, 26, 28}, true);
 
     panel_scene_layout(scene, view);
     scene_set_hit(scene, HIT_PANEL_RESIZE,
@@ -426,10 +445,21 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     scene_player_update_text_hits(scene, view, title_w, artist_w);
 
     if (scene->lyrics_fullscreen) {
+        scene_layout_lyrics_controls(scene, view, width);
+    }
+
+    if (scene->lyrics_fullscreen) {
+        bool bar_hidden = scene->lyrics_hide_bar_enabled && scene->player_bar_reveal < 0.05f;
+
         for (int i = HIT_NONE + 1; i < HIT_COUNT; ++i) {
-            if (i != HIT_PANEL_CLOSE && i != HIT_SCROLL_PANEL &&
-                (i < HIT_LYRICS_FULLSCREEN || i > HIT_LYRIC_LAST) &&
-                scene->hits[i].rect.y < scene->player.y) {
+            bool is_lyrics_hit = i == HIT_PANEL_CLOSE || i == HIT_SCROLL_PANEL ||
+                                 (i >= HIT_LYRICS_FULLSCREEN && i <= HIT_LYRIC_LAST);
+
+            if (is_lyrics_hit) {
+                continue;
+            }
+
+            if (bar_hidden || scene->hits[i].rect.y < scene->player.y) {
                 scene->hits[i].enabled = false;
             }
         }

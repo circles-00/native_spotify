@@ -55,15 +55,36 @@ static void refresh_layout(void) {
     win32_animate();
 }
 
+static UiCursor applied_cursor = UI_CURSOR_ARROW;
+
 static void apply_cursor(void) {
     WindowState *main_window = win32_window_state();
 
     const UiCursor cursor = ui_controller_cursor(&main_window->controller);
+    applied_cursor = cursor;
+
+    if (cursor == UI_CURSOR_NONE) {
+        SetCursor(NULL);
+        return;
+    }
+
     LPCWSTR resource = cursor == UI_CURSOR_IBEAM    ? IDC_IBEAM
                        : cursor == UI_CURSOR_HAND   ? IDC_HAND
                        : cursor == UI_CURSOR_RESIZE ? IDC_SIZEWE
                                                     : IDC_ARROW;
     SetCursor(LoadCursorW(NULL, resource));
+}
+
+void win32_refresh_cursor(void) {
+    WindowState *main_window = win32_window_state();
+
+    if (!main_window->controller.pointer_inside || main_window->caption_hover) {
+        return;
+    }
+
+    if (ui_controller_cursor(&main_window->controller) != applied_cursor) {
+        apply_cursor();
+    }
 }
 
 static void copy_search(HWND hwnd, const char *utf8) {
@@ -121,6 +142,25 @@ static void paste_search(HWND hwnd) {
     }
 
     CloseClipboard();
+}
+
+static bool zoom_key(WPARAM key, int *direction) {
+    switch (key) {
+    case VK_OEM_PLUS:
+    case VK_ADD:
+        *direction = 1;
+        return true;
+    case VK_OEM_MINUS:
+    case VK_SUBTRACT:
+        *direction = -1;
+        return true;
+    case '0':
+    case VK_NUMPAD0:
+        *direction = 0;
+        return true;
+    default:
+        return false;
+    }
 }
 
 static void handle_char(WPARAM code) {
@@ -316,6 +356,16 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         break;
 
     case WM_MOUSEWHEEL: {
+        if (GET_KEYSTATE_WPARAM(wparam) & MK_CONTROL) {
+            int direction = GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? 1 : -1;
+
+            if (ui_controller_zoom(&main_window->controller, direction)) {
+                refresh_layout();
+            }
+
+            return 0;
+        }
+
         POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
         ScreenToClient(hwnd, &point);
         UINT lines = 3;
@@ -331,6 +381,15 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_KEYDOWN: {
         bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0 && (GetKeyState(VK_MENU) & 0x8000) == 0;
         bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        int zoom = 0;
+
+        if (ctrl && zoom_key(wparam, &zoom)) {
+            if (ui_controller_zoom(&main_window->controller, zoom)) {
+                refresh_layout();
+            }
+
+            return 0;
+        }
 
         if (ctrl && wparam >= 'A' && wparam <= 'Z') {
             UiShortcutResult shortcut = ui_controller_shortcut(&main_window->controller, (char)wparam, true);
@@ -363,6 +422,13 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
 
         if (wparam == VK_SPACE && repeated && !ui_controller_is_editing(&main_window->controller)) {
             return 0;
+        }
+
+        if (!ctrl && wparam == 'F' && !repeated && !ui_controller_is_editing(&main_window->controller)) {
+            if (ui_controller_shortcut(&main_window->controller, 'f', false) == UI_SHORTCUT_HANDLED) {
+                refresh_layout();
+                return 0;
+            }
         }
 
         SceneKey mapped;

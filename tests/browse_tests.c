@@ -539,9 +539,12 @@ static void test_collection_browsing_and_history(void) {
 
 static void test_full_track_lists(void) {
     BrowseRequest playlist = {.kind = BROWSE_PLAYLIST_TRACKS, .id = "0123456789abcdefghijkl", .offset = 50};
-    char url[256];
+    char url[1024];
     CHECK(browse_tracks_url(&playlist, url, sizeof(url)));
-    CHECK(!strcmp(url, "https://api.spotify.com/v1/playlists/0123456789abcdefghijkl/items?limit=50&offset=50"));
+    CHECK(!strncmp(url, "https://api.spotify.com/v1/playlists/0123456789abcdefghijkl/items?limit=50&offset=50&fields=",
+                   92));
+    CHECK(strstr(url, "artists(id,name)") && strstr(url, "album(id,name,images,release_date,album_type)"));
+    CHECK(!browse_tracks_url(&playlist, url, 128));
 
     BrowseRequest liked = {.kind = BROWSE_SAVED_TRACKS};
     CHECK(browse_tracks_url(&liked, url, sizeof(url)) && strstr(url, "me/tracks?limit=50&offset=0"));
@@ -574,6 +577,67 @@ static void test_full_track_lists(void) {
     CHECK(item_context_body(&song, &context, body, sizeof(body)) && !strstr(body, "collection"));
 }
 
+static CatalogItem artist_track(const char *title, const char *artist, const char *artist_id) {
+    CatalogItem track = {.kind = ITEM_TRACK, .id = ID, .playable = true};
+    snprintf(track.title, sizeof(track.title), "%s", title);
+    snprintf(track.detail, sizeof(track.detail), "%s", artist);
+
+    if (artist_id) {
+        snprintf(track.artist_id, sizeof(track.artist_id), "%s", artist_id);
+    }
+
+    return track;
+}
+
+static void test_artist_matching(void) {
+    char query[SEARCH_CAPACITY] = "stale";
+
+    CHECK(search_artist_query(query, "R.E.M."));
+    CHECK(!strcmp(query, "artist:\"R.E.M.\""));
+
+    CHECK(search_artist_query(query, "Guns \"N\" Roses"));
+    CHECK(!strcmp(query, "artist:\"Guns N Roses\""));
+
+    CHECK(!search_artist_query(query, ""));
+    CHECK(!query[0]);
+
+    BrowseRequest request = {.kind = BROWSE_SEARCH, .filter = SEARCH_SONGS};
+    char url[1200];
+    CHECK(search_artist_query(request.query, "R.E.M."));
+    CHECK(browse_url(&request, url, sizeof(url)));
+    CHECK(strstr(url, "q=artist%3A%22R.E.M.%22") != NULL);
+
+    CatalogItem by_band = artist_track("Losing My Religion", "R.E.M.", NULL);
+    CatalogItem titled_rem = artist_track("R.E.M.", "Ariana Grande", NULL);
+    CatalogItem titled_rem_plain = artist_track("REM", "Some Producer", NULL);
+    CatalogItem other_rem = artist_track("Sleep", "REM", NULL);
+
+    CHECK(browse_track_by_artist(&by_band, "R.E.M.", NULL));
+    CHECK(browse_track_by_artist(&by_band, "r.e.m", NULL));
+    CHECK(!browse_track_by_artist(&titled_rem, "R.E.M.", NULL));
+    CHECK(!browse_track_by_artist(&titled_rem_plain, "R.E.M.", NULL));
+    CHECK(!browse_track_by_artist(&other_rem, "R.E.M.", NULL));
+
+    CatalogItem substring = artist_track("Refugee", "Tom Petty and the Heartbreakers", NULL);
+    CHECK(!browse_track_by_artist(&substring, "Tom Petty", NULL));
+
+    const char *band_id = "4KWTAlx2RvbpseOGMEmROg";
+    const char *other_id = "66CXWjxzNUsdJxJ2JdwvnR";
+    CatalogItem with_id = artist_track("Imitation", "R.E.M.", other_id);
+    CHECK(!browse_track_by_artist(&with_id, "R.E.M.", band_id));
+
+    with_id = artist_track("Everybody Hurts", "R.E.M.", band_id);
+    CHECK(browse_track_by_artist(&with_id, NULL, band_id));
+
+    CatalogItem featuring = artist_track("Collab", "Someone Else", other_id);
+    snprintf(featuring.guest_artist_ids[0], sizeof(featuring.guest_artist_ids[0]), "%s", band_id);
+    CHECK(browse_track_by_artist(&featuring, "R.E.M.", band_id));
+
+    CatalogItem album = by_band;
+    album.kind = ITEM_ALBUM;
+    CHECK(!browse_track_by_artist(&album, "R.E.M.", NULL));
+}
+
 int main(void) {
     test_urls();
     test_parsing();
@@ -584,6 +648,7 @@ int main(void) {
     test_search_top_context();
     test_collection_browsing_and_history();
     test_full_track_lists();
+    test_artist_matching();
 
     printf("PASS: %u browse checks (URLs, pages, UTF-8, selection, pagination, drill-down, playback body)\n",
            checks);

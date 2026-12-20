@@ -52,6 +52,29 @@ static void refresh_playlist_views(Spotify *spotify, unsigned session, const cha
     }
 }
 
+bool app_playlist_create(const char *name, const char *track_id) {
+    if (!name || !name[0]) {
+        return false;
+    }
+
+    Job job = {.action = ACTION_PLAYLIST_CREATE};
+    copy_utf8(job.browse.title, sizeof(job.browse.title), name);
+
+    if (track_id && spotify_id_valid(track_id)) {
+        copy_utf8(job.item.id, sizeof(job.item.id), track_id);
+    }
+
+    platform_lock();
+
+    if (!app_state.view.authenticated) {
+        platform_unlock();
+        return false;
+    }
+
+    platform_unlock();
+    return app_submit(job);
+}
+
 bool app_playlist_update(const char *playlist_id, const char *name, int make_public) {
     if (!spotify_id_valid(playlist_id) || ((!name || !name[0]) && make_public < 0)) {
         return false;
@@ -255,6 +278,37 @@ bool app_playlist_remove_track(const char *playlist_id, const char *track_id) {
 
     platform_unlock();
     return app_submit(job);
+}
+
+void content_handle_playlist_create(Spotify *spotify, const Job *job) {
+    char user_id[128] = {0};
+
+    platform_lock();
+    copy_utf8(user_id, sizeof(user_id), app_state.view.profile.id);
+    platform_unlock();
+
+    char created_id[23] = {0};
+    const char *track_id = job->item.id[0] ? job->item.id : NULL;
+    bool ok = spotify_create_user_playlist(spotify, user_id, job->browse.title, track_id, created_id);
+
+    platform_lock();
+
+    if (job->session == app_state.view.session_revision) {
+        if (ok) {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      track_id ? "Created playlist and added song." : "Created playlist.");
+        } else {
+            copy_utf8(app_state.view.status, sizeof(app_state.view.status),
+                      spotify->message[0] ? spotify->message : "Could not create playlist.");
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+
+    if (ok) {
+        refresh_playlist_views(spotify, job->session, created_id);
+    }
 }
 
 void content_handle_playlist_update(Spotify *spotify, const Job *job) {

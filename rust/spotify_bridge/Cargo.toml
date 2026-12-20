@@ -1,10 +1,10 @@
 [package]
-name = "friends_bridge"
+name = "spotify_bridge"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "friends_bridge"
+name = "spotify_bridge"
 crate-type = ["staticlib"]
 
 [dependencies]

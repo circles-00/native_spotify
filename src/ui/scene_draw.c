@@ -144,11 +144,15 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     if (scene->lyrics_fullscreen) {
-        scene_draw_player(scene, view, canvas);
-        scene_draw_song_heart(scene, canvas, HIT_PLAYER_LIKE, view->playback_liked);
         panel_scene_draw(scene, view, canvas);
         scene_scrollbars(scene, canvas);
+
+        if (!scene->lyrics_hide_bar_enabled || scene->player_bar_reveal > 0.01f) {
+            scene_draw_lyrics_controls(scene, view, canvas);
+        }
+
         scene_draw_setup(scene, view, canvas);
+        scene_draw_dialogs(scene, view, canvas);
         return;
     }
 

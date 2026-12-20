@@ -16,6 +16,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_list_hearts(const Scene *scene, const View *view, Canvas *canvas, HitId first, HitId last);
 void scene_draw_header(Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_player(Scene *scene, const View *view, Canvas *canvas);
+void scene_draw_lyrics_controls(Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_intro(const Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_login(Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_setup(const Scene *scene, const View *view, Canvas *canvas);

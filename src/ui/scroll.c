@@ -14,7 +14,7 @@ void scroll_layout(Scroll *scroll, float extent, float viewport) {
     scroll->active = scroll->active && scroll->offset != scroll->target;
 }
 
-void scroll_to(Scroll *scroll, float offset, uint64_t now, bool smooth) {
+void scroll_to_duration(Scroll *scroll, float offset, uint64_t now, unsigned duration_ms) {
     if (scroll->active && now > scroll->started_ms) {
         scroll_tick(scroll, now);
     }
@@ -22,11 +22,16 @@ void scroll_to(Scroll *scroll, float offset, uint64_t now, bool smooth) {
     scroll->from = scroll->offset;
     scroll->target = limit(scroll, offset);
     scroll->started_ms = now;
-    scroll->active = smooth && scroll->offset != scroll->target;
+    scroll->duration_ms = duration_ms;
+    scroll->active = duration_ms > 0 && scroll->offset != scroll->target;
 
     if (!scroll->active) {
         scroll->offset = scroll->target;
     }
+}
+
+void scroll_to(Scroll *scroll, float offset, uint64_t now, bool smooth) {
+    scroll_to_duration(scroll, offset, now, smooth ? 100 : 0);
 }
 
 bool scroll_tick(Scroll *scroll, uint64_t now) {
@@ -34,16 +39,17 @@ bool scroll_tick(Scroll *scroll, uint64_t now) {
         return false;
     }
 
-    float progress = now > scroll->started_ms ? (float)(now - scroll->started_ms) / 100.0f : 0;
+    unsigned duration = scroll->duration_ms ? scroll->duration_ms : 100;
+    float progress = now > scroll->started_ms ? (float)(now - scroll->started_ms) / (float)duration : 0;
 
-    if (progress >= 1) {
+    if (progress >= 1.0f) {
         scroll->offset = scroll->target;
         scroll->active = false;
         return false;
     }
 
     float inv = 1.0f - progress;
-    float ease = 1.0f - inv * inv * inv;
+    float ease = duration >= 200 ? 1.0f - inv * inv * inv * inv * inv : 1.0f - inv * inv * inv;
     scroll->offset = limit(scroll, scroll->from + (scroll->target - scroll->from) * ease);
     return true;
 }

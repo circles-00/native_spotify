@@ -146,11 +146,15 @@ typedef enum {
     HIT_LYRIC_FIRST,
     HIT_LYRIC_LAST = HIT_LYRIC_FIRST + LYRICS_LINE_LIMIT - 1,
     HIT_SETTING_SEARCH_RADIO,
+    HIT_SETTING_LYRICS_HIDE_BAR,
     HIT_SETTING_REGEN_MIXES,
     HIT_SETTING_REGEN_PLAYLISTS,
     HIT_SETTING_REGEN_TRACKS,
     HIT_SETTING_REGEN_ALL,
     HIT_SETTING_FRIENDS,
+    HIT_SETTING_SOURCE_AUTO,
+    HIT_SETTING_SOURCE_BUILTIN,
+    HIT_SETTING_SOURCE_SPOTIFY,
     HIT_LIST_FILTER,
     HIT_LIST_FILTER_CLEAR,
     HIT_LIBRARY_FILTER,
@@ -316,10 +320,22 @@ typedef struct {
     bool over_panel;
     bool panel_recent;
     bool lyrics_fullscreen;
+    bool lyrics_hide_bar_enabled;
+    float player_bar_reveal;
+    bool player_bar_hover;
+    uint64_t player_bar_hide_at;
+    Rect lyrics_controls;
+    float lyrics_volume_open;
+    bool pointer_inside;
+    float pointer_x;
+    float pointer_y;
     bool mini_player_open;
     bool mini_lyrics;
     bool lyrics_follow;
     int lyric_active;
+    int lyric_prev_active;
+    uint64_t lyric_transition_ms;
+    bool lyric_animating;
     LyricsState lyric_state;
     char lyric_uri[128];
     Rect lyric_list;
@@ -343,6 +359,8 @@ typedef struct {
     Scroll panel_scroll;
     unsigned friend_measure_rev;
     unsigned friend_measure_first;
+    bool friends_eq_active;
+    float eq_phase;
     float friend_user_w[FRIENDS_VISIBLE_SLOTS];
     float friend_track_w[FRIENDS_VISIBLE_SLOTS];
     float friend_artist_w[FRIENDS_VISIBLE_SLOTS];
@@ -437,11 +455,21 @@ Rect scene_song_art(const Scene *scene, HitId id);
 bool scene_queued(const View *view, const char *id);
 
 void scene_init(Scene *scene);
-float scene_view_scale(float width, float height, float minimum);
+#define SCENE_ZOOM_DEFAULT 100
+#define SCENE_MIN_VIEW_WIDTH 720.0f
+#define SCENE_MIN_VIEW_HEIGHT 520.0f
+
+float scene_view_scale(float width, float height, float display_scale, int zoom_percent);
+int scene_zoom_step(int zoom_percent, int direction);
 unsigned scene_columns(float width);
 void scene_layout(Scene *scene, const View *view, float width, float height);
 void scene_draw(Scene *scene, const View *view, Canvas *canvas);
 bool scene_contains(Rect rect, float x, float y);
+#define LYRICS_CHROME_IDLE_MS 2000u
+
+float scene_chrome_reveal(const Scene *scene);
+bool scene_lyrics_volume_wanted(const Scene *scene);
+float scene_lyrics_header_offset(const Scene *scene);
 bool scene_resize_hit(HitId id);
 float scene_library_max(float width);
 float scene_panel_max(float width, float rail);

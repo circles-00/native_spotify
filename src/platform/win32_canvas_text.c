@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 
-#define TEXT_BATCH_LIMIT 256
+#define TEXT_BATCH_LIMIT 512
 
 typedef struct {
     char value[1024];
@@ -394,7 +394,7 @@ void win32_text(void *context, const char *value, Rect rect, float size, unsigne
     SelectObject(backend->paint, previous);
 }
 
-float win32_measure(void *context, const char *value, float size) {
+static float measure_font(void *context, const char *value, float size, bool bold) {
     WindowsCanvas *backend = context;
 
     if (!value || !value[0] || size <= 0.0f || backend->scale <= 0.0f) {
@@ -407,7 +407,7 @@ float win32_measure(void *context, const char *value, float size) {
         return 0.0f;
     }
 
-    HGDIOBJ previous = SelectObject(backend->paint, canvas_font(backend, size, false));
+    HGDIOBJ previous = SelectObject(backend->paint, canvas_font(backend, size, bold));
     SIZE extent = {0};
     BOOL ok = GetTextExtentPoint32W(backend->paint, utf16, (int)wcslen(utf16), &extent);
     SelectObject(backend->paint, previous);
@@ -417,6 +417,14 @@ float win32_measure(void *context, const char *value, float size) {
     }
 
     return (float)extent.cx / backend->scale;
+}
+
+float win32_measure(void *context, const char *value, float size) {
+    return measure_font(context, value, size, false);
+}
+
+float win32_measure_bold(void *context, const char *value, float size) {
+    return measure_font(context, value, size, true);
 }
 
 void win32_discard_text(WindowsCanvas *backend) {

@@ -9,6 +9,27 @@ void scene_init(Scene *scene) {
     scene->home = true;
     scene->entrance = 1;
     scene->last_selected = -1;
+    scene->player_bar_reveal = 1.0f;
+}
+
+static bool player_bar_hit(HitId id) {
+    return id == HIT_PREVIOUS || id == HIT_PLAY || id == HIT_NEXT || id == HIT_SHUFFLE || id == HIT_REPEAT ||
+           id == HIT_SEEK || id == HIT_MUTE || id == HIT_VOLUME || id == HIT_QUEUE || id == HIT_DEVICES ||
+           id == HIT_LYRICS || id == HIT_MINI_PLAYER || id == HIT_PLAYER_LIKE || id == HIT_PLAYER_SONG ||
+           id == HIT_PLAYER_ARTIST;
+}
+
+static bool player_bar_pinned(const Scene *scene) {
+    if (scene->dragging == HIT_SEEK || scene->dragging == HIT_VOLUME) {
+        return true;
+    }
+
+    if (scene->menu.open || scene->setup_popup || scene->confirm_remove_open || scene->playlist_picker_open ||
+        scene->add_song_open) {
+        return true;
+    }
+
+    return scene->keyboard_focus && player_bar_hit(scene->focus);
 }
 
 bool scene_queued(const View *view, const char *id) {
@@ -105,9 +126,93 @@ bool scene_tick(Scene *scene, uint64_t now) {
         play_moving = true;
     }
 
+    bool bar_moving = false;
+
+    if (scene->lyrics_fullscreen && scene->lyrics_hide_bar_enabled) {
+        bool held = scene->player_bar_hover || player_bar_pinned(scene);
+        bool waiting = scene->player_bar_hide_at != 0 && now < scene->player_bar_hide_at;
+
+        if (held) {
+            scene->player_bar_hide_at = 0;
+        }
+
+        if (held || waiting) {
+            if (scene->player_bar_reveal < 1.0f) {
+                scene->player_bar_reveal += (float)elapsed / 180.0f;
+
+                if (scene->player_bar_reveal > 1.0f) {
+                    scene->player_bar_reveal = 1.0f;
+                }
+
+                bar_moving = true;
+            }
+
+            if (waiting) {
+                bar_moving = true;
+            }
+        } else if (scene->player_bar_reveal > 0.0f) {
+            if (scene->player_bar_hide_at == 0) {
+                scene->player_bar_hide_at = now + LYRICS_CHROME_IDLE_MS;
+                bar_moving = true;
+            } else {
+                scene->player_bar_reveal -= (float)elapsed / 240.0f;
+
+                if (scene->player_bar_reveal <= 0.0f) {
+                    scene->player_bar_reveal = 0.0f;
+                    scene->player_bar_hide_at = 0;
+                } else {
+                    bar_moving = true;
+                }
+            }
+        } else {
+            scene->player_bar_hide_at = 0;
+        }
+    } else {
+        scene->player_bar_reveal = 1.0f;
+        scene->player_bar_hide_at = 0;
+    }
+
+    bool volume_moving = false;
+    float volume_target = scene_lyrics_volume_wanted(scene) ? 1.0f : 0.0f;
+
+    if (scene->lyrics_volume_open != volume_target) {
+        float step = (float)elapsed / 160.0f;
+
+        if (volume_target > scene->lyrics_volume_open) {
+            scene->lyrics_volume_open += step;
+
+            if (scene->lyrics_volume_open > 1.0f) {
+                scene->lyrics_volume_open = 1.0f;
+            }
+        } else {
+            scene->lyrics_volume_open -= step;
+
+            if (scene->lyrics_volume_open < 0.0f) {
+                scene->lyrics_volume_open = 0.0f;
+            }
+        }
+
+        volume_moving = scene->lyrics_volume_open != volume_target;
+    }
+
+    bool eq_moving = false;
+
+    if (scene->friends_eq_active) {
+        scene->eq_phase += (float)elapsed / 1000.0f;
+
+        if (scene->eq_phase > 1000.0f) {
+            scene->eq_phase -= 1000.0f;
+        }
+
+        eq_moving = true;
+    }
+
+    bool lyric_moving = scene->lyric_animating;
+
     bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
                   scene->add_song_due != 0 || scene->builder_loading || refresh_moving || play_moving ||
-                  main_moving || library_moving || panel_moving || history_moving;
+                  bar_moving || volume_moving || eq_moving || lyric_moving || main_moving || library_moving ||
+                  panel_moving || history_moving;
 
     if (library_moving) {
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);
@@ -282,7 +387,13 @@ void scene_scrollbars(Scene *scene, Canvas *canvas) {
 
         Rect thumb = scene->hits[id].rect;
         bool active = scene->dragging == id || scene->hot == id;
-        canvas->box(canvas->context, thumb, thumb.w / 2,
-                    active ? DARK_MUTED : color_mix(DARK_TRACK, DARK_OUTLINE, scene->hover[id]));
+        Color color = active ? DARK_MUTED : color_mix(DARK_TRACK, DARK_OUTLINE, scene->hover[id]);
+        bool fades = id == HIT_SCROLL_PANEL && scene->lyrics_fullscreen && scene->lyrics_hide_bar_enabled;
+
+        if (fades) {
+            color = color_fade(color, scene_chrome_reveal(scene));
+        }
+
+        canvas->box(canvas->context, thumb, thumb.w / 2, color);
     }
 }

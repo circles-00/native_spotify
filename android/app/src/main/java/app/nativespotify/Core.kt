@@ -43,6 +43,7 @@ internal object NativeCore {
     external fun openCustomMix(index: Int): Boolean
     external fun removeCustomMix(id: String, title: String): Boolean
     external fun customMixRemoveTrack(mixId: String, mixTitle: String, trackId: String): Boolean
+    external fun playlistCreate(name: String, trackId: String): Boolean
     external fun playlistUpdate(id: String, name: String, makePublic: Int): Boolean
     external fun playlistRemove(id: String): Boolean
     external fun playlistAddTrack(playlistId: String, trackId: String): Boolean
@@ -56,6 +57,7 @@ internal object NativeCore {
     external fun recSavePlaylist(name: String): Boolean
     external fun shazamSignature(pcm: ShortArray): String?
     external fun setSearchRadio(enabled: Boolean): Boolean
+    external fun setRecProvider(choice: Int): Boolean
     external fun play(item: String): Boolean
     external fun playHistory(item: String): Boolean
     external fun playUpcoming(item: String): Boolean
@@ -163,9 +165,23 @@ internal data class DevicesInfo(val engineId: String = "", val remoteSelected: B
 internal data class QueueInfo(val first: Int = 0, val total: Int = 0, val queued: Int = 0, val current: Item? = null,
                               val items: List<Item> = emptyList())
 
-internal data class LyricLine(val timeMs: Int, val text: String)
-internal data class LyricsInfo(val state: Int = 0, val uri: String = "", val active: Int = -1, val text: String = "",
-                               val lines: List<LyricLine> = emptyList())
+internal data class LyricWord(val startMs: Int, val endMs: Int, val text: String)
+internal data class LyricLine(
+    val timeMs: Int,
+    val text: String,
+    val endMs: Int = 0,
+    val background: Boolean = false,
+    val opposite: Boolean = false,
+    val words: List<LyricWord> = emptyList(),
+)
+internal data class LyricsInfo(
+    val state: Int = 0,
+    val uri: String = "",
+    val active: Int = -1,
+    val text: String = "",
+    val lines: List<LyricLine> = emptyList(),
+    val wordSynced: Boolean = false,
+)
 
 internal data class FriendActivityInfo(
     val timestampMs: Long = 0L,
@@ -267,7 +283,7 @@ internal data class PlaylistAdditionInfo(val playlistId: String, val trackId: St
 
 internal data class CoreState(
     val started: Boolean = false, val authenticated: Boolean = false, val connecting: Boolean = false,
-    val loadingIntro: Boolean = true, val playbackPreparing: Boolean = false, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false,
+    val loadingIntro: Boolean = true, val playbackPreparing: Boolean = false, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false, val recProvider: Int = 0,
     val librarySort: Int = 0, val libraryByYou: Boolean = false,
     val profile: CoreProfile = CoreProfile(), val savedTracks: Page = Page(), val savedAlbums: Page = Page(),
     val playlistsPage: Page = Page(), val recent: List<Item> = emptyList(), val recentLoaded: Boolean = false,
@@ -379,6 +395,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         clientId = root.optString("clientId"),
         session = root.optInt("session"),
         searchRadio = root.optBoolean("searchRadio"),
+        recProvider = root.optInt("recProvider"),
         librarySort = root.optInt("librarySort"),
         libraryByYou = root.optBoolean("libraryByYou"),
         profile = CoreProfile(profile.optString("id"), profile.optString("name"), profile.optString("artwork"),
@@ -454,8 +471,25 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         playback = root.optJSONObject("playback")?.playback(now) ?: PlaybackInfo(),
         queue = QueueInfo(queue.optInt("first"), queue.optInt("total"), queue.optInt("queued"),
             queue.items("current").firstOrNull(), queue.items("items")),
-        lyrics = LyricsInfo(lyrics.optInt("state"), lyrics.optString("uri"), lyrics.optInt("active", -1),
-            lyrics.optString("text"), lyrics.optJSONArray("lines").objects().map { LyricLine(it.optInt("timeMs"), it.optString("text")) }),
+        lyrics = LyricsInfo(
+            state = lyrics.optInt("state"),
+            uri = lyrics.optString("uri"),
+            active = lyrics.optInt("active", -1),
+            text = lyrics.optString("text"),
+            lines = lyrics.optJSONArray("lines").objects().map { lineObj ->
+                LyricLine(
+                    timeMs = lineObj.optInt("timeMs"),
+                    text = lineObj.optString("text"),
+                    endMs = lineObj.optInt("endMs"),
+                    background = lineObj.optBoolean("background"),
+                    opposite = lineObj.optBoolean("opposite"),
+                    words = lineObj.optJSONArray("words").objects().map { w ->
+                        LyricWord(w.optInt("startMs"), w.optInt("endMs"), w.optString("text"))
+                    },
+                )
+            },
+            wordSynced = lyrics.optBoolean("wordSynced"),
+        ),
         friends = root.optJSONObject("friends")?.friends() ?: FriendsInfo(),
         engine = root.optInt("engine"),
         engineMessage = root.optString("engineMessage"),
@@ -564,6 +598,8 @@ internal object Core {
     fun removeCustomMix(id: String, title: String) = send { NativeCore.removeCustomMix(id, title) }
     fun customMixRemoveTrack(mixId: String, mixTitle: String, trackId: String) =
         send { NativeCore.customMixRemoveTrack(mixId, mixTitle, trackId) }
+    fun playlistCreate(name: String, trackId: String = "") =
+        send { NativeCore.playlistCreate(name, trackId) }
     fun playlistUpdate(id: String, name: String, makePublic: Int = -1) =
         send { NativeCore.playlistUpdate(id, name, makePublic) }
     fun playlistRemove(id: String) = send { NativeCore.playlistRemove(id) }
@@ -580,6 +616,7 @@ internal object Core {
     fun recPinHome(title: String) = send { NativeCore.recPinHome(title) }
     fun recSavePlaylist(name: String) = send { NativeCore.recSavePlaylist(name) }
     fun setSearchRadio(enabled: Boolean) = send { NativeCore.setSearchRadio(enabled) }
+    fun setRecProvider(choice: Int) = send { NativeCore.setRecProvider(choice) }
     fun play(item: Item) = send { NativeCore.play(item.json) }
     fun playHistory(item: Item) = send { NativeCore.playHistory(item.json) }
     fun playUpcoming(item: Item) = send { NativeCore.playUpcoming(item.json) }

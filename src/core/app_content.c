@@ -192,6 +192,11 @@ void app_run_content(Spotify *spotify, const Job *job) {
         return;
     }
 
+    if (job->action == ACTION_PLAYLIST_CREATE) {
+        content_handle_playlist_create(spotify, job);
+        return;
+    }
+
     if (job->action == ACTION_PLAYLIST_UPDATE) {
         content_handle_playlist_update(spotify, job);
         return;

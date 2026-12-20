@@ -29,7 +29,8 @@ bool api_request(Spotify *spotify, const char *method, const char *url, const ch
 
     spotify->last_status = 0;
 
-    if (!platform_http(method, url, form ? NULL : spotify->tokens.access, body, form, response)) {
+    if (!platform_http_timed(method, url, form ? NULL : spotify->tokens.access, body, form,
+                             spotify->timeout_ms, response)) {
         snprintf(spotify->message, sizeof(spotify->message), "Network/TLS error. Check your connection.");
 
         return false;
@@ -44,7 +45,8 @@ bool api_request(Spotify *spotify, const char *method, const char *url, const ch
             return false;
         }
 
-        if (!platform_http(method, url, spotify->tokens.access, body, false, response)) {
+        if (!platform_http_timed(method, url, spotify->tokens.access, body, false, spotify->timeout_ms,
+                                 response)) {
             snprintf(spotify->message, sizeof(spotify->message),
                      "Network/TLS error after refreshing authorization.");
             return false;
@@ -272,4 +274,118 @@ bool spotify_disconnect(Spotify *spotify) {
              "Disconnected locally. Revoke app access in Spotify account settings if desired.");
 
     return true;
+}
+
+typedef struct {
+    ApiCall call;
+    Spotify spotify;
+} ApiSlot;
+
+static void run_api_slot(void *context) {
+    ApiSlot *slot = context;
+    slot->call.run(&slot->spotify, slot->call.context);
+}
+
+static void merge_api_slot(Spotify *spotify, const Spotify *done, bool *status_taken) {
+    bool refreshed = done->tokens.refresh[0] && done->tokens.expires_at > spotify->tokens.expires_at;
+    bool revoked = !done->tokens.refresh[0] && spotify->tokens.refresh[0] && done->last_status == 400;
+
+    if (refreshed || revoked) {
+        spotify->tokens = done->tokens;
+    }
+
+    if (done->retry_at > spotify->retry_at) {
+        spotify->retry_at = done->retry_at;
+    }
+
+    bool success = done->last_status >= 200 && done->last_status < 300;
+
+    // NOTE: Report a success when any call succeeded, otherwise the first failure.
+    if (!*status_taken || (success && !(spotify->last_status >= 200 && spotify->last_status < 300))) {
+        spotify->last_status = done->last_status;
+        snprintf(spotify->message, sizeof(spotify->message), "%s", done->message);
+        *status_taken = true;
+    }
+}
+
+void api_run_parallel(Spotify *spotify, const ApiCall *calls, unsigned count) {
+    if (!count) {
+        return;
+    }
+
+    // NOTE: Refresh once up front so concurrent copies do not each spend the refresh token.
+    if (!spotify_ensure_token(spotify)) {
+        return;
+    }
+
+    ApiSlot *slots = calloc(count, sizeof(*slots));
+    void **arguments = calloc(count, sizeof(*arguments));
+
+    if (!slots || !arguments) {
+        free(slots);
+        free(arguments);
+
+        for (unsigned i = 0; i < count; ++i) {
+            calls[i].run(spotify, calls[i].context);
+        }
+
+        return;
+    }
+
+    // NOTE: Each call owns a copy so per-call status, message and token refreshes never race.
+    for (unsigned i = 0; i < count; ++i) {
+        slots[i].call = calls[i];
+        slots[i].spotify = *spotify;
+        arguments[i] = &slots[i];
+    }
+
+    platform_run_parallel(run_api_slot, arguments, count);
+
+    bool status_taken = false;
+
+    for (unsigned i = 0; i < count; ++i) {
+        merge_api_slot(spotify, &slots[i].spotify, &status_taken);
+        platform_wipe(&slots[i].spotify.tokens, sizeof(slots[i].spotify.tokens));
+    }
+
+    free(arguments);
+    free(slots);
+}
+
+static void run_browse_call(Spotify *spotify, void *context) {
+    ApiBrowseCall *call = context;
+    call->ok = spotify_browse(spotify, &call->request, &call->page);
+}
+
+static void run_tracks_call(Spotify *spotify, void *context) {
+    ApiTracksCall *call = context;
+    call->ok = spotify_tracks_page(spotify, &call->request, &call->page);
+}
+
+void api_browse_parallel(Spotify *spotify, ApiBrowseCall *calls, unsigned count) {
+    ApiCall runs[API_PARALLEL_LIMIT];
+
+    if (count > API_PARALLEL_LIMIT) {
+        count = API_PARALLEL_LIMIT;
+    }
+
+    for (unsigned i = 0; i < count; ++i) {
+        runs[i] = (ApiCall){run_browse_call, &calls[i]};
+    }
+
+    api_run_parallel(spotify, runs, count);
+}
+
+void api_tracks_parallel(Spotify *spotify, ApiTracksCall *calls, unsigned count) {
+    ApiCall runs[API_PARALLEL_LIMIT];
+
+    if (count > API_PARALLEL_LIMIT) {
+        count = API_PARALLEL_LIMIT;
+    }
+
+    for (unsigned i = 0; i < count; ++i) {
+        runs[i] = (ApiCall){run_tracks_call, &calls[i]};
+    }
+
+    api_run_parallel(spotify, runs, count);
 }

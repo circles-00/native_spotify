@@ -254,6 +254,9 @@ static void test_loopback(void) {
 #include "track_order.h"
 #include "recommend.h"
 #include "friends.h"
+#include "catalog.h"
+#include "rec_provider.h"
+#include "spotify_bridge.h"
 
 static void test_track_order(void) {
     CHECK(track_compare_text("beta", "Alpha") > 0);
@@ -416,6 +419,136 @@ static void test_recommendation_engine(void) {
     CHECK(!strcmp(sig_res.tracks[0].id, bridge_90s.id));
 }
 
+static void test_recommendation_song_limits(void) {
+    RecEngine engine;
+    rec_engine_default(&engine);
+    engine.diversity = 0;
+    engine.track_limit = 20;
+    engine.skip_recent = false;
+
+    CatalogItem seed =
+        make_rec_track("seed000000000000000009", "Clair De Lune", "Claude Debussy", 60, false, false);
+    CHECK(rec_engine_toggle_seed(&engine, &seed));
+
+    CatalogItem tracks[] = {
+        make_rec_track("lune000000000000000001", "Clair de lune - Remastered", "Claude Debussy", 70, false,
+                       false),
+        make_rec_track("lune000000000000000002", "Claire De Lune", "Pianist One", 60, false, false),
+        make_rec_track("lune000000000000000003", "Claire de Lune", "Pianist Two", 60, false, false),
+        make_rec_track("lune000000000000000004", "Clair de Lune (From Twilight)", "Pianist Three", 60, false,
+                       false),
+        make_rec_track("rose000000000000000001", "Roses", "Singer One", 60, false, false),
+        make_rec_track("rose000000000000000002", "Roses", "Singer Two", 60, false, false),
+        make_rec_track("rose000000000000000003", "Roses", "Singer Three", 60, false, false),
+        make_rec_track("arab000000000000000001", "Arabesque No. 1", "Claude Debussy", 60, false, false),
+        make_rec_track("gymn000000000000000001", "Gymnopédie No. 1", "Erik Satie", 60, false, false),
+    };
+    unsigned track_count = sizeof(tracks) / sizeof(tracks[0]);
+
+    RecCandidate pool[16];
+    unsigned pool_count = 0;
+
+    for (unsigned i = 0; i < track_count; ++i) {
+        rec_candidate_pool_add(pool, &pool_count, 16, &tracks[i], REC_CAND_PLAYLIST);
+    }
+
+    RecContext ctx = {.recent = &seed, .recent_count = 1, .engine = &engine, .random_seed = 3};
+    RecResult res;
+    rec_rank_candidates(pool, pool_count, &ctx, &res);
+
+    unsigned covers = 0;
+    unsigned roses = 0;
+    bool satie = false;
+    bool arabesque = false;
+
+    for (unsigned i = 0; i < res.count; ++i) {
+        CHECK(strcmp(res.tracks[i].id, "lune000000000000000001") != 0);
+
+        covers += !strncmp(res.tracks[i].id, "lune", 4);
+        roses += !strncmp(res.tracks[i].id, "rose", 4);
+        satie = satie || !strncmp(res.tracks[i].id, "gymn", 4);
+        arabesque = arabesque || !strncmp(res.tracks[i].id, "arab", 4);
+    }
+
+    CHECK(covers == 1);
+    CHECK(roses == 2);
+    CHECK(satie && arabesque);
+    CHECK(res.count == 5);
+}
+
+static void test_recommendation_providers(void) {
+    CHECK(rec_provider_choice_parse("builtin") == REC_PROVIDER_BUILTIN);
+    CHECK(rec_provider_choice_parse("spotify") == REC_PROVIDER_SPOTIFY);
+    CHECK(rec_provider_choice_parse("unknown") == REC_PROVIDER_AUTO);
+    CHECK(rec_provider_choice_parse(NULL) == REC_PROVIDER_AUTO);
+    CHECK(!strcmp(rec_provider_choice_name(REC_PROVIDER_SPOTIFY), "spotify"));
+    CHECK(!strcmp(rec_provider_choice_name((RecProviderChoice)9), "auto"));
+
+    RecRequest request = {.seed_bit_base = 2};
+    CHECK(rec_seed_bit(&request, 0) == (1u << 2) && rec_seed_bit(&request, 40) == (1u << 15));
+
+    const char *uris[2] = {"spotify:station:track:0123456789abcdefghijkl",
+                           "spotify:playlist:37i9dQZF1E38NrvjC0wEqj"};
+    const char *json =
+        "{\"contexts\":[{\"uri\":\"spotify:playlist:37i9dQZF1E38NrvjC0wEqj\",\"tracks\":"
+        "[\"1111111111111111111111\",\"bad\",\"2222222222222222222222\"]},"
+        "{\"uri\":\"spotify:station:track:0123456789abcdefghijkl\",\"tracks\":[],\"error\":\"x\"}]}";
+    BridgeContext contexts[2];
+    CHECK(bridge_parse_contexts(json, uris, 2, contexts));
+    CHECK(!contexts[0].ok && contexts[0].count == 0);
+    CHECK(contexts[1].ok && contexts[1].count == 2 && !strcmp(contexts[1].ids[1], "2222222222222222222222"));
+    CHECK(!bridge_parse_contexts("{}", uris, 2, contexts));
+    CHECK(!bridge_parse_contexts(NULL, uris, 2, contexts));
+
+    const char *made =
+        "{\"playlists\":[{\"id\":\"37i9dQZF1E38NrvjC0wEqj\",\"name\":\"Daily Mix 2\","
+        "\"description\":\"Artist and more\",\"image\":\"https://i.scdn.co/image/x\"},"
+        "{\"id\":\"short\",\"name\":\"Broken\"},"
+        "{\"id\":\"37i9dQZEVXcNnt6Vav5sr5\",\"name\":\"Discover Weekly\",\"image\":\"http://x\"}]}";
+    BridgePlaylist playlists[4];
+    CHECK(bridge_parse_made_for_you(made, playlists, 4) == 2);
+    CHECK(!strcmp(playlists[0].name, "Daily Mix 2") &&
+          !strcmp(playlists[0].image, "https://i.scdn.co/image/x"));
+    CHECK(!strcmp(playlists[1].id, "37i9dQZEVXcNnt6Vav5sr5") && !playlists[1].image[0]);
+    CHECK(bridge_parse_made_for_you(made, playlists, 1) == 1);
+
+    const char *batch =
+        "{\"tracks\":[{\"id\":\"1111111111111111111111\",\"name\":\"One\",\"type\":\"track\","
+        "\"artists\":[{\"id\":\"3333333333333333333333\",\"name\":\"Band\"}],\"popularity\":61},"
+        "null,{\"id\":\"2222222222222222222222\",\"name\":\"Two\",\"type\":\"track\"}]}";
+    CatalogItem tracks[3];
+    CHECK(catalog_parse_tracks_batch(batch, tracks, 3) == 2);
+    CHECK(!strcmp(tracks[0].detail, "Band") && tracks[0].popularity == 61);
+    CHECK(!strcmp(tracks[0].artist_id, "3333333333333333333333") && !strcmp(tracks[1].title, "Two"));
+
+    RecEngine engine;
+    rec_engine_default(&engine);
+    engine.track_limit = 10;
+    engine.skip_recent = false;
+
+    RecCandidate pool[8];
+    unsigned pool_count = 0;
+    CatalogItem ordered[4] = {
+        make_rec_track("ordr000000000000000001", "First", "Artist A", 5, false, false),
+        make_rec_track("ordr000000000000000002", "Second", "Artist B", 90, false, false),
+        make_rec_track("ordr000000000000000003", "Third", "Artist C", 50, false, false),
+        make_rec_track("ordr000000000000000004", "Fourth", "Artist D", 70, false, false),
+    };
+
+    for (unsigned i = 0; i < 4; ++i) {
+        rec_candidate_pool_add(pool, &pool_count, 8, &ordered[i], REC_CAND_API | REC_CAND_STATION);
+    }
+
+    RecContext ctx = {.engine = &engine, .random_seed = 11, .keep_order = true};
+    RecResult res;
+    rec_rank_candidates(pool, pool_count, &ctx, &res);
+    CHECK(res.count == 4);
+
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK(!strcmp(res.tracks[i].id, ordered[i].id));
+    }
+}
+
 static void test_friends_activity(void) {
     const char *sample =
         "{"
@@ -474,6 +607,8 @@ static void test_friends_activity(void) {
 int main(void) {
     test_track_order();
     test_recommendation_engine();
+    test_recommendation_song_limits();
+    test_recommendation_providers();
     test_friends_activity();
     CHECK(platform_init());
 

@@ -62,8 +62,39 @@ static bool wide(const char *text, wchar_t *out, int capacity) {
     return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, out, capacity) > 0;
 }
 
+static INIT_ONCE http_session_once = INIT_ONCE_STATIC_INIT;
+static HINTERNET http_session;
+
+static BOOL CALLBACK open_http_session(PINIT_ONCE once, PVOID parameter, PVOID *context) {
+    (void)once;
+    (void)parameter;
+    (void)context;
+
+    http_session = WinHttpOpen(L"NativeController/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+
+    if (http_session) {
+        WinHttpSetTimeouts(http_session, 5000, 5000, 10000, 10000);
+    }
+
+    return TRUE;
+}
+
+// NOTE: One process-wide session keeps WinHTTP's keep-alive pool, so requests skip the TCP and
+// TLS handshake. The handle is thread-safe and intentionally lives until the process exits.
+static HINTERNET shared_http_session(void) {
+    InitOnceExecuteOnce(&http_session_once, open_http_session, NULL, NULL);
+
+    return http_session;
+}
+
 bool platform_http(const char *method, const char *url, const char *token, const char *body, bool form,
                    HttpResponse *response) {
+    return platform_http_timed(method, url, token, body, form, 0, response);
+}
+
+bool platform_http_timed(const char *method, const char *url, const char *token, const char *body, bool form,
+                         unsigned timeout_ms, HttpResponse *response) {
     wchar_t address[4800];
     wchar_t verb[16];
     wchar_t host[256];
@@ -86,14 +117,11 @@ bool platform_http(const char *method, const char *url, const char *token, const
         return false;
     }
 
-    HINTERNET session = WinHttpOpen(L"NativeController/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET session = shared_http_session();
 
     if (!session) {
         return false;
     }
-
-    WinHttpSetTimeouts(session, 5000, 5000, 10000, 10000);
 
     HINTERNET connection = WinHttpConnect(session, host, parts.nPort, 0);
     HINTERNET request = connection ? WinHttpOpenRequest(connection, verb, path, NULL, WINHTTP_NO_REFERER,
@@ -106,6 +134,11 @@ bool platform_http(const char *method, const char *url, const char *token, const
 
     if (!request) {
         goto done;
+    }
+
+    if (timeout_ms) {
+        int limit = timeout_ms > 30000 ? 30000 : (int)timeout_ms;
+        WinHttpSetTimeouts(request, limit, limit, limit, limit);
     }
 
     DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
@@ -219,8 +252,6 @@ done:
         WinHttpCloseHandle(connection);
     }
 
-    WinHttpCloseHandle(session);
-
     return ok;
 }
 
@@ -320,6 +351,57 @@ bool platform_start_thread(void (*function)(void *), void *argument) {
     CloseHandle(thread);
 
     return true;
+}
+
+typedef struct {
+    void (*function)(void *);
+    void *argument;
+} ParallelCall;
+
+static DWORD WINAPI run_parallel_call(LPVOID context) {
+    ParallelCall *call = context;
+    call->function(call->argument);
+
+    return 0;
+}
+
+void platform_run_parallel(void (*function)(void *), void *const *arguments, unsigned count) {
+    if (!count) {
+        return;
+    }
+
+    ParallelCall *calls = count > 1 ? calloc(count, sizeof(*calls)) : NULL;
+    HANDLE *threads = count > 1 ? calloc(count, sizeof(*threads)) : NULL;
+
+    if (!calls || !threads) {
+        free(calls);
+        free(threads);
+
+        for (unsigned i = 0; i < count; ++i) {
+            function(arguments[i]);
+        }
+
+        return;
+    }
+
+    for (unsigned i = 1; i < count; ++i) {
+        calls[i] = (ParallelCall){function, arguments[i]};
+        threads[i] = CreateThread(NULL, 0, run_parallel_call, &calls[i], 0, NULL);
+    }
+
+    function(arguments[0]);
+
+    for (unsigned i = 1; i < count; ++i) {
+        if (threads[i]) {
+            WaitForSingleObject(threads[i], INFINITE);
+            CloseHandle(threads[i]);
+        } else {
+            function(arguments[i]);
+        }
+    }
+
+    free(threads);
+    free(calls);
 }
 
 void platform_lock(void) {

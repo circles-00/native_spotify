@@ -29,3 +29,36 @@
 - Run tests from a build directory: `ctest --output-on-failure -V`.
 - Separate cross-build evidence from runtime verification. Do not claim live
   Spotify functionality has been verified without a configured account/device.
+
+## Scope and architecture
+
+- Do not broaden a task into adjacent features or a general refactor. Preserve
+  existing user behavior unless the task explicitly changes it.
+- Never block the UI thread on network, playback, or disk I/O. Submit that
+  work as a `Job` through `app_submit` (`src/core/app_workers.c`); each
+  `Action` is routed to its lane by `app_lane_for`
+  (`src/core/app_worker_lanes.c`).
+- A fix for one platform must keep Windows, Linux, and Android building.
+- Settings, cache, and state files must stay backward compatible and be
+  written atomically (write a temp file, then rename over the original).
+- Prefer existing dependencies. Any new one needs a stated reason and an entry
+  in `THIRD_PARTY_NOTICES.md`.
+- Do not advertise or build a Spotify-facing feature the Web API, Web Playback
+  SDK, or bridge cannot actually serve; say so instead of faking it.
+
+## Interface behavior
+
+- The UI is optimistic: a control shows its result the moment it is used
+  (`app_optimistic`). A server response that predates the user's action is
+  stale; keep the shown state and refresh instead of letting it flicker back.
+- Distinguish an internal UI refactor from a redesign. Moving controls,
+  regrouping menus, or changing layout, spacing, sizing, or visual hierarchy
+  is a redesign: call it out explicitly in the summary of the change.
+
+## Definition of done
+
+- Add focused regression tests for changed behavior.
+- Update `README.md` and `docs/FEATURES.md` when user-visible behavior,
+  settings, stored files, or network access change.
+- Do not weaken a warning, delete a test, or suppress a check just to make the
+  build green without explaining why the rule does not apply.

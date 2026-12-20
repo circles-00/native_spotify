@@ -76,6 +76,53 @@ bool platform_start_thread(void (*function)(void *), void *argument) {
     return true;
 }
 
+typedef struct {
+    void (*function)(void *);
+    void *argument;
+    pthread_t thread;
+    bool started;
+} ParallelCall;
+
+static void *run_parallel_call(void *context) {
+    ParallelCall *call = context;
+    call->function(call->argument);
+
+    return NULL;
+}
+
+void platform_run_parallel(void (*function)(void *), void *const *arguments, unsigned count) {
+    if (!count) {
+        return;
+    }
+
+    ParallelCall *calls = count > 1 ? calloc(count, sizeof(*calls)) : NULL;
+
+    if (!calls) {
+        for (unsigned i = 0; i < count; ++i) {
+            function(arguments[i]);
+        }
+
+        return;
+    }
+
+    for (unsigned i = 1; i < count; ++i) {
+        calls[i] = (ParallelCall){.function = function, .argument = arguments[i]};
+        calls[i].started = pthread_create(&calls[i].thread, NULL, run_parallel_call, &calls[i]) == 0;
+    }
+
+    function(arguments[0]);
+
+    for (unsigned i = 1; i < count; ++i) {
+        if (calls[i].started) {
+            pthread_join(calls[i].thread, NULL);
+        } else {
+            function(arguments[i]);
+        }
+    }
+
+    free(calls);
+}
+
 void platform_lock(void) {
     pthread_mutex_lock(&mutex);
 }

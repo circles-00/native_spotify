@@ -1,6 +1,7 @@
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
 #include "panel_scene.h"
+#include "platform.h"
 #include "ui.h"
 
 #include <string.h>
@@ -12,6 +13,8 @@ void scene_open_mix_builder(Scene *scene, const View *view) {
 
 static void open_player_artist(Scene *scene, const View *view) {
     scene->lyrics_fullscreen = false;
+    scene->player_bar_reveal = 1.0f;
+    scene->player_bar_hide_at = 0;
 
     if (spotify_id_valid(view->playback.artist_id)) {
         CatalogItem artist = {.kind = ITEM_ARTIST};
@@ -26,6 +29,8 @@ static void open_player_artist(Scene *scene, const View *view) {
 
 static void open_player_album(Scene *scene, const View *view) {
     scene->lyrics_fullscreen = false;
+    scene->player_bar_reveal = 1.0f;
+    scene->player_bar_hide_at = 0;
 
     if (spotify_id_valid(view->playback.album_id)) {
         CatalogItem album = {.kind = ITEM_ALBUM};
@@ -158,6 +163,21 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
         scene->lyric_layout_width = 0;
         scene->search_history_open = false;
         scene->search_due = 0;
+
+        if (scene->lyrics_fullscreen && view->settings.lyrics_hide_player_bar) {
+            scene->lyrics_hide_bar_enabled = true;
+            scene->player_bar_hover = false;
+
+            uint64_t now = scene->last_ms ? scene->last_ms : platform_milliseconds();
+            scene->player_bar_hide_at = now + LYRICS_CHROME_IDLE_MS;
+            scene->last_ms = now;
+            scene->animating = true;
+        } else {
+            scene->player_bar_reveal = 1.0f;
+            scene->player_bar_hide_at = 0;
+            scene->player_bar_hover = false;
+        }
+
         return;
     case HIT_LYRICS_FOLLOW:
         scene->lyrics_follow = true;
@@ -263,6 +283,9 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
     case HIT_SETTING_SEARCH_RADIO:
         app_set_search_radio(!view->settings.search_radio);
         return;
+    case HIT_SETTING_LYRICS_HIDE_BAR:
+        app_set_lyrics_hide_player_bar(!view->settings.lyrics_hide_player_bar);
+        return;
     case HIT_SETTING_REGEN_MIXES:
         app_regenerate_home_suggestions(HOME_CACHE_MIXES);
         return;
@@ -274,6 +297,11 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
         return;
     case HIT_SETTING_REGEN_ALL:
         app_regenerate_home_suggestions(HOME_CACHE_ALL);
+        return;
+    case HIT_SETTING_SOURCE_AUTO:
+    case HIT_SETTING_SOURCE_BUILTIN:
+    case HIT_SETTING_SOURCE_SPOTIFY:
+        app_set_rec_provider((int)(id - HIT_SETTING_SOURCE_AUTO));
         return;
     case HIT_LINK:
         app_open_link();

@@ -21,6 +21,25 @@ Color color_mix(Color from, Color to, float amount) {
     return (red << 16) | (green << 8) | blue;
 }
 
+Color color_fade(Color color, float opacity) {
+    if (opacity >= 1.0f) {
+        return color;
+    }
+
+    if (opacity < 0.0f) {
+        opacity = 0.0f;
+    }
+
+    unsigned base = color >> 24 ? color >> 24 : 255u;
+    unsigned alpha = (unsigned)((float)base * opacity);
+
+    if (alpha < 1) {
+        alpha = 1;
+    }
+
+    return (alpha << 24) | (color & 0xffffffu);
+}
+
 static float stroke_weight(Rect rect) {
     float width = rect.w / 13.5f;
 
@@ -151,9 +170,21 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
     case ICON_HEART:
     case ICON_HEART_OUTLINE:
         path(canvas, rect,
-             (Point[]){{12, 21}, {3.8f, 13.2f}, {2.3f, 10.9f}, {2.2f, 8}, {3.4f, 5.6f},
-                       {5.7f, 4.1f}, {8.3f, 4.1f}, {10.4f, 5.1f}, {12, 7}, {13.6f, 5.1f},
-                       {15.7f, 4.1f}, {18.3f, 4.1f}, {20.6f, 5.6f}, {21.8f, 8}, {21.7f, 10.9f},
+             (Point[]){{12, 21},
+                       {3.8f, 13.2f},
+                       {2.3f, 10.9f},
+                       {2.2f, 8},
+                       {3.4f, 5.6f},
+                       {5.7f, 4.1f},
+                       {8.3f, 4.1f},
+                       {10.4f, 5.1f},
+                       {12, 7},
+                       {13.6f, 5.1f},
+                       {15.7f, 4.1f},
+                       {18.3f, 4.1f},
+                       {20.6f, 5.6f},
+                       {21.8f, 8},
+                       {21.7f, 10.9f},
                        {20.2f, 13.2f}},
              16, true, icon == ICON_HEART, color);
         return;
@@ -200,31 +231,42 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
         return;
 
     case ICON_RADIO:
-        path(canvas, rect, (Point[]){{4.8f, 4.8f}, {3.1f, 7}, {2.1f, 9.5f}, {2, 12}, {2.1f, 14.5f},
-                                     {3.1f, 17}, {4.8f, 19.2f}}, 7, false, false, color);
-        path(canvas, rect, (Point[]){{19.2f, 4.8f}, {20.9f, 7}, {21.9f, 9.5f}, {22, 12}, {21.9f, 14.5f},
-                                     {20.9f, 17}, {19.2f, 19.2f}}, 7, false, false, color);
+        path(canvas, rect,
+             (Point[]){
+                 {4.8f, 4.8f}, {3.1f, 7}, {2.1f, 9.5f}, {2, 12}, {2.1f, 14.5f}, {3.1f, 17}, {4.8f, 19.2f}},
+             7, false, false, color);
+        path(canvas, rect,
+             (Point[]){{19.2f, 4.8f},
+                       {20.9f, 7},
+                       {21.9f, 9.5f},
+                       {22, 12},
+                       {21.9f, 14.5f},
+                       {20.9f, 17},
+                       {19.2f, 19.2f}},
+             7, false, false, color);
         path(canvas, rect, (Point[]){{8, 8}, {6.8f, 9.8f}, {6.4f, 12}, {6.8f, 14.2f}, {8, 16}}, 5, false,
              false, color);
-        path(canvas, rect, (Point[]){{16, 8}, {17.2f, 9.8f}, {17.6f, 12}, {17.2f, 14.2f}, {16, 16}}, 5,
-             false, false, color);
-        canvas->ellipse(canvas->context,
-                        (Rect){rect.x + rect.w * .415f, rect.y + rect.h * .415f, rect.w * .17f, rect.h * .17f},
-                        true, 1, color);
+        path(canvas, rect, (Point[]){{16, 8}, {17.2f, 9.8f}, {17.6f, 12}, {17.2f, 14.2f}, {16, 16}}, 5, false,
+             false, color);
+        canvas->ellipse(
+            canvas->context,
+            (Rect){rect.x + rect.w * .415f, rect.y + rect.h * .415f, rect.w * .17f, rect.h * .17f}, true, 1,
+            color);
         return;
 
     case ICON_LOGIN:
     case ICON_LOGOUT:
         path(canvas, rect, (Point[]){{11, 4}, {4, 4}, {4, 20}, {11, 20}}, 4, false, false, color);
         path(canvas, rect, (Point[]){{9, 12}, {21, 12}}, 2, false, false, color);
-        path(canvas, rect, icon == ICON_LOGIN ? (Point[]){{13, 8}, {9, 12}, {13, 16}}
-                                             : (Point[]){{17, 8}, {21, 12}, {17, 16}},
+        path(canvas, rect,
+             icon == ICON_LOGIN ? (Point[]){{13, 8}, {9, 12}, {13, 16}}
+                                : (Point[]){{17, 8}, {21, 12}, {17, 16}},
              3, false, false, color);
         return;
 
     case ICON_SPEAKER:
-        path(canvas, rect, (Point[]){{5.5f, 2.5f}, {18.5f, 2.5f}, {18.5f, 21.5f}, {5.5f, 21.5f}}, 4, true, false,
-             color);
+        path(canvas, rect, (Point[]){{5.5f, 2.5f}, {18.5f, 2.5f}, {18.5f, 21.5f}, {5.5f, 21.5f}}, 4, true,
+             false, color);
         canvas->ellipse(canvas->context,
                         (Rect){rect.x + rect.w * .435f, rect.y + rect.h * .21f, rect.w * .13f, rect.h * .13f},
                         true, 1, color);
@@ -427,8 +469,7 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
              false, false, color);
         return;
     case ICON_MINI_PLAYER:
-        path(canvas, rect, (Point[]){{2, 19}, {2, 5}, {22, 5}, {22, 10}, {18, 10}}, 5,
-             false, false, color);
+        path(canvas, rect, (Point[]){{2, 19}, {2, 5}, {22, 5}, {22, 10}, {18, 10}}, 5, false, false, color);
         path(canvas, rect, (Point[]){{2, 19}, {8, 19}}, 2, false, false, color);
         path(canvas, rect, (Point[]){{11, 13}, {22, 13}, {22, 20}, {11, 20}}, 4, true, false, color);
         return;

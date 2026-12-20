@@ -1,6 +1,9 @@
 #include "app_content_internal.h"
+#include "rec_provider.h"
+#include "spotify_bridge.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static unsigned mix_random_index(unsigned bound) {
@@ -13,6 +16,100 @@ static unsigned mix_random_index(unsigned bound) {
     uint32_t value = (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) |
                      ((uint32_t)bytes[3] << 24);
     return value % bound;
+}
+
+// NOTE: Discover Weekly and Release Radar.
+#define WEEKLY_PICK_LIMIT 2
+
+static CatalogItem spotify_mix_item(const BridgePlaylist *playlist) {
+    CatalogItem item = {.kind = ITEM_PLAYLIST, .playable = true};
+    snprintf(item.id, sizeof(item.id), "%s", playlist->id);
+    copy_utf8(item.title, sizeof(item.title), playlist->name);
+    copy_utf8(item.detail, sizeof(item.detail), playlist->description);
+    copy_utf8(item.artwork, sizeof(item.artwork), playlist->image);
+    copy_utf8(item.owner_id, sizeof(item.owner_id), "spotify");
+
+    return item;
+}
+
+// NOTE: Spotify's personal playlist IDs keep stable prefixes even when names are localized.
+static bool is_daily_mix(const BridgePlaylist *playlist) {
+    return !strncmp(playlist->name, "Daily Mix", 9) || !strncmp(playlist->id, "37i9dQZF1E3", 11);
+}
+
+static bool is_weekly_pick(const BridgePlaylist *playlist) {
+    return !strcmp(playlist->name, "Discover Weekly") || !strcmp(playlist->name, "Release Radar") ||
+           !strncmp(playlist->id, "37i9dQZEVX", 10);
+}
+
+// NOTE: With the Spotify provider, Home shows the user's real mixes: Daily Mixes, top genre and mood
+// mixes, and the weekly picks. Returns false when unavailable so the built-in mixes are used.
+static bool load_spotify_mixes(Spotify *spotify, CatalogItem *daily, unsigned *daily_count, CatalogItem *top,
+                               unsigned *top_count, CatalogItem *weekly, unsigned *weekly_count) {
+    *daily_count = 0;
+    *top_count = 0;
+    *weekly_count = 0;
+
+    if (spotify->rec_provider == REC_PROVIDER_BUILTIN || !bridge_built() || !bridge_has_login()) {
+        return false;
+    }
+
+    // NOTE: Only with a live main session: the bridge is an add-on, never a way around signing in.
+    if (!spotify_ensure_token(spotify)) {
+        return false;
+    }
+
+    BridgePlaylist *found = calloc(BRIDGE_PLAYLIST_LIMIT, sizeof(*found));
+    unsigned count = found ? bridge_made_for_you(found, BRIDGE_PLAYLIST_LIMIT, NULL, 0) : 0;
+
+    for (unsigned i = 0; i < count; ++i) {
+        if (is_daily_mix(&found[i])) {
+            if (*daily_count < HOME_SUGGESTION_LIMIT) {
+                daily[(*daily_count)++] = spotify_mix_item(&found[i]);
+            }
+        } else if (is_weekly_pick(&found[i])) {
+            if (*weekly_count < WEEKLY_PICK_LIMIT) {
+                weekly[(*weekly_count)++] = spotify_mix_item(&found[i]);
+            }
+        } else if (*top_count < HOME_SUGGESTION_LIMIT) {
+            top[(*top_count)++] = spotify_mix_item(&found[i]);
+        }
+    }
+
+    free(found);
+    return *daily_count > 0 || *top_count > 0;
+}
+
+static void merge_weekly_picks(const CatalogItem weekly[WEEKLY_PICK_LIMIT], unsigned weekly_count,
+                               CatalogItem *playlists, unsigned *playlist_count) {
+    CatalogItem merged[HOME_SUGGESTION_LIMIT];
+    unsigned merged_count = 0;
+
+    if (weekly_count > WEEKLY_PICK_LIMIT) {
+        weekly_count = WEEKLY_PICK_LIMIT;
+    }
+
+    for (unsigned i = 0; i < weekly_count && merged_count < HOME_SUGGESTION_LIMIT; ++i) {
+        merged[merged_count++] = weekly[i];
+    }
+
+    for (unsigned i = 0; i < *playlist_count && merged_count < HOME_SUGGESTION_LIMIT; ++i) {
+        bool duplicate = false;
+
+        for (unsigned j = 0; j < weekly_count; ++j) {
+            if (!strcmp(playlists[i].id, weekly[j].id) || !strcmp(playlists[i].title, weekly[j].title)) {
+                duplicate = true;
+                break;
+            }
+        }
+
+        if (!duplicate) {
+            merged[merged_count++] = playlists[i];
+        }
+    }
+
+    memcpy(playlists, merged, merged_count * sizeof(*playlists));
+    *playlist_count = merged_count;
 }
 
 static void build_daily_mixes(const CatalogItem *recent, unsigned recent_count, CatalogItem *mixes,
@@ -202,9 +299,25 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
         return;
     }
 
+    CatalogItem weekly[WEEKLY_PICK_LIMIT] = {0};
+    unsigned weekly_count = 0;
+
     if (mask & HOME_CACHE_MIXES) {
-        build_daily_mixes(recent, recent_count, mixes, &mix_count);
-        build_discover_mixes(recent, recent_count, mixes, mix_count, discover, &discover_count);
+        CatalogItem spotify_daily[HOME_SUGGESTION_LIMIT];
+        CatalogItem spotify_top[HOME_SUGGESTION_LIMIT];
+        unsigned spotify_daily_count = 0;
+        unsigned spotify_top_count = 0;
+
+        if (load_spotify_mixes(spotify, spotify_daily, &spotify_daily_count, spotify_top, &spotify_top_count,
+                               weekly, &weekly_count)) {
+            mix_count = spotify_daily_count;
+            memcpy(mixes, spotify_daily, mix_count * sizeof(*mixes));
+            discover_count = spotify_top_count;
+            memcpy(discover, spotify_top, discover_count * sizeof(*discover));
+        } else {
+            build_daily_mixes(recent, recent_count, mixes, &mix_count);
+            build_discover_mixes(recent, recent_count, mixes, mix_count, discover, &discover_count);
+        }
     }
 
     if (mask & (HOME_CACHE_PLAYLISTS | HOME_CACHE_TRACKS)) {
@@ -226,6 +339,10 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
             track_count = fresh_track_count;
             memcpy(tracks, fresh_tracks, track_count * sizeof(*tracks));
         }
+    }
+
+    if (weekly_count) {
+        merge_weekly_picks(weekly, weekly_count, playlists, &playlist_count);
     }
 
     content_save_home_suggestions_cache(mixes, mix_count, discover, discover_count, playlists, playlist_count,

@@ -37,6 +37,7 @@ void win32_paint(HWND hwnd);
 void win32_close_mini(void);
 void win32_sync_mini_window(void);
 void win32_animate(void);
+void win32_refresh_cursor(void);
 LRESULT CALLBACK win32_mini_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
 #endif

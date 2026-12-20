@@ -33,6 +33,12 @@ void linux_input_focus(NativeWindow *window) {
 
 void linux_apply_cursor(NativeWindow *window) {
     UiCursor cursor = ui_controller_cursor(&window->controller);
+    window->applied_cursor = cursor;
+
+    if (cursor == UI_CURSOR_NONE) {
+        XDefineCursor(window->display, window->handle, window->blank);
+        return;
+    }
 
     if (cursor == UI_CURSOR_IBEAM) {
         XDefineCursor(window->display, window->handle, window->caret);
@@ -145,6 +151,28 @@ void linux_respond_selection(NativeWindow *window, const XSelectionRequestEvent 
     XFlush(window->display);
 }
 
+static bool zoom_key(KeySym symbol, int *direction) {
+    switch (symbol) {
+    case XK_equal:
+    case XK_plus:
+    case XK_KP_Add:
+        *direction = 1;
+        return true;
+    case XK_minus:
+    case XK_underscore:
+    case XK_KP_Subtract:
+        *direction = -1;
+        return true;
+    case XK_0:
+    case XK_KP_0:
+    case XK_KP_Insert:
+        *direction = 0;
+        return true;
+    default:
+        return false;
+    }
+}
+
 void linux_key(NativeWindow *window, XKeyEvent *event) {
     char text[SEARCH_CAPACITY];
     KeySym symbol = NoSymbol;
@@ -159,6 +187,12 @@ void linux_key(NativeWindow *window, XKeyEvent *event) {
 
     bool ctrl = (event->state & ControlMask) != 0;
     bool shift = (event->state & ShiftMask) != 0;
+    int zoom = 0;
+
+    if (ctrl && zoom_key(symbol, &zoom)) {
+        ui_controller_zoom(&window->controller, zoom);
+        return;
+    }
 
     if (ctrl && ((symbol >= XK_a && symbol <= XK_z) || (symbol >= XK_A && symbol <= XK_Z))) {
         UiShortcutResult shortcut = ui_controller_shortcut(&window->controller, (char)symbol, true);
@@ -225,6 +259,12 @@ void linux_key(NativeWindow *window, XKeyEvent *event) {
         (symbol != XK_space || !ui_controller_is_editing(&window->controller))) {
         ui_controller_key_mods(&window->controller, mapped, shift, ctrl, linux_milliseconds());
         return;
+    }
+
+    if (!ctrl && (symbol == XK_f || symbol == XK_F) && !ui_controller_is_editing(&window->controller)) {
+        if (ui_controller_shortcut(&window->controller, 'f', false) == UI_SHORTCUT_HANDLED) {
+            return;
+        }
     }
 
     if (!ctrl && size > 0 && ui_controller_is_editing(&window->controller)) {

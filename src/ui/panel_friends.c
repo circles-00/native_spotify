@@ -1,8 +1,36 @@
 #include "panel_scene_internal.h"
 #include "dark_palette.h"
+#include "platform.h"
 #include "skeleton.h"
+#include <math.h>
 #include <string.h>
 #include <time.h>
+
+static float friend_eq_bar(float phase, float f1, float f2, float offset) {
+    float wave = 0.5f + 0.32f * sinf(phase * f1 + offset) + 0.18f * sinf(phase * f2 + offset * 1.7f);
+
+    if (wave < 0.0f) {
+        wave = 0.0f;
+    }
+
+    if (wave > 1.0f) {
+        wave = 1.0f;
+    }
+
+    return 3.0f + 10.0f * wave;
+}
+
+static void draw_friend_equalizer(Canvas *canvas, float eq_x, float eq_y, float phase, unsigned seed) {
+    float base = (float)(seed % 17) * 0.91f;
+    float h0 = friend_eq_bar(phase, 5.2f, 9.7f, base + 0.4f);
+    float h1 = friend_eq_bar(phase, 6.4f, 11.1f, base + 2.3f);
+    float h2 = friend_eq_bar(phase, 4.7f, 8.9f, base + 4.1f);
+    float bottom = eq_y + 13.0f;
+
+    canvas->box(canvas->context, (Rect){eq_x, bottom - h0, 2.5f, h0}, 1.0f, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){eq_x + 4.5f, bottom - h1, 2.5f, h1}, 1.0f, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){eq_x + 9.0f, bottom - h2, 2.5f, h2}, 1.0f, DARK_ACCENT);
+}
 
 typedef struct {
     float track, artist, separator;
@@ -99,6 +127,16 @@ void panel_friends_layout(Scene *scene, const View *view, Rect rect) {
 
             if (end <= first) {
                 continue;
+            }
+
+            if (item->is_playing) {
+                scene->friends_eq_active = true;
+
+                if (!scene->animating) {
+                    scene->last_ms = platform_milliseconds();
+                }
+
+                scene->animating = true;
             }
 
             Rect row = {rect.x + 8, y + 2, rect.w - 16, FRIEND_ROW_HEIGHT - 4};
@@ -351,9 +389,13 @@ void panel_friends_draw(Scene *scene, const View *view, Canvas *canvas, Rect rec
                 if (item->is_playing) {
                     float eq_x = row.x + row.w - 20;
                     float eq_y = row.y + 23;
-                    canvas->box(canvas->context, (Rect){eq_x, eq_y + 5, 2.5f, 8}, 1, DARK_ACCENT);
-                    canvas->box(canvas->context, (Rect){eq_x + 4.5f, eq_y, 2.5f, 13}, 1, DARK_ACCENT);
-                    canvas->box(canvas->context, (Rect){eq_x + 9.0f, eq_y + 6, 2.5f, 7}, 1, DARK_ACCENT);
+                    unsigned seed = scene->panel_first + i;
+
+                    for (const char *p = item->user_name; *p; ++p) {
+                        seed = seed * 31u + (unsigned char)*p;
+                    }
+
+                    draw_friend_equalizer(canvas, eq_x, eq_y, scene->eq_phase, seed);
                 } else {
                     char age[16] = {0};
                     friends_format_age(item->timestamp_ms, now_ms, age, sizeof(age));

@@ -6,19 +6,70 @@ void scene_set_hit(Scene *scene, HitId id, Rect rect, bool enabled) {
     scene->hits[id] = (Hit){rect, enabled};
 }
 
-float scene_view_scale(float width, float height, float minimum) {
-    float scale = width / 1280.0f;
-    float vertical = height / 800.0f;
+static const int zoom_steps[] = {50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300};
 
-    if (scale > vertical) {
-        scale = vertical;
+#define ZOOM_STEP_COUNT ((int)(sizeof(zoom_steps) / sizeof(zoom_steps[0])))
+
+float scene_view_scale(float width, float height, float display_scale, int zoom_percent) {
+    if (display_scale <= 0) {
+        display_scale = 1.0f;
     }
 
-    if (scale > 1.5f) {
-        scale = 1.5f;
+    if (zoom_percent < zoom_steps[0] || zoom_percent > zoom_steps[ZOOM_STEP_COUNT - 1]) {
+        zoom_percent = SCENE_ZOOM_DEFAULT;
     }
 
-    return scale > minimum ? scale : minimum;
+    float scale = display_scale * (float)zoom_percent / 100.0f;
+
+    if (scale <= display_scale) {
+        return scale;
+    }
+
+    // Zooming in must leave the layout its minimum logical viewport. The fit
+    // never pulls the scale below the unzoomed display scale.
+    float fit = width / SCENE_MIN_VIEW_WIDTH;
+    float vertical = height / SCENE_MIN_VIEW_HEIGHT;
+
+    if (vertical < fit) {
+        fit = vertical;
+    }
+
+    if (scale > fit) {
+        scale = fit > display_scale ? fit : display_scale;
+    }
+
+    return scale;
+}
+
+int scene_zoom_step(int zoom_percent, int direction) {
+    if (direction == 0) {
+        return SCENE_ZOOM_DEFAULT;
+    }
+
+    int current = 0;
+
+    while (current < ZOOM_STEP_COUNT - 1 && zoom_steps[current] < zoom_percent) {
+        ++current;
+    }
+
+    if (zoom_steps[current] != zoom_percent) {
+        // An unknown stored value snaps to the nearest step in the wanted direction.
+        if (direction < 0 && current > 0) {
+            --current;
+        }
+
+        return zoom_steps[current];
+    }
+
+    if (direction > 0 && current < ZOOM_STEP_COUNT - 1) {
+        ++current;
+    }
+
+    if (direction < 0 && current > 0) {
+        --current;
+    }
+
+    return zoom_steps[current];
 }
 
 unsigned scene_columns(float width) {
@@ -209,14 +260,24 @@ HitId scene_hit(const Scene *scene, float x, float y) {
             continue;
         }
 
-        if (scene->panel != PANEL_NONE && !scene->setup_popup && scene_contains(scene->side_panel, x, y) &&
-            i != HIT_PANEL_CLOSE && i != HIT_PANEL_QUEUE && i != HIT_PANEL_PREVIOUS && i != HIT_PANEL_PLAY &&
-            i != HIT_PANEL_NEXT && i != HIT_SCROLL_PANEL && i != HIT_TRANSFER && i != HIT_QUEUE_CLEAR &&
-            i != HIT_PANEL_RESIZE && (i < HIT_DEVICE_FIRST || i > HIT_DEVICE_LAST) &&
+        bool over_player_overlay = scene->lyrics_fullscreen && scene->lyrics_hide_bar_enabled &&
+                                   scene->player_bar_reveal >= 0.05f &&
+                                   scene_contains(scene->lyrics_controls, x, y);
+
+        if (scene->panel != PANEL_NONE && !scene->setup_popup && !over_player_overlay &&
+            scene_contains(scene->side_panel, x, y) && i != HIT_PANEL_CLOSE && i != HIT_PANEL_QUEUE &&
+            i != HIT_PANEL_PREVIOUS && i != HIT_PANEL_PLAY && i != HIT_PANEL_NEXT && i != HIT_SCROLL_PANEL &&
+            i != HIT_TRANSFER && i != HIT_QUEUE_CLEAR && i != HIT_PANEL_RESIZE &&
+            (i < HIT_DEVICE_FIRST || i > HIT_DEVICE_LAST) &&
             (i < HIT_QUEUE_ROW_FIRST || i > HIT_QUEUE_LIKE_LAST) &&
             (i < HIT_LYRICS_FULLSCREEN || i > HIT_LYRIC_LAST) &&
             (i < HIT_PANEL_RECENT_TAB || i > HIT_PANEL_RECENT_LAST) &&
             (i < HIT_FRIENDS_CONNECT || i > HIT_FRIEND_CONTEXT_LAST)) {
+            continue;
+        }
+
+        if (over_player_overlay && (i == HIT_LYRICS_FOLLOW || (i >= HIT_LYRIC_FIRST && i <= HIT_LYRIC_LAST) ||
+                                    i == HIT_SCROLL_PANEL)) {
             continue;
         }
 
@@ -233,7 +294,8 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         bool content_control = (i >= HIT_ROW_FIRST && i <= HIT_ROW_LAST) ||
                                (i >= HIT_ROW_LIKE_FIRST && i <= HIT_POPULAR_LIKE_LAST) ||
                                i == HIT_ARTIST_LIKES || i == HIT_SETTING_SEARCH_RADIO ||
-                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_FRIENDS) ||
+                               i == HIT_SETTING_LYRICS_HIDE_BAR ||
+                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_SOURCE_SPOTIFY) ||
                                (i >= HIT_PLAYLIST_EDIT && i <= HIT_PLAYLIST_ADD_SONG) ||
                                (i >= HIT_ROW_REMOVE_FIRST && i <= HIT_ROW_REMOVE_LAST) ||
                                (i >= HIT_BUILDER_SEARCH && i <= HIT_BUILDER_PREVIEW_REMOVE_LAST);
@@ -272,4 +334,79 @@ float scene_panel_max(float width, float rail) {
 
 void scene_save_layout(const Scene *scene) {
     app_set_layout(scene->library_width, scene->library_collapsed, scene->panel_width);
+}
+
+float scene_chrome_reveal(const Scene *scene) {
+    float t = scene->player_bar_reveal;
+
+    if (t < 0.0f) {
+        t = 0.0f;
+    }
+
+    if (t > 1.0f) {
+        t = 1.0f;
+    }
+
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float scene_lyrics_header_offset(const Scene *scene) {
+    if (!scene->lyrics_fullscreen || !scene->lyrics_hide_bar_enabled || scene->mini_lyrics) {
+        return 0.0f;
+    }
+
+    return -56.0f * (1.0f - scene_chrome_reveal(scene));
+}
+
+bool scene_lyrics_volume_wanted(const Scene *scene) {
+    if (!scene->lyrics_fullscreen) {
+        return false;
+    }
+
+    if (scene->dragging == HIT_VOLUME || scene->hot == HIT_MUTE || scene->hot == HIT_VOLUME) {
+        return true;
+    }
+
+    if (scene->keyboard_focus && (scene->focus == HIT_MUTE || scene->focus == HIT_VOLUME)) {
+        return true;
+    }
+
+    if (scene->lyrics_volume_open <= 0.0f || !scene->pointer_inside) {
+        return false;
+    }
+
+    Rect pill = scene->lyrics_controls;
+    float zone_x = scene->hits[HIT_MUTE].rect.x;
+    Rect zone = {zone_x, pill.y, pill.x + pill.w - zone_x, pill.h};
+
+    return scene_contains(zone, scene->pointer_x, scene->pointer_y);
+}
+
+void scene_layout_lyrics_controls(Scene *scene, const View *view, float width) {
+    float open = scene->lyrics_volume_open;
+    float eased = open * open * (3.0f - 2.0f * open);
+    const float pill_w = 196.0f + 104.0f * eased;
+    const float pill_h = 56.0f;
+    Rect pill = {(width - pill_w) / 2.0f, scene->player.y + 11.0f, pill_w, pill_h};
+    float cy = pill.y + pill_h / 2.0f;
+
+    scene->lyrics_controls = pill;
+
+    scene_set_hit(scene, HIT_PREVIOUS, (Rect){pill.x + 20.0f, cy - 14.0f, 28, 28},
+                  playback_can_command(&view->playback, "previous"));
+    scene_set_hit(scene, HIT_PLAY, (Rect){pill.x + 58.0f, cy - 16.0f, 32, 32}, !view->playback_preparing);
+    scene_set_hit(scene, HIT_NEXT, (Rect){pill.x + 100.0f, cy - 14.0f, 28, 28},
+                  playback_can_command(&view->playback, "next"));
+    scene_set_hit(scene, HIT_MUTE, (Rect){pill.x + 150.0f, cy - 14.0f, 26, 28},
+                  playback_can_volume(&view->playback));
+    scene_set_hit(scene, HIT_VOLUME, (Rect){pill.x + 182.0f, cy - 8.0f, 98, 16},
+                  playback_can_volume(&view->playback) && open > 0.6f);
+
+    const HitId unused[] = {HIT_SHUFFLE,     HIT_REPEAT,       HIT_SEEK,        HIT_QUEUE,
+                            HIT_DEVICES,     HIT_LYRICS,       HIT_MINI_PLAYER, HIT_PLAYER_LIKE,
+                            HIT_PLAYER_SONG, HIT_PLAYER_ARTIST};
+
+    for (unsigned i = 0; i < sizeof(unused) / sizeof(unused[0]); ++i) {
+        scene->hits[unused[i]].enabled = false;
+    }
 }

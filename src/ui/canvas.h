@@ -71,6 +71,7 @@ typedef struct {
     bool (*retain)(void *, Rect);
     void (*replay)(void *, Rect, float);
     void (*release)(void *);
+    float (*measure_bold)(void *, const char *, float);
 } Canvas;
 
 enum { TEXT_BOLD = 1, TEXT_INPUT = 2, TEXT_VCENTER = 4, TEXT_CENTER = 8 };
@@ -95,6 +96,7 @@ static inline bool canvas_artwork(Canvas *canvas, const char *url, Rect bounds, 
 }
 
 Color color_mix(Color from, Color to, float amount);
+Color color_fade(Color color, float opacity);
 void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color);
 void canvas_refresh_icon(Canvas *canvas, Rect rect, float angle, Color color);
 void canvas_spinner(Canvas *canvas, Rect rect, float angle, Color color);

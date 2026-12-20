@@ -84,4 +84,23 @@ class CoreSnapshotTest {
         val stacks = mapOf("Home" to listOf(Destination("Collection", "open", song)), "Search" to emptyList())
         assertEquals(stacks, decodeStacks(encodeStacks(stacks)))
     }
+
+    @Test
+    fun wordSyncedLyricsParseAndInterpolateSmoothly() {
+        val state = parseSnapshot(
+            """{"lyrics":{"state":${BuildConfig.LYRICS_SYNCED},"uri":"spotify:track:1","wordSynced":true,""" +
+                """"lines":[{"timeMs":1000,"endMs":2400,"text":"I'm enough","background":false,"opposite":true,""" +
+                """"words":[{"startMs":1000,"endMs":1400,"text":"I'm "},{"startMs":1400,"endMs":1800,"text":"e"},""" +
+                """{"startMs":1800,"endMs":2400,"text":"nough"}]}]}}""",
+        )
+
+        assertTrue(state.lyrics.wordSynced)
+        val line = state.lyrics.lines.single()
+        assertEquals(2400, line.endMs)
+        assertTrue(line.opposite)
+        assertEquals(3, line.words.size)
+        assertEquals(0f, lyricWordProgress(line.words[1], 1400), 0.001f)
+        assertEquals(0.5f, lyricWordProgress(line.words[1], 1600), 0.001f)
+        assertEquals(1f, lyricWordProgress(line.words[1], 1800), 0.001f)
+    }
 }

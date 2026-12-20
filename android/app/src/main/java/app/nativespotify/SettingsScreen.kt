@@ -63,6 +63,43 @@ private fun SettingsActionRow(
 }
 
 @Composable
+private fun SectionHeading(title: String) {
+    Spacer(Modifier.height(6.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, color = Palette.text,
+        modifier = Modifier.padding(bottom = 2.dp))
+}
+
+private val sourceLabels = listOf("Automatic", "Built-in", "Spotify")
+
+@Composable
+private fun SourceChoiceCard(choice: Int, bridgeAvailable: Boolean, signedIn: Boolean, onChoose: (Int) -> Unit) {
+    val summary = when {
+        !bridgeAvailable -> "Spotify radio needs the Spotify bridge, which is not part of this build."
+        choice == 1 -> "Always uses the built-in engine, which builds radio from public playlists."
+        choice == 2 && signedIn -> "Uses Spotify's own radio and your Daily Mixes."
+        choice == 2 -> "Sign in under Spotify connection; the built-in engine is used until then."
+        signedIn -> "Now using Spotify's own radio and your Daily Mixes."
+        else -> "Now using the built-in engine. Sign in below to switch to Spotify radio."
+    }
+
+    SettingsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
+                Text("Where radio and mixes come from", style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                Spacer(Modifier.height(2.dp))
+                Text(summary, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sourceLabels.forEachIndexed { index, label ->
+                    PillButton(label, filled = choice == index, enabled = index != 2 || bridgeAvailable,
+                        onClick = { onChoose(index) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun Settings(
     core: CoreState,
     engineStatus: EngineStatus,
@@ -83,10 +120,8 @@ internal fun Settings(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
     ) {
-        item {
-            Text("Playback", style = MaterialTheme.typography.titleMedium, color = Palette.text,
-                modifier = Modifier.padding(bottom = 2.dp))
-        }
+        item { Text("Playback", style = MaterialTheme.typography.titleMedium, color = Palette.text,
+            modifier = Modifier.padding(bottom = 2.dp)) }
         item {
             SettingsCard {
                 Row(
@@ -144,18 +179,24 @@ internal fun Settings(
         }
 
         item {
-            Spacer(Modifier.height(6.dp))
-            Text("Home", style = MaterialTheme.typography.titleMedium, color = Palette.text,
-                modifier = Modifier.padding(bottom = 2.dp))
+            SectionHeading("Radio & mixes")
             if (core.status.isNotBlank()) {
                 Text(core.status, style = MaterialTheme.typography.bodySmall, color = Palette.accent,
                     modifier = Modifier.padding(top = 2.dp))
             }
         }
         item {
+            SourceChoiceCard(
+                choice = core.recProvider,
+                bridgeAvailable = core.friends.available,
+                signedIn = core.friends.connected,
+                onChoose = Core::setRecProvider,
+            )
+        }
+        item {
             SettingsActionRow(
                 title = "Daily mixes",
-                subtitle = "Mixes based on artists you’ve played recently.",
+                subtitle = "Your Daily Mixes and top mixes, or mixes from artists you played.",
                 actionLabel = "Refresh",
                 onClick = { Core.regenerateHome(1) },
             )
@@ -187,18 +228,14 @@ internal fun Settings(
         }
 
         if (core.friends.available) {
-            item {
-                Spacer(Modifier.height(6.dp))
-                Text("Social", style = MaterialTheme.typography.titleMedium, color = Palette.text,
-                    modifier = Modifier.padding(bottom = 2.dp))
-            }
+            item { SectionHeading("Spotify connection") }
             item {
                 val friends = core.friends
                 val waiting = !friends.connected && friends.state == BuildConfig.FRIENDS_LOADING
                 val subtitle = when {
                     waiting -> "Waiting for Spotify sign-in in your browser..."
-                    friends.connected -> "Connected. Showing your friends' live listening activity."
-                    else -> "Requires an extra Spotify sign-in with additional permissions to show friends' live activity."
+                    friends.connected -> "Connected: Spotify radio, Daily Mixes and Listening activity."
+                    else -> "Sign in for Spotify radio, Daily Mixes and Listening activity."
                 }
                 val actionLabel = when {
                     waiting -> "Cancel"
@@ -207,7 +244,7 @@ internal fun Settings(
                 }
 
                 SettingsActionRow(
-                    title = "Listening activity",
+                    title = "Spotify sign-in",
                     subtitle = subtitle,
                     actionLabel = actionLabel,
                     accent = !friends.connected && !waiting,
@@ -222,11 +259,7 @@ internal fun Settings(
             }
         }
 
-        item {
-            Spacer(Modifier.height(6.dp))
-            Text("Account", style = MaterialTheme.typography.titleMedium, color = Palette.text,
-                modifier = Modifier.padding(bottom = 2.dp))
-        }
+        item { SectionHeading("Account") }
         item {
             SettingsCard {
                 Row(

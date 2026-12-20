@@ -1,8 +1,15 @@
 #include "app_session_internal.h"
+#include "rec_provider.h"
+#include "spotify_bridge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static void warm_bridge_session(void *unused) {
+    (void)unused;
+    (void)bridge_connect(NULL, 0, NULL);
+}
 
 void app_initialize(void) {
     app_load_search_history();
@@ -51,7 +58,14 @@ void app_initialize(void) {
         platform_wipe(probe, sizeof(probe));
     }
 
+    bool warm_bridge =
+        app_state.view.authenticated && app_state.view.settings.rec_provider != REC_PROVIDER_BUILTIN;
     platform_unlock();
+
+    // NOTE: The bridge handshake takes seconds; do it now so the first Spotify radio does not wait.
+    if (warm_bridge && bridge_has_login()) {
+        (void)platform_start_thread(warm_bridge_session, NULL);
+    }
 }
 
 void app_shutdown(void) {

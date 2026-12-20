@@ -1,4 +1,5 @@
 #include "api_internal.h"
+#include "rec_provider.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,73 @@ static unsigned random_index(unsigned bound) {
     return value % bound;
 }
 
+// NOTE: Up to `limit` distinct recent artists in random order, as artist seeds with IDs when known.
+static unsigned recent_artist_seeds(const CatalogItem *recent, unsigned recent_count, CatalogItem *out,
+                                    unsigned limit) {
+    const CatalogItem *firsts[BROWSE_PAGE_SIZE];
+    unsigned count = 0;
+
+    for (unsigned i = 0; i < recent_count && count < BROWSE_PAGE_SIZE; ++i) {
+        if (!recent[i].detail[0]) {
+            continue;
+        }
+
+        bool seen = false;
+
+        for (unsigned j = 0; j < count; ++j) {
+            if (!strcmp(firsts[j]->detail, recent[i].detail)) {
+                seen = true;
+                break;
+            }
+        }
+
+        if (!seen) {
+            firsts[count++] = &recent[i];
+        }
+    }
+
+    for (unsigned i = count; i > 1; --i) {
+        unsigned j = random_index(i);
+        const CatalogItem *swap = firsts[i - 1];
+        firsts[i - 1] = firsts[j];
+        firsts[j] = swap;
+    }
+
+    unsigned used = count < limit ? count : limit;
+
+    for (unsigned a = 0; a < used; ++a) {
+        out[a] = (CatalogItem){.kind = ITEM_ARTIST};
+        copy_utf8(out[a].title, sizeof(out[a].title), firsts[a]->detail);
+        copy_utf8(out[a].detail, sizeof(out[a].detail), firsts[a]->detail);
+
+        if (spotify_id_valid(firsts[a]->artist_id)) {
+            snprintf(out[a].id, sizeof(out[a].id), "%s", firsts[a]->artist_id);
+        }
+    }
+
+    return used;
+}
+
+static unsigned engine_seed_items(const RecEngine *cfg, CatalogItem *out) {
+    unsigned count = 0;
+
+    for (unsigned i = 0; i < cfg->seed_count && i < REC_SEED_LIMIT; ++i) {
+        const RecSeed *seed = &cfg->seeds[i];
+
+        if (!spotify_id_valid(seed->id)) {
+            continue;
+        }
+
+        out[count] = (CatalogItem){.kind = seed->kind};
+        snprintf(out[count].id, sizeof(out[count].id), "%s", seed->id);
+        copy_utf8(out[count].title, sizeof(out[count].title), seed->title);
+        copy_utf8(out[count].detail, sizeof(out[count].detail), seed->detail);
+        ++count;
+    }
+
+    return count;
+}
+
 void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsigned recent_count,
                               const char *const *skip_playlists, unsigned skip_count, unsigned mask,
                               CatalogItem *playlists, unsigned *playlist_count, CatalogItem *tracks,
@@ -47,37 +115,12 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
         return;
     }
 
-    const char *artists[BROWSE_PAGE_SIZE] = {0};
-    unsigned artist_count = 0;
+    CatalogItem artist_seeds[3];
+    unsigned artist_count = recent_artist_seeds(recent, recent_count, artist_seeds, 3);
+    const char *artists[3];
 
-    for (unsigned i = 0; i < recent_count && artist_count < BROWSE_PAGE_SIZE; ++i) {
-        if (!recent[i].detail[0]) {
-            continue;
-        }
-
-        bool seen = false;
-
-        for (unsigned j = 0; j < artist_count; ++j) {
-            if (!strcmp(artists[j], recent[i].detail)) {
-                seen = true;
-                break;
-            }
-        }
-
-        if (!seen) {
-            artists[artist_count++] = recent[i].detail;
-        }
-    }
-
-    for (unsigned i = artist_count; i > 1; --i) {
-        unsigned j = random_index(i);
-        const char *swap = artists[i - 1];
-        artists[i - 1] = artists[j];
-        artists[j] = swap;
-    }
-
-    if (artist_count > 3) {
-        artist_count = 3;
+    for (unsigned a = 0; a < artist_count; ++a) {
+        artists[a] = artist_seeds[a].title;
     }
 
     if (mask & 2u) {
@@ -148,39 +191,16 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
     RecCandidate *pool = calloc(REC_CANDIDATE_LIMIT, sizeof(*pool));
     unsigned pool_count = 0;
 
-    for (unsigned a = 0; a < artist_count; ++a) {
-        if (pool) {
-            api_rec_fetch_cooccurring_playlists(spotify, artists[a], NULL, 2, pool, &pool_count,
-                                                REC_CAND_PLAYLIST, 1u << a);
-        }
-
-        BrowseRequest search = {.kind = BROWSE_SEARCH, .filter = SEARCH_SONGS};
-
-        if (!search_append(search.query, artists[a], strlen(artists[a]))) {
-            continue;
-        }
-
-        BrowsePage page;
-
-        if (!spotify_browse(spotify, &search, &page)) {
-            continue;
-        }
-
-        for (unsigned i = 0; i < page.count; ++i) {
-            const CatalogItem *item = &page.items[i];
-
-            if (!item->playable || !spotify_id_valid(item->id)) {
-                continue;
-            }
-
-            if (pool) {
-                rec_candidate_pool_add(pool, &pool_count, REC_CANDIDATE_LIMIT, item,
-                                       REC_CAND_RECENT_ARTIST | REC_CAND_SEARCH);
-            } else if (*track_count < limit && !id_in_catalog(recent, recent_count, item->id) &&
-                       !id_in_catalog(tracks, *track_count, item->id)) {
-                tracks[(*track_count)++] = *item;
-            }
-        }
+    if (pool && artist_count) {
+        RecRequest request = {
+            .mode = REC_MODE_MIX,
+            .seeds = artist_seeds,
+            .seed_count = artist_count,
+            .want = limit,
+            .playlist_budget = 2,
+            .search_flags = REC_CAND_RECENT_ARTIST | REC_CAND_SEARCH,
+        };
+        rec_gather(spotify, &request, pool, &pool_count);
     }
 
     if (pool && pool_count > 0) {
@@ -213,29 +233,6 @@ void spotify_home_suggestions(Spotify *spotify, const CatalogItem *recent, unsig
     free(pool);
 }
 
-static void rec_fetch_artist_search(Spotify *spotify, const char *query, RecCandidate *pool,
-                                    unsigned *pool_count, unsigned source_flags) {
-    if (!query || !query[0]) {
-        return;
-    }
-
-    BrowseRequest search = {.kind = BROWSE_SEARCH, .filter = SEARCH_SONGS};
-
-    if (!search_append(search.query, query, strlen(query))) {
-        return;
-    }
-
-    BrowsePage page;
-
-    if (!spotify_browse(spotify, &search, &page)) {
-        return;
-    }
-
-    for (unsigned i = 0; i < page.count; ++i) {
-        rec_candidate_pool_add(pool, pool_count, REC_CANDIDATE_LIMIT, &page.items[i], source_flags);
-    }
-}
-
 bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, const CatalogItem *recent,
                                    unsigned recent_count, const CatalogItem *liked, unsigned liked_count,
                                    const CatalogItem *playlists, unsigned playlist_count,
@@ -259,93 +256,33 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
     unsigned pool_count = 0;
 
     if ((cfg.sources & REC_SOURCE_SEEDS) && cfg.seed_count > 0) {
-        for (unsigned i = 0; i < cfg.seed_count && i < REC_SEED_LIMIT; ++i) {
-            const RecSeed *seed = &cfg.seeds[i];
-
-            if (!spotify_id_valid(seed->id)) {
-                continue;
-            }
-
-            unsigned seed_bit = 1u << (i < 16 ? i : 15);
-
-            if (seed->kind == ITEM_PLAYLIST) {
-                BrowseRequest req = {.kind = BROWSE_PLAYLIST_TRACKS};
-                snprintf(req.id, sizeof(req.id), "%s", seed->id);
-                TrackPage *tpage = calloc(1, sizeof(*tpage));
-
-                if (tpage && spotify_tracks_page(spotify, &req, tpage)) {
-                    for (unsigned t = 0; t < tpage->count; ++t) {
-                        rec_candidate_pool_add_signal(pool, &pool_count, REC_CANDIDATE_LIMIT,
-                                                      &tpage->items[t], REC_CAND_SEED | REC_CAND_PLAYLIST,
-                                                      seed_bit, false);
-                    }
-                }
-
-                free(tpage);
-            } else if (seed->kind == ITEM_ALBUM) {
-                BrowseRequest req = {.kind = BROWSE_ALBUM_TRACKS};
-                snprintf(req.id, sizeof(req.id), "%s", seed->id);
-                BrowsePage page;
-
-                if (spotify_browse(spotify, &req, &page)) {
-                    for (unsigned t = 0; t < page.count; ++t) {
-                        rec_candidate_pool_add_signal(pool, &pool_count, REC_CANDIDATE_LIMIT, &page.items[t],
-                                                      REC_CAND_SEED | REC_CAND_ALBUM, seed_bit, false);
-                    }
-                }
-            }
-
-            const char *query = seed->kind == ITEM_ARTIST ? seed->title : seed->detail;
-            const char *song_title = seed->kind == ITEM_TRACK ? seed->title : NULL;
-
-            if ((seed->kind == ITEM_TRACK || seed->kind == ITEM_ARTIST) && query[0]) {
-                unsigned pl_budget = cfg.seed_count <= 2 ? 3 : 2;
-                api_rec_fetch_cooccurring_playlists(spotify, query, song_title, pl_budget, pool, &pool_count,
-                                                    REC_CAND_PLAYLIST, seed_bit);
-                rec_fetch_artist_search(spotify, query, pool, &pool_count, REC_CAND_SEED | REC_CAND_SEARCH);
-            }
-        }
+        CatalogItem seeds[REC_SEED_LIMIT];
+        RecRequest request = {
+            .mode = REC_MODE_MIX,
+            .seeds = seeds,
+            .seed_count = engine_seed_items(&cfg, seeds),
+            .want = cfg.track_limit,
+            .search_flags = REC_CAND_SEED | REC_CAND_SEARCH,
+        };
+        rec_gather(spotify, &request, pool, &pool_count);
     }
 
     if ((cfg.sources & REC_SOURCE_RECENT) && recent && recent_count > 0) {
-        const char *artists[BROWSE_PAGE_SIZE] = {0};
-        unsigned artist_count = 0;
-
         for (unsigned i = 0; i < recent_count; ++i) {
             rec_candidate_pool_add(pool, &pool_count, REC_CANDIDATE_LIMIT, &recent[i],
                                    REC_CAND_RECENT_ARTIST);
-
-            if (recent[i].detail[0] && artist_count < BROWSE_PAGE_SIZE) {
-                bool seen = false;
-
-                for (unsigned j = 0; j < artist_count; ++j) {
-                    if (!strcmp(artists[j], recent[i].detail)) {
-                        seen = true;
-                        break;
-                    }
-                }
-
-                if (!seen) {
-                    artists[artist_count++] = recent[i].detail;
-                }
-            }
         }
 
-        for (unsigned i = artist_count; i > 1; --i) {
-            unsigned j = random_index(i);
-            const char *swap = artists[i - 1];
-            artists[i - 1] = artists[j];
-            artists[j] = swap;
-        }
-
-        unsigned search_artists = artist_count > 3 ? 3 : artist_count;
-
-        for (unsigned a = 0; a < search_artists; ++a) {
-            api_rec_fetch_cooccurring_playlists(spotify, artists[a], NULL, 2, pool, &pool_count,
-                                                REC_CAND_PLAYLIST, 1u << a);
-            rec_fetch_artist_search(spotify, artists[a], pool, &pool_count,
-                                    REC_CAND_RECENT_ARTIST | REC_CAND_SEARCH);
-        }
+        CatalogItem artist_seeds[3];
+        RecRequest request = {
+            .mode = REC_MODE_MIX,
+            .seeds = artist_seeds,
+            .seed_count = recent_artist_seeds(recent, recent_count, artist_seeds, 3),
+            .want = cfg.track_limit,
+            .playlist_budget = 2,
+            .search_flags = REC_CAND_RECENT_ARTIST | REC_CAND_SEARCH,
+        };
+        rec_gather(spotify, &request, pool, &pool_count);
     }
 
     if (cfg.sources & REC_SOURCE_LIKED) {
@@ -376,8 +313,8 @@ bool spotify_build_recommendations(Spotify *spotify, const RecEngine *engine, co
                 unsigned pick = random_index(like_total);
 
                 if (like_items[pick].detail[0]) {
-                    rec_fetch_artist_search(spotify, like_items[pick].detail, pool, &pool_count,
-                                            REC_CAND_SEARCH);
+                    api_rec_fetch_artist_songs(spotify, like_items[pick].detail, like_items[pick].artist_id,
+                                               pool, &pool_count, REC_CAND_SEARCH);
                 }
             }
         }

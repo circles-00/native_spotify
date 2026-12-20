@@ -162,6 +162,23 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_regenerateHome(JNIE
     return app_regenerate_home_suggestions((unsigned)mask) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistCreate(JNIEnv *env, jobject self,
+                                                                            jstring name, jstring track_id) {
+    (void)self;
+    char pname[128];
+    char tid[23] = {0};
+
+    if (!bridge_text(env, name, pname, sizeof(pname))) {
+        return JNI_FALSE;
+    }
+
+    if (track_id) {
+        bridge_text(env, track_id, tid, sizeof(tid));
+    }
+
+    return app_playlist_create(pname, tid[0] ? tid : NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistUpdate(JNIEnv *env, jobject self,
                                                                             jstring id, jstring name,
                                                                             jint make_public) {
@@ -216,4 +233,11 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setSearchRadio(JNIE
     (void)env;
     (void)self;
     return app_set_search_radio(enabled) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setRecProvider(JNIEnv *env, jobject self,
+                                                                            jint choice) {
+    (void)env;
+    (void)self;
+    return app_set_rec_provider((int)choice) ? JNI_TRUE : JNI_FALSE;
 }

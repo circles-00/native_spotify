@@ -38,6 +38,7 @@ void content_handle_rec_build(Spotify *spotify, const Job *job);
 void content_handle_rec_seed_search(Spotify *spotify, const Job *job);
 void content_handle_rec_seed_open(Spotify *spotify, const Job *job);
 
+void content_handle_playlist_create(Spotify *spotify, const Job *job);
 void content_handle_playlist_update(Spotify *spotify, const Job *job);
 void content_handle_playlist_remove(Spotify *spotify, const Job *job);
 void content_handle_playlist_add_track(Spotify *spotify, const Job *job);

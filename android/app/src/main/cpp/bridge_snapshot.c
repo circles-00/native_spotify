@@ -172,6 +172,7 @@ static void add_lyrics(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *vi
     bool current = lyrics_match(lyrics, &view->playback);
     yyjson_mut_obj_add_int(doc, object, "state", current ? lyrics->state : LYRICS_LOADING);
     yyjson_mut_obj_add_str(doc, object, "uri", lyrics->uri);
+    yyjson_mut_obj_add_bool(doc, object, "wordSynced", current && lyrics->word_synced);
 
     int active = current && lyrics->state == LYRICS_SYNCED
                      ? lyrics_active_line(lyrics, view->playback.position_ms)
@@ -185,9 +186,26 @@ static void add_lyrics(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *vi
     yyjson_mut_val *lines = yyjson_mut_obj_add_arr(doc, object, "lines");
 
     for (unsigned i = 0; current && lyrics->state == LYRICS_SYNCED && i < lyrics->count; ++i) {
+        const LyricLine *entry = &lyrics->lines[i];
+        const char *line_text = lyrics->text + entry->text;
         yyjson_mut_val *line = yyjson_mut_arr_add_obj(doc, lines);
-        yyjson_mut_obj_add_uint(doc, line, "timeMs", lyrics->lines[i].time_ms);
-        yyjson_mut_obj_add_str(doc, line, "text", lyrics->text + lyrics->lines[i].text);
+        yyjson_mut_obj_add_uint(doc, line, "timeMs", entry->time_ms);
+        yyjson_mut_obj_add_uint(doc, line, "endMs", lyrics_line_end(lyrics, i, view->playback.duration_ms));
+        yyjson_mut_obj_add_str(doc, line, "text", line_text);
+        yyjson_mut_obj_add_bool(doc, line, "background", (entry->flags & LYRIC_LINE_BACKGROUND) != 0);
+        yyjson_mut_obj_add_bool(doc, line, "opposite", (entry->flags & LYRIC_LINE_OPPOSITE) != 0);
+
+        if (entry->word_count > 0) {
+            yyjson_mut_val *words = yyjson_mut_obj_add_arr(doc, line, "words");
+
+            for (unsigned w = 0; w < entry->word_count; ++w) {
+                const LyricWord *word = &lyrics->words[entry->word_start + w];
+                yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, words);
+                yyjson_mut_obj_add_uint(doc, item, "startMs", word->start_ms);
+                yyjson_mut_obj_add_uint(doc, item, "endMs", word->end_ms);
+                yyjson_mut_obj_add_strncpy(doc, item, "text", line_text + word->offset, word->length);
+            }
+        }
     }
 }
 
@@ -256,6 +274,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_str(doc, root, "clientId", view->settings.client_id);
     yyjson_mut_obj_add_uint(doc, root, "session", view->session_revision);
     yyjson_mut_obj_add_bool(doc, root, "searchRadio", view->settings.search_radio);
+    yyjson_mut_obj_add_int(doc, root, "recProvider", view->settings.rec_provider);
     yyjson_mut_obj_add_uint(doc, root, "librarySort", (uint64_t)view->library_sort);
     yyjson_mut_obj_add_bool(doc, root, "libraryByYou", view->library_by_you);
     add_profile(doc, root, &view->profile);

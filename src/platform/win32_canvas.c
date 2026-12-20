@@ -211,6 +211,7 @@ void windows_canvas_begin(WindowsCanvas *backend, const WindowsBuffer *buffer, f
     backend->height = buffer->height;
     backend->scale = scale;
     backend->clip_depth = 0;
-    *canvas = (Canvas){backend, box,  gradient, win32_text,   path,         ellipse,      win32_measure,
-                       image,   clip, unclip,   win32_retain, win32_replay, win32_release};
+    *canvas =
+        (Canvas){backend, box,  gradient, win32_text,   path,         ellipse,       win32_measure,
+                 image,   clip, unclip,   win32_retain, win32_replay, win32_release, win32_measure_bold};
 }

@@ -1,8 +1,10 @@
 #include "api_internal.h"
 #include "yyjson.h"
 #include "catalog.h"
+#include "spotify_bridge.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *page) {
@@ -217,8 +219,53 @@ bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count,
     return ok;
 }
 
+// NOTE: The public API refuses Spotify's own personalized playlists (Daily Mix, Discover Weekly)
+// for apps like ours. When the optional bridge is signed in, it lists their tracks instead.
+static bool tracks_page_from_bridge(Spotify *spotify, const BrowseRequest *request, TrackPage *page) {
+    if (request->kind != BROWSE_PLAYLIST_TRACKS || !bridge_built() || !bridge_has_login()) {
+        return false;
+    }
+
+    char uri[64];
+    snprintf(uri, sizeof(uri), "spotify:playlist:%s", request->id);
+    const char *uris[1] = {uri};
+    BridgeContext *context = calloc(1, sizeof(*context));
+    bool ok = context && bridge_contexts(uris, 1, BRIDGE_TRACK_LIMIT, context, NULL, 0);
+
+    if (ok && request->offset < context->count) {
+        unsigned remaining = context->count - request->offset;
+        unsigned scanned = remaining < TRACKS_PAGE_SIZE ? remaining : TRACKS_PAGE_SIZE;
+        unsigned resolved = 0;
+
+        page->count = 0;
+
+        for (unsigned start = 0; start < scanned; start += TRACK_BATCH_LIMIT) {
+            unsigned chunk = scanned - start < TRACK_BATCH_LIMIT ? scanned - start : TRACK_BATCH_LIMIT;
+            resolved +=
+                spotify_tracks_by_id(spotify, (const char (*)[23])context->ids[request->offset + start],
+                                     chunk, page->items + resolved);
+        }
+
+        page->count = resolved;
+        page->scanned = scanned;
+        page->total = context->count;
+        page->has_next = request->offset + scanned < context->count;
+        ok = resolved > 0;
+    } else {
+        ok = false;
+    }
+
+    free(context);
+
+    if (ok) {
+        spotify->message[0] = 0;
+    }
+
+    return ok;
+}
+
 bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPage *page) {
-    char url[256];
+    char url[1024];
 
     if (!browse_tracks_url(request, url, sizeof(url)) || !spotify_ensure_token(spotify)) {
         return false;
@@ -227,7 +274,9 @@ bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPa
     HttpResponse response = {0};
 
     if (!api_request_url(spotify, url, &response)) {
-        return false;
+        bool refused = spotify->last_status == 403 || spotify->last_status == 404;
+
+        return refused && tracks_page_from_bridge(spotify, request, page);
     }
 
     bool ok = browse_parse_tracks(response.body, request, page);
@@ -292,6 +341,35 @@ bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item) {
     yyjson_doc_free(doc);
     api_response_free(&response);
     return ok;
+}
+
+unsigned spotify_tracks_by_id(Spotify *spotify, const char ids[][23], unsigned count, CatalogItem *out) {
+    if (!count || count > TRACK_BATCH_LIMIT || !spotify_ensure_token(spotify)) {
+        return 0;
+    }
+
+    char url[64 + TRACK_BATCH_LIMIT * 23];
+    size_t used = (size_t)snprintf(url, sizeof(url), "https://api.spotify.com/v1/tracks?ids=");
+
+    for (unsigned i = 0; i < count; ++i) {
+        if (!spotify_id_valid(ids[i])) {
+            continue;
+        }
+
+        used +=
+            (size_t)snprintf(url + used, sizeof(url) - used, "%s%s", url[used - 1] == '=' ? "" : ",", ids[i]);
+    }
+
+    HttpResponse response = {0};
+
+    if (url[used - 1] == '=' || !api_request_url(spotify, url, &response)) {
+        return 0;
+    }
+
+    unsigned parsed = catalog_parse_tracks_batch(response.body, out, count);
+    api_response_free(&response);
+
+    return parsed;
 }
 
 bool spotify_user_profile(Spotify *spotify, const char *id, ProfileInfo *profile) {

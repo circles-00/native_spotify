@@ -138,6 +138,83 @@ bool spotify_create_playlist(Spotify *spotify, const char *user_id, const char *
     return added;
 }
 
+bool spotify_create_user_playlist(Spotify *spotify, const char *user_id, const char *name,
+                                  const char *track_id, char created_id[23]) {
+    if (created_id) {
+        created_id[0] = 0;
+    }
+
+    if (!name || !name[0] || !spotify_ensure_token(spotify)) {
+        snprintf(spotify->message, sizeof(spotify->message), "Cannot create playlist right now.");
+        return false;
+    }
+
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+
+    if (!doc) {
+        return false;
+    }
+
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    yyjson_mut_obj_add_strcpy(doc, root, "name", name);
+    yyjson_mut_obj_add_bool(doc, root, "public", false);
+    yyjson_mut_obj_add_str(doc, root, "description", "");
+    char *body = finish_playlist_body(doc);
+
+    if (!body) {
+        return false;
+    }
+
+    HttpResponse response = {0};
+    bool ok = api_request(spotify, "POST", "https://api.spotify.com/v1/me/playlists", body, false, &response);
+
+    if (!ok && (spotify->last_status == 404 || spotify->last_status == 405) &&
+        browse_user_id_valid(user_id)) {
+        api_response_free(&response);
+        char fallback_url[256];
+        snprintf(fallback_url, sizeof(fallback_url), "https://api.spotify.com/v1/users/%s/playlists",
+                 user_id);
+        ok = api_request(spotify, "POST", fallback_url, body, false, &response);
+    }
+
+    free(body);
+
+    char playlist_id[23] = {0};
+
+    if (ok && response.body) {
+        yyjson_doc *res_doc = yyjson_read(response.body, strlen(response.body), 0);
+        yyjson_val *id_val = yyjson_obj_get(yyjson_doc_get_root(res_doc), "id");
+
+        if (yyjson_is_str(id_val) && spotify_id_valid(yyjson_get_str(id_val))) {
+            snprintf(playlist_id, sizeof(playlist_id), "%s", yyjson_get_str(id_val));
+        }
+
+        yyjson_doc_free(res_doc);
+    }
+
+    api_response_free(&response);
+
+    if (!ok || !playlist_id[0]) {
+        if (spotify->last_status == 403) {
+            snprintf(spotify->message, sizeof(spotify->message),
+                     "Reconnect Spotify to allow creating playlists.");
+        }
+
+        return false;
+    }
+
+    if (created_id) {
+        snprintf(created_id, 23, "%s", playlist_id);
+    }
+
+    if (track_id && spotify_id_valid(track_id)) {
+        return spotify_add_playlist_track(spotify, playlist_id, track_id);
+    }
+
+    return true;
+}
+
 bool spotify_update_playlist(Spotify *spotify, const char *playlist_id, const char *name, int make_public) {
     if (!spotify_id_valid(playlist_id) || ((!name || !name[0]) && make_public < 0) ||
         !spotify_ensure_token(spotify)) {

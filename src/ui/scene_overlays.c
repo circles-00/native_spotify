@@ -156,10 +156,11 @@ static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
         snprintf(body, sizeof(body), "You will be disconnected from your Spotify account.");
         break;
     case CONFIRM_FRIENDS_DISCONNECT:
-        heading = "Disconnect Listening activity?";
+        heading = "Disconnect Spotify?";
         action_label = "Disconnect";
         snprintf(body, sizeof(body),
-                 "You will need to sign in again to view your friends' listening activity.");
+                 "Listening activity and Spotify radio stop until you sign in again. Radio and mixes "
+                 "use the built-in engine meanwhile.");
         break;
     case CONFIRM_PLAYLIST_REMOVE:
     default:

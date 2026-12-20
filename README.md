@@ -58,7 +58,7 @@ Native Spotify replaces the heavy official desktop client with a fast, lightweig
 
 | Area | What you get |
 | --- | --- |
-| **Native desktop** | Win32/GDI on Windows and Xlib/Cairo/Pango on Linux with embedded Inter fonts, event-driven rendering, resizable panels, detachable mini player, and SMTC / MPRIS media keys. |
+| **Native desktop** | Win32/GDI on Windows and Xlib/Cairo/Pango on Linux with embedded Inter fonts, event-driven rendering, resizable panels, detachable mini player, SMTC / MPRIS media keys, and saved `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom on top of the display scale. |
 | **Android at parity** | Jetpack Compose + shared C17 core with self-contained in-app audio (`Native Spotify Phone`), MediaSession controls, swipeable MiniPlayer, pull-down Now Playing, and Sleep Timer. |
 | **Discovery & Mixtapes** | **Discover Weekly**, **Release Radar**, Daily & Discover Mixes, Song Radio, and a full **Mixtape Builder** with presets, sliders, live preview, Home pinning, and playlist export. |
 | **Built-in Shazam** | Pure C17 audio fingerprinter on Android with background recognition, notification-bar Quick Settings tile, vibration & push notifications, direct Spotify actions, and date-grouped history. |
@@ -103,12 +103,12 @@ Download the latest binaries directly from [GitHub Releases](https://github.com/
 
 ## Privacy & scope
 
-Independent hobby project, not affiliated with Spotify. No offline downloads or direct Wayland support.
+Independent hobby project, not affiliated with Spotify. No offline downloads or direct Wayland support. Under XWayland with zero scaling (for example Hyprland's `xwayland:force_zero_scaling`), set `Xft.dpi` (or use `Ctrl+=` zoom) so the interface matches the monitor scale.
 
 OAuth PKCE tokens (including the separate opt-in Listening Activity session) use Windows Credential Manager and Android Keystore (no plaintext fallback); Linux stores them as mode `0600` files under `$XDG_CACHE_HOME/native-spotify/credentials`. Lyrics lookup sends track metadata to LRCLIB, and Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery.
 
 ## Development & License
 
-Portable C17 core in `src/core/`, shared desktop UI in `src/ui/`, OS adapters in `src/platform/`, optional Rust Listening Activity bridge in `rust/friends_bridge/`, and Android in `android/`. See [docs/BUILDING.md](docs/BUILDING.md) and [android/README.md](android/README.md).
+Portable C17 core in `src/core/`, shared desktop UI in `src/ui/`, OS adapters in `src/platform/`, optional Rust Spotify bridge (Listening Activity, Spotify radio) in `rust/spotify_bridge/`, and Android in `android/`. See [docs/BUILDING.md](docs/BUILDING.md) and [android/README.md](android/README.md).
 
 Licensed under the [MIT License](LICENSE). Bundled [Inter](assets/Inter-LICENSE.txt) (OFL 1.1), [yyjson](vendor/yyjson/LICENSE) (MIT), and the optional [librespot](https://github.com/librespot-org/librespot) (MIT) Rust bridge dependencies retain their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

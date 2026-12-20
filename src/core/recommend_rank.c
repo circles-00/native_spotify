@@ -1,7 +1,11 @@
+#include "browse_internal.h"
 #include "recommend_internal.h"
 
 #include <math.h>
 #include <string.h>
+
+#define REC_SAME_TITLE_LIMIT 2
+#define REC_SEED_COVER_LIMIT 1
 
 static uint32_t mix_hash(uint32_t seed, const char *text) {
     uint32_t h = seed ^ 2166136261u;
@@ -32,8 +36,163 @@ typedef struct {
     unsigned index;
     float score;
     char artist_key[96];
+    char title_key[96];
+    bool echoes_seed;
     bool picked;
 } ScoredCandidate;
+
+typedef struct {
+    char title[96];
+    char artist[96];
+} SeedSong;
+
+static unsigned bounded_edit_distance(const char *a, const char *b, unsigned limit) {
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+
+    if (la > 95 || lb > 95) {
+        return limit + 1;
+    }
+
+    unsigned row[96];
+
+    for (size_t j = 0; j <= lb; ++j) {
+        row[j] = (unsigned)j;
+    }
+
+    for (size_t i = 1; i <= la; ++i) {
+        unsigned diagonal = row[0];
+        unsigned best = (unsigned)i;
+        row[0] = (unsigned)i;
+
+        for (size_t j = 1; j <= lb; ++j) {
+            unsigned above = row[j];
+            unsigned cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            unsigned value = diagonal + cost;
+
+            if (above + 1 < value) {
+                value = above + 1;
+            }
+
+            if (row[j - 1] + 1 < value) {
+                value = row[j - 1] + 1;
+            }
+
+            row[j] = value;
+            diagonal = above;
+
+            if (value < best) {
+                best = value;
+            }
+        }
+
+        if (best > limit) {
+            return limit + 1;
+        }
+    }
+
+    return row[lb];
+}
+
+// NOTE: True when a candidate title is the seed song under another spelling or edition
+// ("Clair De Lune" vs "Claire de Lune - Remastered"). Compares the candidate's leading words only.
+static bool title_echoes(const char *seed_title, const char *title) {
+    if (!seed_title[0] || !title[0]) {
+        return false;
+    }
+
+    unsigned words = 1;
+
+    for (const char *p = seed_title; *p; ++p) {
+        words += *p == ' ';
+    }
+
+    char lead[96];
+    size_t length = 0;
+
+    for (const char *p = title; *p && length + 1 < sizeof(lead); ++p) {
+        if (*p == ' ' && --words == 0) {
+            break;
+        }
+
+        lead[length++] = *p;
+    }
+
+    lead[length] = 0;
+
+    size_t seed_length = strlen(seed_title);
+    unsigned tolerance = seed_length >= 12 ? 2 : 1;
+
+    return bounded_edit_distance(seed_title, lead, tolerance) <= tolerance;
+}
+
+static unsigned collect_seed_songs(const RecEngine *cfg, SeedSong *songs) {
+    unsigned count = 0;
+
+    for (unsigned i = 0; i < cfg->seed_count && i < REC_SEED_LIMIT; ++i) {
+        const RecSeed *seed = &cfg->seeds[i];
+
+        if (seed->kind != ITEM_TRACK || !seed->title[0]) {
+            continue;
+        }
+
+        browse_normalize_core_title(seed->title, songs[count].title, sizeof(songs[count].title));
+        rec_normalize_primary_artist(seed->detail, songs[count].artist, sizeof(songs[count].artist));
+
+        if (songs[count].title[0]) {
+            ++count;
+        }
+    }
+
+    return count;
+}
+
+// NOTE: Other releases of a seed song by the seed artist are never recommended.
+static bool is_seed_version(const SeedSong *songs, unsigned count, const char *title, const char *artist,
+                            bool *echoes) {
+    *echoes = false;
+
+    for (unsigned i = 0; i < count; ++i) {
+        if (!title_echoes(songs[i].title, title)) {
+            continue;
+        }
+
+        if (songs[i].artist[0] && !strcmp(songs[i].artist, artist)) {
+            return true;
+        }
+
+        *echoes = true;
+    }
+
+    return false;
+}
+
+static bool violates_song_limits(const ScoredCandidate *candidate, const ScoredCandidate *scored,
+                                 unsigned eligible, unsigned picked_covers) {
+    if (candidate->echoes_seed && picked_covers >= REC_SEED_COVER_LIMIT) {
+        return true;
+    }
+
+    if (!candidate->title_key[0]) {
+        return false;
+    }
+
+    unsigned same_title = 0;
+
+    for (unsigned i = 0; i < eligible; ++i) {
+        if (!scored[i].picked || strcmp(scored[i].title_key, candidate->title_key) != 0) {
+            continue;
+        }
+
+        if (!strcmp(scored[i].artist_key, candidate->artist_key)) {
+            return true;
+        }
+
+        ++same_title;
+    }
+
+    return same_title >= REC_SAME_TITLE_LIMIT;
+}
 
 void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_count, const RecContext *context,
                          RecResult *result) {
@@ -78,6 +237,9 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
     const float target_year = year_count > 0 ? (float)year_sum / (float)year_count : 0.0f;
 
+    SeedSong seed_songs[REC_SEED_LIMIT];
+    unsigned seed_song_count = collect_seed_songs(&cfg, seed_songs);
+
     for (unsigned i = 0; i < capped_count; ++i) {
         const RecCandidate *cand = &candidates[i];
         const CatalogItem *track = &cand->track;
@@ -105,6 +267,15 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
 
         char artist_key[96];
         rec_normalize_primary_artist(track->detail, artist_key, sizeof(artist_key));
+
+        char title_key[96];
+        browse_normalize_core_title(track->title, title_key, sizeof(title_key));
+
+        bool echoes_seed = false;
+
+        if (is_seed_version(seed_songs, seed_song_count, title_key, artist_key, &echoes_seed)) {
+            continue;
+        }
 
         unsigned recent_artist_hits =
             rec_count_artist_affinity(artist_key, context->recent, context->recent_count);
@@ -196,9 +367,17 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
         float jitter = (float)(h & 1023u) / 1023.0f;
         score += jitter * 4.5f;
 
+        // NOTE: 25 points per position: the repeat-artist penalty (22) can swap neighbours to avoid
+        // back-to-back artists, but never reshuffles the curated order.
+        if (context->keep_order) {
+            score = 10000.0f - (float)i * 25.0f;
+        }
+
         scored[eligible].index = i;
         scored[eligible].score = score;
         rec_copy_text(scored[eligible].artist_key, sizeof(scored[eligible].artist_key), artist_key);
+        rec_copy_text(scored[eligible].title_key, sizeof(scored[eligible].title_key), title_key);
+        scored[eligible].echoes_seed = echoes_seed;
         scored[eligible].picked = false;
         ++eligible;
     }
@@ -219,6 +398,7 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
     unsigned popularity_items = 0;
     char prev_artist_1[96] = {0};
     char prev_artist_2[96] = {0};
+    unsigned picked_covers = 0;
 
     for (unsigned pass = 0; pass < 2 && result->count < target_count; ++pass) {
         bool enforce_cap = pass == 0;
@@ -245,6 +425,11 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
                     continue;
                 }
 
+                // NOTE: Song limits stay on in the relaxed pass: repeats are worse than a short list.
+                if (violates_song_limits(&scored[i], scored, eligible, picked_covers)) {
+                    continue;
+                }
+
                 float adjusted = scored[i].score;
 
                 if (scored[i].artist_key[0]) {
@@ -268,6 +453,11 @@ void rec_rank_candidates(const RecCandidate *candidates, unsigned candidate_coun
             }
 
             scored[best].picked = true;
+
+            if (scored[best].echoes_seed) {
+                ++picked_covers;
+            }
+
             const CatalogItem *chosen = &candidates[scored[best].index].track;
             result->tracks[result->count++] = *chosen;
 

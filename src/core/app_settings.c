@@ -1,4 +1,5 @@
 #include "app_session_internal.h"
+#include "rec_provider.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -22,8 +23,17 @@ bool app_data_file_path(const char *name, char path[PLATFORM_PATH_CAPACITY]) {
     return app_join_data_path(path, dir, name);
 }
 
+#define APP_ZOOM_DEFAULT 100
+#define APP_ZOOM_MIN 50
+#define APP_ZOOM_MAX 300
+
+static bool zoom_valid(int percent) {
+    return percent >= APP_ZOOM_MIN && percent <= APP_ZOOM_MAX;
+}
+
 void app_load_settings(void) {
-    app_state.view.settings = (AppSettings){.search_radio = true};
+    app_state.view.settings =
+        (AppSettings){.search_radio = true, .lyrics_hide_player_bar = true, .zoom_percent = APP_ZOOM_DEFAULT};
     char path[PLATFORM_PATH_CAPACITY];
     char text[4096];
 
@@ -34,13 +44,20 @@ void app_load_settings(void) {
     yyjson_doc *doc = yyjson_read(text, strlen(text), 0);
     yyjson_val *root = yyjson_doc_get_root(doc);
     yyjson_val *search_radio = yyjson_obj_get(root, "search_radio");
+    yyjson_val *lyrics_hide_player_bar = yyjson_obj_get(root, "lyrics_hide_player_bar");
     yyjson_val *library_width = yyjson_obj_get(root, "library_width");
     yyjson_val *library_collapsed = yyjson_obj_get(root, "library_collapsed");
     yyjson_val *panel_width = yyjson_obj_get(root, "panel_width");
     yyjson_val *client_id = yyjson_obj_get(root, "client_id");
+    yyjson_val *rec_provider = yyjson_obj_get(root, "rec_provider");
+    yyjson_val *zoom_percent = yyjson_obj_get(root, "zoom_percent");
 
     if (yyjson_is_bool(search_radio)) {
         app_state.view.settings.search_radio = yyjson_get_bool(search_radio);
+    }
+
+    if (yyjson_is_bool(lyrics_hide_player_bar)) {
+        app_state.view.settings.lyrics_hide_player_bar = yyjson_get_bool(lyrics_hide_player_bar);
     }
 
     if (yyjson_is_num(library_width) && yyjson_get_num(library_width) >= 0 &&
@@ -62,6 +79,14 @@ void app_load_settings(void) {
                  yyjson_get_str(client_id));
     }
 
+    if (yyjson_is_str(rec_provider)) {
+        app_state.view.settings.rec_provider = (int)rec_provider_choice_parse(yyjson_get_str(rec_provider));
+    }
+
+    if (yyjson_is_int(zoom_percent) && zoom_valid((int)yyjson_get_int(zoom_percent))) {
+        app_state.view.settings.zoom_percent = (int)yyjson_get_int(zoom_percent);
+    }
+
     yyjson_doc_free(doc);
 }
 
@@ -73,9 +98,15 @@ void app_save_settings_locked(void) {
 
     if (root) {
         yyjson_mut_obj_add_bool(doc, root, "search_radio", app_state.view.settings.search_radio);
+        yyjson_mut_obj_add_bool(doc, root, "lyrics_hide_player_bar",
+                                app_state.view.settings.lyrics_hide_player_bar);
         yyjson_mut_obj_add_real(doc, root, "library_width", app_state.view.settings.library_width);
         yyjson_mut_obj_add_bool(doc, root, "library_collapsed", app_state.view.settings.library_collapsed);
         yyjson_mut_obj_add_real(doc, root, "panel_width", app_state.view.settings.panel_width);
+        yyjson_mut_obj_add_int(doc, root, "zoom_percent", app_state.view.settings.zoom_percent);
+        yyjson_mut_obj_add_str(
+            doc, root, "rec_provider",
+            rec_provider_choice_name((RecProviderChoice)app_state.view.settings.rec_provider));
 
         if (client_id_valid(app_state.view.settings.client_id)) {
             yyjson_mut_obj_add_str(doc, root, "client_id", app_state.view.settings.client_id);
@@ -317,6 +348,38 @@ bool app_set_search_radio(bool enabled) {
     return true;
 }
 
+bool app_set_lyrics_hide_player_bar(bool enabled) {
+    platform_lock();
+    bool changed = app_state.view.settings.lyrics_hide_player_bar != enabled;
+    app_state.view.settings.lyrics_hide_player_bar = enabled;
+    app_save_settings_locked();
+    platform_unlock();
+
+    if (changed) {
+        app_wake();
+    }
+
+    return true;
+}
+
+bool app_set_rec_provider(int choice) {
+    if (choice < 0 || choice >= REC_PROVIDER_CHOICE_COUNT) {
+        return false;
+    }
+
+    platform_lock();
+    bool changed = app_state.view.settings.rec_provider != choice;
+    app_state.view.settings.rec_provider = choice;
+    app_save_settings_locked();
+    platform_unlock();
+
+    if (changed) {
+        app_wake();
+    }
+
+    return true;
+}
+
 void app_set_layout(float library_width, bool library_collapsed, float panel_width) {
     platform_lock();
     AppSettings *settings = &app_state.view.settings;
@@ -326,6 +389,30 @@ void app_set_layout(float library_width, bool library_collapsed, float panel_wid
     settings->library_width = library_width;
     settings->library_collapsed = library_collapsed;
     settings->panel_width = panel_width;
+
+    if (changed) {
+        app_save_settings_locked();
+    }
+
+    platform_unlock();
+}
+
+int app_zoom_percent(void) {
+    platform_lock();
+    int percent = app_state.view.settings.zoom_percent;
+    platform_unlock();
+
+    return zoom_valid(percent) ? percent : APP_ZOOM_DEFAULT;
+}
+
+void app_set_zoom_percent(int percent) {
+    if (!zoom_valid(percent)) {
+        return;
+    }
+
+    platform_lock();
+    bool changed = app_state.view.settings.zoom_percent != percent;
+    app_state.view.settings.zoom_percent = percent;
 
     if (changed) {
         app_save_settings_locked();

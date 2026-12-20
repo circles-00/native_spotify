@@ -7,6 +7,7 @@
 
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
+#include <X11/Xresource.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
@@ -23,6 +24,50 @@ static int notifications[2] = {-1, -1};
 
 static NativeWindow *active_window;
 
+// Matches what GTK and Chromium read on X11: Xft.dpi from the resource
+// database, multiplied by an integer GDK_SCALE. Without either the display is
+// treated as 96 DPI, and the persisted zoom setting is the user's control.
+static float read_display_scale(Display *display) {
+    float scale = 1.0f;
+    const char *resources = XResourceManagerString(display);
+
+    if (resources) {
+        XrmInitialize();
+        XrmDatabase database = XrmGetStringDatabase(resources);
+        char *type = NULL;
+        XrmValue value = {0};
+
+        if (database && XrmGetResource(database, "Xft.dpi", "Xft.Dpi", &type, &value) && value.addr) {
+            float dpi = strtof(value.addr, NULL);
+
+            if (dpi >= 48.0f && dpi <= 480.0f) {
+                scale = dpi / 96.0f;
+            }
+        }
+
+        if (database) {
+            XrmDestroyDatabase(database);
+        }
+    }
+
+    const char *gdk_scale = getenv("GDK_SCALE");
+
+    if (gdk_scale && gdk_scale[0]) {
+        long factor = strtol(gdk_scale, NULL, 10);
+
+        if (factor >= 1 && factor <= 4) {
+            scale *= (float)factor;
+        }
+    }
+
+    return scale;
+}
+
+float linux_view_scale(const NativeWindow *window) {
+    return scene_view_scale((float)window->width, (float)window->height, window->display_scale,
+                            ui_controller_zoom_percent(&window->controller));
+}
+
 static void draw(NativeWindow *window) {
     if (!window->buffer || cairo_image_surface_get_width(window->buffer) != window->width ||
         cairo_image_surface_get_height(window->buffer) != window->height) {
@@ -34,7 +79,7 @@ static void draw(NativeWindow *window) {
     }
 
     cairo_t *paint = cairo_create(window->buffer);
-    float scale = scene_view_scale(window->width, window->height, 1.0f);
+    float scale = linux_view_scale(window);
     cairo_scale(paint, scale, scale);
     Canvas canvas;
     linux_canvas_begin(&window->backend, paint, &canvas);
@@ -80,8 +125,6 @@ int ui_run(bool smoke_test) {
         return 1;
     }
 
-    window->width = 1280;
-    window->height = 800;
     window->visible = true;
     ui_controller_init(&window->controller, linux_milliseconds());
     window->display = XOpenDisplay(NULL);
@@ -92,6 +135,10 @@ int ui_run(bool smoke_test) {
         free(window);
         return 1;
     }
+
+    window->display_scale = read_display_scale(window->display);
+    window->width = (int)(1280 * window->display_scale + 0.5f);
+    window->height = (int)(800 * window->display_scale + 0.5f);
 
     if (pipe(notifications)) {
         XCloseDisplay(window->display);
@@ -112,7 +159,9 @@ int ui_run(bool smoke_test) {
     XStoreName(window->display, window->handle, NATIVE_APP_NAME);
     XClassHint class_hint = {.res_name = "native_spotify", .res_class = NATIVE_APP_NAME};
     XSetClassHint(window->display, window->handle, &class_hint);
-    XSizeHints hints = {.flags = PMinSize, .min_width = 960, .min_height = 640};
+    XSizeHints hints = {.flags = PMinSize,
+                        .min_width = (int)(960 * window->display_scale + 0.5f),
+                        .min_height = (int)(640 * window->display_scale + 0.5f)};
     XSetWMNormalHints(window->display, window->handle, &hints);
 
     static const unsigned icon_sizes[] = {16, 32, 48, 128};
@@ -181,6 +230,13 @@ int ui_run(bool smoke_test) {
     window->hand = XCreateFontCursor(window->display, XC_hand2);
     window->caret = XCreateFontCursor(window->display, XC_xterm);
     window->resize = XCreateFontCursor(window->display, XC_sb_h_double_arrow);
+
+    static const char blank_bits[1] = {0};
+    Pixmap blank = XCreateBitmapFromData(window->display, window->handle, blank_bits, 1, 1);
+    XColor black = {0};
+    window->blank = XCreatePixmapCursor(window->display, blank, blank, &black, &black, 0, 0);
+    XFreePixmap(window->display, blank);
+    window->applied_cursor = UI_CURSOR_ARROW;
     window->surface =
         cairo_xlib_surface_create(window->display, window->handle, DefaultVisual(window->display, screen),
                                   window->width, window->height);
@@ -260,11 +316,18 @@ int ui_run(bool smoke_test) {
                 dirty = true;
                 break;
             case ButtonPress: {
-                float scale = scene_view_scale(window->width, window->height, 1.0f);
+                float scale = linux_view_scale(window);
                 float x = event.xbutton.x / scale;
                 float y = event.xbutton.y / scale;
+                bool wheel = event.xbutton.button == 4 || event.xbutton.button == 5;
 
-                if (event.xbutton.button == 4 || event.xbutton.button == 5) {
+                if (wheel && (event.xbutton.state & ControlMask)) {
+                    ui_controller_zoom(&window->controller, event.xbutton.button == 4 ? 1 : -1);
+                    dirty = true;
+                    break;
+                }
+
+                if (wheel) {
                     ui_controller_scroll(&window->controller, x, y, event.xbutton.button == 4 ? -1 : 1,
                                          linux_milliseconds());
                 }
@@ -286,7 +349,7 @@ int ui_run(bool smoke_test) {
             }
             case ButtonRelease:
                 if (event.xbutton.button == 1) {
-                    float scale = scene_view_scale(window->width, window->height, 1.0f);
+                    float scale = linux_view_scale(window);
                     ui_controller_release(&window->controller, event.xbutton.x / scale,
                                           event.xbutton.y / scale, linux_milliseconds());
                     XUngrabPointer(window->display, event.xbutton.time);
@@ -295,7 +358,7 @@ int ui_run(bool smoke_test) {
                 break;
             case MotionNotify: {
                 bool cursor_changed = false;
-                float scale = scene_view_scale(window->width, window->height, 1.0f);
+                float scale = linux_view_scale(window);
                 bool changed =
                     ui_controller_motion(&window->controller, event.xmotion.x / scale,
                                          event.xmotion.y / scale, linux_milliseconds(), &cursor_changed);
@@ -373,6 +436,10 @@ int ui_run(bool smoke_test) {
         if (window->controller.scene.animating) {
             ui_controller_tick(&window->controller, linux_milliseconds());
             dirty = true;
+
+            if (ui_controller_cursor(&window->controller) != window->applied_cursor) {
+                linux_apply_cursor(window);
+            }
         }
 
         if (dirty) {
