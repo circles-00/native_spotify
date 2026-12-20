@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,9 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,38 +170,6 @@ private fun Shelf(
 }
 
 @Composable
-private fun MixtapeBanner(onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 4.dp)
-            .pressable(label = "Create Mixtape", onClick = onClick)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Brush.horizontalGradient(listOf(Palette.accentTint, Palette.selected)))
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Palette.brand),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Palette.text, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text("Build a Mixtape", style = MaterialTheme.typography.titleMedium, color = Palette.text)
-            Text(
-                "Pick seed songs, tune discovery & variety, then pin or save.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Palette.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 internal fun HomeScreen(
     core: CoreState,
     list: LazyListState,
@@ -279,8 +244,6 @@ internal fun HomeScreen(
                 }
             }
         }
-
-        item { MixtapeBanner(openMixtape) }
 
         if (core.customHome.isNotEmpty()) {
             item(key = "mixtapes") {
