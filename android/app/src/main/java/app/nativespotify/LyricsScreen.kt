@@ -198,9 +198,9 @@ internal fun LyricsPreviewCard(
     Column(
         Modifier
             .fillMaxWidth()
+            .pressable(label = "Open fullscreen lyrics", onClick = onExpand)
             .clip(RoundedCornerShape(16.dp))
             .background(cardColor)
-            .clickable(role = Role.Button, onClickLabel = "Open fullscreen lyrics", onClick = onExpand)
             .padding(18.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,7 @@
 #include "api_internal.h"
 #include "yyjson.h"
 #include "catalog.h"
+#include "rec_provider.h"
 #include "spotify_bridge.h"
 
 #include <stdio.h>
@@ -219,10 +220,28 @@ bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count,
     return ok;
 }
 
+static bool use_bridge_for_generated(const Spotify *spotify) {
+    return spotify && rec_provider_allows_bridge((RecProviderChoice)spotify->rec_provider) &&
+           bridge_built() && bridge_has_login();
+}
+
+static bool is_spotify_curated_playlist(const char *id) {
+    return id && !strncmp(id, "37i9dQZ", 7);
+}
+
+static bool is_spotify_generated_playlist(const BrowseRequest *request) {
+    if (!request || request->kind != BROWSE_PLAYLIST_TRACKS) {
+        return false;
+    }
+
+    return is_spotify_curated_playlist(request->id) || !strcmp(request->owner_id, "spotify");
+}
+
 // NOTE: The public API refuses Spotify's own personalized playlists (Daily Mix, Discover Weekly)
-// for apps like ours. When the optional bridge is signed in, it lists their tracks instead.
+// for apps like ours. When the rec provider setting allows the bridge and it is signed in,
+// list their tracks through spclient instead; Built-in stays on the public Web API.
 static bool tracks_page_from_bridge(Spotify *spotify, const BrowseRequest *request, TrackPage *page) {
-    if (request->kind != BROWSE_PLAYLIST_TRACKS || !bridge_built() || !bridge_has_login()) {
+    if (request->kind != BROWSE_PLAYLIST_TRACKS || !use_bridge_for_generated(spotify)) {
         return false;
     }
 
@@ -237,7 +256,7 @@ static bool tracks_page_from_bridge(Spotify *spotify, const BrowseRequest *reque
         unsigned scanned = remaining < TRACKS_PAGE_SIZE ? remaining : TRACKS_PAGE_SIZE;
         unsigned resolved = 0;
 
-        page->count = 0;
+        memset(page, 0, sizeof(*page));
 
         for (unsigned start = 0; start < scanned; start += TRACK_BATCH_LIMIT) {
             unsigned chunk = scanned - start < TRACK_BATCH_LIMIT ? scanned - start : TRACK_BATCH_LIMIT;
@@ -271,6 +290,12 @@ bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPa
         return false;
     }
 
+    // NOTE: Spotify-generated playlists (Daily Mix, Discover Weekly, Release Radar, etc.)
+    // go through spclient when the setting enables it, and fall back to normal Web API otherwise.
+    if (is_spotify_generated_playlist(request) && tracks_page_from_bridge(spotify, request, page)) {
+        return true;
+    }
+
     HttpResponse response = {0};
 
     if (!api_request_url(spotify, url, &response)) {
@@ -281,6 +306,11 @@ bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPa
 
     bool ok = browse_parse_tracks(response.body, request, page);
     api_response_free(&response);
+
+    if (ok && request->kind == BROWSE_PLAYLIST_TRACKS && request->offset == 0 && page->count == 0 &&
+        page->total == 0 && tracks_page_from_bridge(spotify, request, page)) {
+        return true;
+    }
 
     if (!ok) {
         snprintf(spotify->message, sizeof(spotify->message), "Invalid track list response; try again.");
@@ -293,7 +323,8 @@ bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size
     char url[160];
     snprintf(url, sizeof(url), "https://api.spotify.com/v1/playlists/%s?fields=snapshot_id", id);
 
-    if (!spotify_id_valid(id) || !spotify_ensure_token(spotify)) {
+    if (!spotify_id_valid(id) || (is_spotify_curated_playlist(id) && use_bridge_for_generated(spotify)) ||
+        !spotify_ensure_token(spotify)) {
         return false;
     }
 
@@ -343,8 +374,33 @@ bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item) {
     return ok;
 }
 
+typedef struct {
+    char id[23];
+    CatalogItem item;
+    bool ok;
+} SingleTrackFetch;
+
+static void fetch_single_track(Spotify *spotify, void *context) {
+    SingleTrackFetch *req = context;
+    req->ok = spotify_song(spotify, req->id, &req->item);
+}
+
 unsigned spotify_tracks_by_id(Spotify *spotify, const char ids[][23], unsigned count, CatalogItem *out) {
-    if (!count || count > TRACK_BATCH_LIMIT || !spotify_ensure_token(spotify)) {
+    if (!count || count > TRACK_BATCH_LIMIT) {
+        return 0;
+    }
+
+    // NOTE: Resolve track metadata through spclient when the setting allows the bridge, since
+    // Spotify restricted the public batch `/v1/tracks?ids=` endpoint for Development Mode apps.
+    if (use_bridge_for_generated(spotify)) {
+        unsigned resolved = bridge_tracks(ids, count, out, NULL, 0);
+
+        if (resolved > 0) {
+            return resolved;
+        }
+    }
+
+    if (!spotify_ensure_token(spotify)) {
         return 0;
     }
 
@@ -362,13 +418,46 @@ unsigned spotify_tracks_by_id(Spotify *spotify, const char ids[][23], unsigned c
 
     HttpResponse response = {0};
 
-    if (url[used - 1] == '=' || !api_request_url(spotify, url, &response)) {
-        return 0;
+    if (url[used - 1] != '=' && api_request_url(spotify, url, &response)) {
+        unsigned parsed = catalog_parse_tracks_batch(response.body, out, count);
+        api_response_free(&response);
+
+        if (parsed > 0) {
+            return parsed;
+        }
     }
 
-    unsigned parsed = catalog_parse_tracks_batch(response.body, out, count);
-    api_response_free(&response);
+    // NOTE: When the batch endpoint is forbidden/unavailable and the bridge is not signed in,
+    // fall back to parallel single-track lookups (`/v1/tracks/{id}`).
+    SingleTrackFetch *reqs = calloc(count, sizeof(*reqs));
+    ApiCall *calls = calloc(count, sizeof(*calls));
+    unsigned call_count = 0;
+    unsigned parsed = 0;
 
+    if (reqs && calls) {
+        for (unsigned i = 0; i < count; ++i) {
+            if (!spotify_id_valid(ids[i])) {
+                continue;
+            }
+
+            snprintf(reqs[call_count].id, sizeof(reqs[call_count].id), "%s", ids[i]);
+            calls[call_count] = (ApiCall){fetch_single_track, &reqs[call_count]};
+            ++call_count;
+        }
+
+        if (call_count > 0) {
+            api_run_parallel(spotify, calls, call_count);
+
+            for (unsigned i = 0; i < call_count; ++i) {
+                if (reqs[i].ok) {
+                    out[parsed++] = reqs[i].item;
+                }
+            }
+        }
+    }
+
+    free(calls);
+    free(reqs);
     return parsed;
 }
 

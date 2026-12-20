@@ -1,19 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
+#include "linux_backend_internal.h"
+#include "linux_keys.h"
 #include "linux_window_internal.h"
 #include "app.h"
 
-#include <X11/XF86keysym.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <string.h>
-#include <time.h>
-
-uint64_t linux_milliseconds(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
-}
 
 void linux_input_focus(NativeWindow *window) {
     bool active = window->focused && ui_controller_is_editing(&window->controller);
@@ -58,58 +52,6 @@ void linux_apply_cursor(NativeWindow *window) {
     XUndefineCursor(window->display, window->handle);
 }
 
-bool linux_mapped_key(KeySym symbol, SceneKey *mapped) {
-    switch (symbol) {
-    case XK_Tab:
-    case XK_ISO_Left_Tab:
-        *mapped = KEY_TAB;
-        return true;
-    case XK_Return:
-    case XK_KP_Enter:
-        *mapped = KEY_ENTER;
-        return true;
-    case XK_BackSpace:
-        *mapped = KEY_BACKSPACE;
-        return true;
-    case XK_Delete:
-    case XK_KP_Delete:
-        *mapped = KEY_DELETE;
-        return true;
-    case XK_Left:
-    case XK_KP_Left:
-        *mapped = KEY_LEFT;
-        return true;
-    case XK_Right:
-    case XK_KP_Right:
-        *mapped = KEY_RIGHT;
-        return true;
-    case XK_Up:
-    case XK_KP_Up:
-        *mapped = KEY_UP;
-        return true;
-    case XK_Down:
-    case XK_KP_Down:
-        *mapped = KEY_DOWN;
-        return true;
-    case XK_Home:
-    case XK_KP_Home:
-        *mapped = KEY_HOME;
-        return true;
-    case XK_End:
-    case XK_KP_End:
-        *mapped = KEY_END;
-        return true;
-    case XK_Escape:
-        *mapped = KEY_ESCAPE;
-        return true;
-    case XK_space:
-        *mapped = KEY_SPACE;
-        return true;
-    default:
-        return false;
-    }
-}
-
 static void copy_text(NativeWindow *window, Time when, const char *utf8) {
     size_t length = strlen(utf8);
 
@@ -151,26 +93,28 @@ void linux_respond_selection(NativeWindow *window, const XSelectionRequestEvent 
     XFlush(window->display);
 }
 
-static bool zoom_key(KeySym symbol, int *direction) {
-    switch (symbol) {
-    case XK_equal:
-    case XK_plus:
-    case XK_KP_Add:
-        *direction = 1;
-        return true;
-    case XK_minus:
-    case XK_underscore:
-    case XK_KP_Subtract:
-        *direction = -1;
-        return true;
-    case XK_0:
-    case XK_KP_0:
-    case XK_KP_Insert:
-        *direction = 0;
-        return true;
-    default:
-        return false;
+typedef struct {
+    NativeWindow *window;
+    Time time;
+} X11KeyContext;
+
+static void x11_paste_cb(void *ctx) {
+    X11KeyContext *key = ctx;
+    NativeWindow *window = key->window;
+
+    if (XGetSelectionOwner(window->display, window->clipboard) == window->handle &&
+        window->clipboard_size > 0) {
+        ui_controller_text(&window->controller, window->clipboard_text, window->clipboard_size);
+        return;
     }
+
+    XConvertSelection(window->display, window->clipboard, window->utf8, window->paste, window->handle,
+                      key->time);
+}
+
+static void x11_copy_cb(void *ctx, const char *utf8) {
+    X11KeyContext *key = ctx;
+    copy_text(key->window, key->time, utf8);
 }
 
 void linux_key(NativeWindow *window, XKeyEvent *event) {
@@ -187,89 +131,13 @@ void linux_key(NativeWindow *window, XKeyEvent *event) {
 
     bool ctrl = (event->state & ControlMask) != 0;
     bool shift = (event->state & ShiftMask) != 0;
-    int zoom = 0;
+    bool alt = (event->state & Mod1Mask) != 0;
+    X11KeyContext ctx = {.window = window, .time = event->time};
+    LinuxKeyCallbacks callbacks = {.paste = x11_paste_cb, .copy = x11_copy_cb};
 
-    if (ctrl && zoom_key(symbol, &zoom)) {
-        ui_controller_zoom(&window->controller, zoom);
-        return;
-    }
-
-    if (ctrl && ((symbol >= XK_a && symbol <= XK_z) || (symbol >= XK_A && symbol <= XK_Z))) {
-        UiShortcutResult shortcut = ui_controller_shortcut(&window->controller, (char)symbol, true);
-
-        if (shortcut == UI_SHORTCUT_PASTE_SEARCH) {
-            if (XGetSelectionOwner(window->display, window->clipboard) == window->handle &&
-                window->clipboard_size > 0) {
-                ui_controller_text(&window->controller, window->clipboard_text, window->clipboard_size);
-                return;
-            }
-
-            XConvertSelection(window->display, window->clipboard, window->utf8, window->paste, window->handle,
-                              event->time);
-            return;
-        }
-
-        if (shortcut == UI_SHORTCUT_COPY_SEARCH || shortcut == UI_SHORTCUT_CUT_SEARCH) {
-            char selected[SEARCH_CAPACITY];
-
-            if (ui_controller_copy(&window->controller, selected, sizeof(selected),
-                                   shortcut == UI_SHORTCUT_CUT_SEARCH)) {
-                copy_text(window, event->time, selected);
-            }
-
-            return;
-        }
-
-        if (shortcut == UI_SHORTCUT_HANDLED) {
-            return;
-        }
-    }
-
-    if (symbol == XF86XK_AudioPlay) {
-        app_action(ACTION_TOGGLE_PLAYBACK);
-        return;
-    }
-
-    if (symbol == XF86XK_AudioPause || symbol == XF86XK_AudioStop) {
-        app_action(ACTION_PAUSE);
-        return;
-    }
-
-    if (symbol == XF86XK_AudioNext) {
-        app_action(ACTION_NEXT);
-        return;
-    }
-
-    if (symbol == XF86XK_AudioPrev) {
-        app_action(ACTION_PREVIOUS);
-        return;
-    }
-
-    if (symbol == XK_space && !ui_controller_is_editing(&window->controller)) {
-        if (window->space_down) {
-            return;
-        }
-
-        window->space_down = true;
-    }
-
-    SceneKey mapped;
-
-    if (linux_mapped_key(symbol, &mapped) &&
-        (symbol != XK_space || !ui_controller_is_editing(&window->controller))) {
-        ui_controller_key_mods(&window->controller, mapped, shift, ctrl, linux_milliseconds());
-        return;
-    }
-
-    if (!ctrl && (symbol == XK_f || symbol == XK_F) && !ui_controller_is_editing(&window->controller)) {
-        if (ui_controller_shortcut(&window->controller, 'f', false) == UI_SHORTCUT_HANDLED) {
-            return;
-        }
-    }
-
-    if (!ctrl && size > 0 && ui_controller_is_editing(&window->controller)) {
-        ui_controller_text(&window->controller, text, (size_t)size);
-    }
+    linux_dispatch_main_key(&window->controller, (uint32_t)symbol, ctrl, shift, alt, false,
+                            &window->space_down, text, size > 0 ? (size_t)size : 0, linux_milliseconds(),
+                            &callbacks, &ctx);
 }
 
 void linux_paste(NativeWindow *window, const XSelectionEvent *event) {

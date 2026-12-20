@@ -42,8 +42,10 @@ use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
+mod credits;
 mod profile_cache;
 mod stations;
+mod tracks;
 
 use profile_cache::ProfileMeta;
 
@@ -1754,6 +1756,7 @@ pub extern "C" fn spotify_bridge_logout() -> c_int {
         CONNECTED.store(false, Ordering::Release);
         DIRTY.store(false, Ordering::Release);
         clear_token_cache();
+        tracks::clear_cache();
 
         if let Some(session) = guard.session.take() {
             let sub = guard.sub.clone();

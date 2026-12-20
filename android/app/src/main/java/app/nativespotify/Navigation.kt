@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Share
@@ -189,6 +190,7 @@ internal fun TrackActions(
     startMix: () -> Unit,
     openAlbum: (() -> Unit)?,
     openArtist: (() -> Unit)?,
+    showCredits: (() -> Unit)? = null,
     sleepTimer: () -> Unit,
     share: () -> Unit,
 ) {
@@ -277,6 +279,12 @@ internal fun TrackActions(
             SpotifySheetRow(Icons.Outlined.Radio, "Go to song radio") { run(startMix) }
             openAlbum?.let { SpotifySheetRow(Icons.Outlined.Album, "Go to album") { run(it) } }
             openArtist?.let { SpotifySheetRow(Icons.Outlined.PersonOutline, "Go to artist") { run(it) } }
+            showCredits?.let {
+                SpotifySheetRow(Icons.Outlined.Info, "Show credits") {
+                    dismiss()
+                    it()
+                }
+            }
 
             HorizontalDivider(color = Palette.border.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 4.dp))
 

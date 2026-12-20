@@ -28,6 +28,10 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
     artwork_begin_frame(priority_art, priority_count);
     artwork_pin(view->profile.artwork);
 
+    if (scene->credits_open) {
+        artwork_pin(view->credits.track_artwork);
+    }
+
     if (!scene->home) {
         if (collection_page(scene->section)) {
             artwork_pin(view->details.item.artwork);
@@ -79,6 +83,12 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
             if (item) {
                 artwork_pin(item->artwork);
             }
+        }
+    } else if (scene->panel == PANEL_FRIENDS && view->friends.state == FRIENDS_READY) {
+        for (unsigned i = 0; i < FRIENDS_VISIBLE_SLOTS && scene->panel_first + i < view->friends.count; ++i) {
+            const FriendActivity *item = &view->friends.items[scene->panel_first + i];
+            const char *image = item->user_image[0] ? item->user_image : item->track_image;
+            artwork_pin(image);
         }
     }
 
@@ -189,6 +199,13 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         scene_draw_list_hearts(scene, view, canvas, HIT_TOP_LIKE, HIT_POPULAR_LIKE_LAST);
     }
 
+    canvas->unclip(canvas->context);
+    scene_draw_player(scene, view, canvas);
+    scene_draw_song_heart(scene, canvas, HIT_PLAYER_LIKE, view->playback_liked);
+    panel_scene_draw(scene, view, canvas);
+    scene_draw_resize_edge(scene, canvas, HIT_LIBRARY_RESIZE, scene->sidebar.x + scene->sidebar.w);
+    scene_draw_resize_edge(scene, canvas, HIT_PANEL_RESIZE, scene->side_panel.x);
+
     if (view->status[0]) {
         if (canvas->measure) {
             scene_layout_notice(scene, canvas->measure(canvas->context, view->status, 13));
@@ -205,13 +222,6 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas_icon(canvas, ICON_CLOSE, (Rect){notice.x + notice.w - 28, notice.y + notice.h / 2 - 8, 16, 16},
                     color_mix(DARK_MUTED, DARK_TEXT, hover));
     }
-
-    canvas->unclip(canvas->context);
-    scene_draw_player(scene, view, canvas);
-    scene_draw_song_heart(scene, canvas, HIT_PLAYER_LIKE, view->playback_liked);
-    panel_scene_draw(scene, view, canvas);
-    scene_draw_resize_edge(scene, canvas, HIT_LIBRARY_RESIZE, scene->sidebar.x + scene->sidebar.w);
-    scene_draw_resize_edge(scene, canvas, HIT_PANEL_RESIZE, scene->side_panel.x);
     scene_draw_search_history(scene, view, canvas);
     scene_scrollbars(scene, canvas);
     scene_draw_setup(scene, view, canvas);

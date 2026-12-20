@@ -1,4 +1,5 @@
 #include "scene_draw_internal.h"
+#include "credits_dialog.h"
 #include "dark_palette.h"
 #include "scene_internal.h"
 #include "skeleton.h"
@@ -159,8 +160,8 @@ static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
         heading = "Disconnect Spotify?";
         action_label = "Disconnect";
         snprintf(body, sizeof(body),
-                 "Listening activity and Spotify radio stop until you sign in again. Radio and mixes "
-                 "use the built-in engine meanwhile.");
+                 "Listening activity, Spotify radio, and song credits stop until you sign in again. Radio "
+                 "and mixes use the built-in engine meanwhile.");
         break;
     case CONFIRM_PLAYLIST_REMOVE:
     default:
@@ -372,7 +373,7 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, (Rect){r.x - 2, r.y - 2, r.w + 4, r.h + 4}, 10, DARK_BODY);
         canvas->box(canvas->context, r, 8, DARK_TILE);
 
-        for (unsigned i = 0; i < scene->menu.count && i < 6; ++i) {
+        for (unsigned i = 0; i < scene->menu.count && i < CONTEXT_MENU_LIMIT; ++i) {
             HitId id = (HitId)(HIT_CTX_FIRST + i);
             Rect row = scene->hits[id].rect;
             canvas->box(canvas->context, row, 4, color_mix(DARK_TILE, DARK_HOVER, scene->hover[id]));
@@ -391,7 +392,8 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
                                          [CTX_PLAYLIST_EDIT] = ICON_SETTINGS,
                                          [CTX_PLAYLIST_PRIVACY] = ICON_USER,
                                          [CTX_PLAYLIST_REMOVE] = ICON_CLOSE,
-                                         [CTX_REMOVE_HOME_MIX] = ICON_CLOSE};
+                                         [CTX_REMOVE_HOME_MIX] = ICON_CLOSE,
+                                         [CTX_CREDITS] = ICON_INFO};
             ContextAction action = scene->menu.actions[i];
             Icon icon = icons[action];
 
@@ -417,4 +419,5 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
     confirm_remove_dialog(scene, canvas);
     playlist_picker_dialog(scene, view, canvas);
     add_song_dialog(scene, view, canvas);
+    credits_dialog_draw(scene, view, canvas);
 }

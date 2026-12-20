@@ -1,9 +1,15 @@
 #include "scene_input_internal.h"
 #include "collection_scene.h"
+#include "credits_dialog.h"
 #include "platform.h"
 
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl) {
     if (key == KEY_ESCAPE) {
+        if (scene->credits_open) {
+            credits_dialog_close(scene);
+            return true;
+        }
+
         if (scene->playlist_picker_open) {
             scene->playlist_picker_open = false;
             return true;
@@ -65,6 +71,10 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         for (unsigned i = 1; i < HIT_COUNT; ++i) {
             int next = ((int)scene->focus + (shift ? -(int)i : (int)i) + HIT_COUNT) % HIT_COUNT;
 
+            if (scene->credits_open && (next < HIT_CREDITS_CLOSE || next > HIT_CREDITS_ARTIST_LAST)) {
+                continue;
+            }
+
             if (scene->add_song_open && (next < HIT_ADD_SONG_CLOSE || next > HIT_ADD_SONG_ROW_LAST)) {
                 continue;
             }
@@ -112,6 +122,11 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
             app_volume(*value);
         }
 
+        return true;
+    }
+
+    if ((key == KEY_UP || key == KEY_DOWN) && scene->credits_open) {
+        credits_dialog_wheel(scene, key == KEY_DOWN ? 1.0f : -1.0f, 1, false);
         return true;
     }
 
@@ -201,6 +216,14 @@ static void animate_scroll(Scene *scene, const Scroll *scroll, uint64_t now) {
 }
 
 void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, bool page) {
+    if (scene->credits_open) {
+        if (notches && (page || lines)) {
+            credits_dialog_wheel(scene, notches, lines, page);
+        }
+
+        return;
+    }
+
     if (scene->setup_popup || !notches || (!page && !lines)) {
         return;
     }

@@ -58,12 +58,12 @@ Native Spotify replaces the heavy official desktop client with a fast, lightweig
 
 | Area | What you get |
 | --- | --- |
-| **Native desktop** | Win32/GDI on Windows and Xlib/Cairo/Pango on Linux with embedded Inter fonts, event-driven rendering, resizable panels, detachable mini player, SMTC / MPRIS media keys, and saved `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom on top of the display scale. |
+| **Native desktop** | Win32/GDI on Windows and native Wayland (with X11 fallback) + Cairo/Pango on Linux with embedded Inter fonts, event-driven rendering, resizable panels, detachable mini player, SMTC / MPRIS media keys, fractional HiDPI scaling, and saved `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom. |
 | **Android at parity** | Jetpack Compose + shared C17 core with self-contained in-app audio (`Native Spotify Phone`), MediaSession controls, swipeable MiniPlayer, pull-down Now Playing, and Sleep Timer. |
 | **Discovery & Mixtapes** | **Discover Weekly**, **Release Radar**, Daily & Discover Mixes, Song Radio, and a full **Mixtape Builder** with presets, sliders, live preview, Home pinning, and playlist export. |
 | **Built-in Shazam** | Pure C17 audio fingerprinter on Android with background recognition, notification-bar Quick Settings tile, vibration & push notifications, direct Spotify actions, and date-grouped history. |
 | **Listening Activity** | Live Friend Activity on Windows, Linux, and Android via Spotify's listening-activity feed & real-time Dealer updates (powered by `librespot-core`), with one-click playback, links to albums/artists/playlists, and a Spotify-style mobile drawer carousel. |
-| **Lyrics & Library** | Live-synced lyrics via [LRCLIB](https://lrclib.net/), full search with history & URL paste, playlist editing, queue management, and Spotify Connect device switching. |
+| **Lyrics, Credits & Library** | Live-synced lyrics via [LRCLIB](https://lrclib.net/), **Song Credits** (performers, writers, producers, and source via the Spotify bridge), full search with history & URL paste, playlist editing, queue management, and Spotify Connect device switching. |
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the complete breakdown across Desktop and Android.
 
@@ -97,18 +97,18 @@ Download the latest binaries directly from [GitHub Releases](https://github.com/
 | Platform | Status | Frontend & Audio |
 | --- | --- | --- |
 | Windows 10/11 | Beta (primary platform) | Win32 / GDI + Spotify Soloist |
-| Linux (x64) | Beta (X11 or XWayland) | Xlib / Cairo / Pango + Spotify Soloist |
+| Linux (x64) | Beta (Wayland & X11) | Wayland / X11 + Cairo / Pango + Spotify Soloist |
 | Android 8+ (ARM64) | Beta (on par with desktop) | Jetpack Compose + C17 core + hidden WebView audio |
 | macOS | Not implemented | N/A |
 
 ## Privacy & scope
 
-Independent hobby project, not affiliated with Spotify. No offline downloads or direct Wayland support. Under XWayland with zero scaling (for example Hyprland's `xwayland:force_zero_scaling`), set `Xft.dpi` (or use `Ctrl+=` zoom) so the interface matches the monitor scale.
+Independent hobby project, not affiliated with Spotify. No offline downloads. On Linux, Native Spotify connects natively to Wayland when `WAYLAND_DISPLAY` is set (with fractional scaling, cursor shapes, clipboard, detachable mini player, and built-in dark client-side titlebar fallback when server-side decorations are absent) and falls back to X11 automatically; set `NATIVE_SPOTIFY_BACKEND=wayland` or `NATIVE_SPOTIFY_BACKEND=x11` to force a backend. Under X11/XWayland, set `Xft.dpi` (or use `Ctrl+=` zoom) so the interface matches the monitor scale.
 
 OAuth PKCE tokens (including the separate opt-in Listening Activity session) use Windows Credential Manager and Android Keystore (no plaintext fallback); Linux stores them as mode `0600` files under `$XDG_CACHE_HOME/native-spotify/credentials`. When Listening Activity is connected, the app restores that session at startup, and it caches friends' display names and avatar URLs in `friend_profiles.json` in the app data folder (entries expire after 7 days, or sooner when a signed picture link expires; the file is deleted on disconnect). Artwork loads only from Spotify's image CDNs, except friends' Facebook-linked profile pictures, which load from Facebook's CDNs (`fbcdn.net`, `fbsbx.com`). Lyrics lookup sends track metadata to LRCLIB, and Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery.
 
 ## Development & License
 
-Portable C17 core in `src/core/`, shared desktop UI in `src/ui/`, OS adapters in `src/platform/`, optional Rust Spotify bridge (Listening Activity, Spotify radio) in `rust/spotify_bridge/`, and Android in `android/`. See [docs/BUILDING.md](docs/BUILDING.md) and [android/README.md](android/README.md).
+Portable C17 core in `src/core/`, shared desktop UI in `src/ui/`, OS adapters in `src/platform/`, optional Rust Spotify bridge (Listening Activity, Spotify radio, Song Credits) in `rust/spotify_bridge/`, and Android in `android/`. See [docs/BUILDING.md](docs/BUILDING.md) and [android/README.md](android/README.md).
 
 Licensed under the [MIT License](LICENSE). Bundled [Inter](assets/Inter-LICENSE.txt) (OFL 1.1), [yyjson](vendor/yyjson/LICENSE) (MIT), and the optional [librespot](https://github.com/librespot-org/librespot) (MIT) Rust bridge dependencies retain their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

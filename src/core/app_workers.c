@@ -66,6 +66,10 @@ bool app_submit(Job job) {
         Job *queued = &worker->jobs[(worker->head + i) % worker->capacity];
 
         if (worker_supersedes(queued->action, job.action)) {
+            if (job.action == ACTION_HOME) {
+                job.value |= queued->value;
+            }
+
             *queued = job;
             platform_unlock();
             return true;
@@ -373,6 +377,11 @@ static void run_job(Worker *worker, const Job *job) {
         return;
     }
 
+    if (job->action == ACTION_CREDITS_FETCH || job->action == ACTION_CREDITS_LOGIN) {
+        worker_run_credits(job);
+        return;
+    }
+
     Spotify *spotify = &worker->spotify;
     spotify->last_status = 0;
 
@@ -417,6 +426,11 @@ static void run_job(Worker *worker, const Job *job) {
 
         if (current && app_lane_for(job->action) == LANE_CONTENT) {
             app_state.view.list.loading = false;
+
+            if (job->action == ACTION_HOME) {
+                app_state.view.home_refresh_mask &= ~(job->value & HOME_CACHE_ALL);
+            }
+
             snprintf(app_state.view.status, sizeof(app_state.view.status), "%s", connect_message);
         }
 

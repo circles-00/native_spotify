@@ -25,7 +25,7 @@ static bool player_bar_pinned(const Scene *scene) {
     }
 
     if (scene->menu.open || scene->setup_popup || scene->confirm_remove_open || scene->playlist_picker_open ||
-        scene->add_song_open) {
+        scene->add_song_open || scene->credits_open) {
         return true;
     }
 
@@ -91,6 +91,7 @@ bool scene_tick(Scene *scene, uint64_t now) {
     bool library_moving = scroll_tick(&scene->library_scroll, now);
     bool panel_moving = scroll_tick(&scene->panel_scroll, now);
     bool history_moving = scene->search_history_open && scroll_tick(&scene->search_history_scroll, now);
+    bool credits_moving = scene->credits_open && scroll_tick(&scene->credits_scroll, now);
     bool refresh_moving = false;
 
     if (scene->refreshing || scene->refresh_spin > 0.0f) {
@@ -109,6 +110,27 @@ bool scene_tick(Scene *scene, uint64_t now) {
         } else {
             scene->refresh_spin = next;
             refresh_moving = true;
+        }
+    }
+
+    bool home_refresh_moving = false;
+
+    if (scene->home_refreshing || scene->home_refresh_spin > 0.0f) {
+        const float two_pi = 6.2831853f;
+        float next = scene->home_refresh_spin + ((float)elapsed / 1000.0f) * 5.2f;
+
+        if (scene->home_refreshing) {
+            while (next >= two_pi) {
+                next -= two_pi;
+            }
+
+            scene->home_refresh_spin = next > 0.0f ? next : 0.01f;
+            home_refresh_moving = true;
+        } else if (next >= two_pi) {
+            scene->home_refresh_spin = 0.0f;
+        } else {
+            scene->home_refresh_spin = next;
+            home_refresh_moving = true;
         }
     }
 
@@ -210,9 +232,10 @@ bool scene_tick(Scene *scene, uint64_t now) {
     bool lyric_moving = scene->lyric_animating;
 
     bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
-                  scene->add_song_due != 0 || scene->builder_loading || refresh_moving || play_moving ||
-                  bar_moving || volume_moving || eq_moving || lyric_moving || main_moving || library_moving ||
-                  panel_moving || history_moving;
+                  scene->add_song_due != 0 || scene->builder_loading || refresh_moving ||
+                  home_refresh_moving || play_moving || bar_moving || volume_moving || eq_moving ||
+                  lyric_moving || main_moving || library_moving || panel_moving || history_moving ||
+                  credits_moving;
 
     if (library_moving) {
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);

@@ -35,8 +35,30 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val EXTRA_OPEN_IDENTIFY = "app.nativespotify.OPEN_IDENTIFY"
+
+internal enum class ShazamResultAction {
+    None,
+    ForegroundHapticOnly,
+    ForegroundBannerWithHaptic,
+    BackgroundMatchNotification,
+    BackgroundNoMatchNotification,
+}
+
+internal fun planShazamResultDelivery(
+    matched: Boolean,
+    appForeground: Boolean,
+    identifyScreenVisible: Boolean,
+    canPostNotifications: Boolean,
+): ShazamResultAction = when {
+    matched && appForeground && !identifyScreenVisible -> ShazamResultAction.ForegroundBannerWithHaptic
+    appForeground -> ShazamResultAction.ForegroundHapticOnly
+    matched && canPostNotifications -> ShazamResultAction.BackgroundMatchNotification
+    !matched && canPostNotifications -> ShazamResultAction.BackgroundNoMatchNotification
+    else -> ShazamResultAction.None
+}
 
 internal object ShazamController {
     private val mutableState = MutableStateFlow(ShazamUiState())
@@ -59,6 +81,17 @@ internal object ShazamController {
 
     fun updateState(next: ShazamUiState) {
         mutableState.value = next
+    }
+
+    fun updateMatchIfCurrent(resolved: ShazamMatch) {
+        val current = mutableState.value
+        if (current.phase == ShazamPhase.Matched && current.match?.id == resolved.id) {
+            mutableState.value = current.copy(match = resolved)
+        }
+
+        if (mutableBanner.value?.id == resolved.id) {
+            mutableBanner.value = resolved
+        }
     }
 
     fun postInAppBanner(match: ShazamMatch) {
@@ -98,11 +131,14 @@ class ShazamService : Service() {
         const val ACTION_STOP = "app.nativespotify.shazam.STOP"
 
         private const val CHANNEL_LISTENING = "shazam_listening_v2"
-        private const val CHANNEL_MATCH = "shazam_match_v2"
+        private const val CHANNEL_MATCH_LEGACY = "shazam_match_v2"
+        private const val CHANNEL_MATCH = "shazam_match_v3"
+        private const val CHANNEL_NO_MATCH = "shazam_nomatch_v3"
         private const val NOTIF_LISTENING_ID = 201
         private const val NOTIF_MATCH_ID = 202
+        private const val ARTWORK_TIMEOUT_MS = 2_000L
         private val MATCH_VIBRATION = longArrayOf(0, 90, 70, 130)
-        private val NO_MATCH_VIBRATION = longArrayOf(0, 180)
+        private val NO_MATCH_VIBRATION = longArrayOf(0, 140)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -160,6 +196,17 @@ class ShazamService : Service() {
         }
     }
 
+    private fun canPostNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        val manager = getSystemService(NotificationManager::class.java) ?: return false
+        return manager.areNotificationsEnabled()
+    }
+
     private fun startRecognition() {
         job?.cancel()
         ShazamController.requestTileRefresh(this)
@@ -168,12 +215,17 @@ class ShazamService : Service() {
             var matched: ShazamMatch? = null
             var cancelled = false
             var failureReason: String? = null
+            var lastListeningText = "Listening for music…"
 
             try {
                 ShazamRecognizer.recognize(applicationContext) { next ->
                     ShazamController.updateState(next)
-                    if (next.phase == ShazamPhase.Matching) {
-                        notifyListening("Matching song…")
+                    if (next.phase == ShazamPhase.Matching && lastListeningText != "Matching song…") {
+                        lastListeningText = "Matching song…"
+                        notifyListening(lastListeningText)
+                    } else if (next.phase == ShazamPhase.Listening && next.message.isNotBlank() && next.message != lastListeningText) {
+                        lastListeningText = next.message
+                        notifyListening(lastListeningText)
                     }
                     if (next.phase == ShazamPhase.Matched && next.match != null) {
                         matched = next.match
@@ -188,18 +240,34 @@ class ShazamService : Service() {
             } finally {
                 val found = matched
                 if (!cancelled) {
-                    if (found != null) {
-                        vibrateResult(matched = true)
-                        if (ShazamController.appForeground && !ShazamController.identifyScreenVisible) {
-                            ShazamController.postInAppBanner(found)
-                        } else if (!ShazamController.appForeground) {
-                            postMatchNotification(found)
+                    val action = planShazamResultDelivery(
+                        matched = found != null,
+                        appForeground = ShazamController.appForeground,
+                        identifyScreenVisible = ShazamController.identifyScreenVisible,
+                        canPostNotifications = canPostNotifications(),
+                    )
+
+                    when (action) {
+                        ShazamResultAction.ForegroundBannerWithHaptic -> {
+                            if (found != null) {
+                                ShazamController.postInAppBanner(found)
+                                vibrateResult(matched = true)
+                            }
                         }
-                    } else {
-                        vibrateResult(matched = false)
-                        if (!ShazamController.appForeground) {
+                        ShazamResultAction.ForegroundHapticOnly -> {
+                            vibrateResult(matched = found != null)
+                        }
+                        ShazamResultAction.BackgroundMatchNotification -> {
+                            // NOTE: Channel vibration fires once when notify() presents the notification.
+                            if (found != null) {
+                                postMatchNotification(found)
+                            }
+                        }
+                        ShazamResultAction.BackgroundNoMatchNotification -> {
+                            // NOTE: Channel vibration fires once (short pulse) when notify() presents the notification.
                             postNoMatchNotification(failureReason ?: "Couldn't recognize the song. Tap to try again.")
                         }
+                        ShazamResultAction.None -> Unit
                     }
                 }
 
@@ -211,8 +279,11 @@ class ShazamService : Service() {
     }
 
     private fun ensureChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        if (manager.getNotificationChannel(CHANNEL_MATCH_LEGACY) != null) {
+            manager.deleteNotificationChannel(CHANNEL_MATCH_LEGACY)
+        }
 
         if (manager.getNotificationChannel(CHANNEL_LISTENING) == null) {
             manager.createNotificationChannel(
@@ -234,6 +305,16 @@ class ShazamService : Service() {
                 },
             )
         }
+
+        if (manager.getNotificationChannel(CHANNEL_NO_MATCH) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_NO_MATCH, "No song found", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Notifies you with a short pulse when a song could not be identified."
+                    enableVibration(true)
+                    vibrationPattern = NO_MATCH_VIBRATION
+                },
+            )
+        }
     }
 
     private fun vibrateResult(matched: Boolean) {
@@ -247,13 +328,7 @@ class ShazamService : Service() {
             } ?: return
 
             if (!vibrator.hasVibrator()) return
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(pattern, -1)
-            }
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
         }
     }
 
@@ -300,21 +375,18 @@ class ShazamService : Service() {
     }
 
     private suspend fun postMatchNotification(match: ShazamMatch) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-
-        val artwork: Bitmap? = if (match.artwork.isNotBlank()) {
-            runCatching {
-                val request = ImageRequest.Builder(this)
-                    .data(match.artwork)
-                    .size(256)
-                    .allowHardware(false)
-                    .build()
-                (imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
-            }.getOrNull()
+        val artworkUrl = notificationArtworkUrl(match.artwork)
+        val artwork: Bitmap? = if (artworkUrl.isNotBlank()) {
+            withTimeoutOrNull(ARTWORK_TIMEOUT_MS) {
+                runCatching {
+                    val request = ImageRequest.Builder(this@ShazamService)
+                        .data(artworkUrl)
+                        .size(256)
+                        .allowHardware(false)
+                        .build()
+                    (imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+                }.getOrNull()
+            }
         } else {
             null
         }
@@ -327,7 +399,6 @@ class ShazamService : Service() {
             .setLargeIcon(artwork)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVibrate(MATCH_VIBRATION)
             .setContentIntent(openIdentifyIntent())
             .build()
 
@@ -335,12 +406,6 @@ class ShazamService : Service() {
     }
 
     private fun postNoMatchNotification(reason: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-
         val retryIntent = PendingIntent.getActivity(
             this,
             NOTIF_MATCH_ID + 1,
@@ -350,13 +415,12 @@ class ShazamService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(this, CHANNEL_MATCH)
+        val notification = NotificationCompat.Builder(this, CHANNEL_NO_MATCH)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Couldn't identify song")
             .setContentText(reason)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVibrate(NO_MATCH_VIBRATION)
             .setContentIntent(openIdentifyIntent())
             .addAction(0, "Try again", retryIntent)
             .build()

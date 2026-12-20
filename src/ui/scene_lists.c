@@ -1,4 +1,5 @@
 #include "scene_layout_internal.h"
+#include "credits_dialog.h"
 #include "skeleton.h"
 #include "search_scene.h"
 
@@ -381,8 +382,12 @@ void scene_layout_popups(Scene *scene, const View *view, float width, float heig
         layout_song_picker(scene, view, panel);
     }
 
+    if (scene->credits_open) {
+        credits_dialog_layout(scene, view, width, height);
+    }
+
     if (scene->menu.open) {
-        for (unsigned i = 0; i < scene->menu.count && i < 6; ++i) {
+        for (unsigned i = 0; i < scene->menu.count && i < CONTEXT_MENU_LIMIT; ++i) {
             scene_set_hit(
                 scene, (HitId)(HIT_CTX_FIRST + i),
                 (Rect){scene->menu.rect.x + 4, scene->menu.rect.y + 6 + i * 34, scene->menu.rect.w - 8, 32},

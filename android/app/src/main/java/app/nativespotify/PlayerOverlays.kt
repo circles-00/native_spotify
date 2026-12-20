@@ -59,6 +59,7 @@ internal fun ComponentActivity.SelectedTrackActions(
     closePlayer: () -> Unit,
     push: (Destination) -> Unit,
     openItem: (Item) -> Unit,
+    showCredits: (Item) -> Unit,
     showTimer: () -> Unit,
 ) {
     val currentList = core.list
@@ -100,6 +101,11 @@ internal fun ComponentActivity.SelectedTrackActions(
                 closePlayer()
                 openItem(itemStub(BuildConfig.ITEM_ARTIST, id, item.detail, ""))
             }
+        },
+        showCredits = if (item.kind == BuildConfig.ITEM_TRACK && item.id.isNotEmpty()) {
+            { showCredits(item) }
+        } else {
+            null
         },
         sleepTimer = showTimer,
         share = {
@@ -234,10 +240,10 @@ internal fun ShazamFoundToast(
                             },
                         )
                     }
+                    .pressable(label = "Open identified song", onClick = onOpen)
                     .shadow(16.dp, RoundedCornerShape(14.dp))
                     .clip(RoundedCornerShape(14.dp))
                     .background(Palette.sheet)
-                    .pressable(label = "Open identified song", onClick = onOpen)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -25,6 +25,10 @@ RecProviderChoice rec_provider_choice_parse(const char *name) {
     return REC_PROVIDER_AUTO;
 }
 
+bool rec_provider_allows_bridge(RecProviderChoice choice) {
+    return choice != REC_PROVIDER_BUILTIN;
+}
+
 unsigned rec_seed_bit(const RecRequest *request, unsigned index) {
     unsigned bit = request->seed_bit_base + index;
 
@@ -43,7 +47,7 @@ RecGatherResult rec_gather(Spotify *spotify, const RecRequest *request, RecCandi
                            unsigned *pool_count) {
     RecGatherResult result = {.provider = &rec_provider_crawl};
     RecProviderChoice choice = (RecProviderChoice)spotify->rec_provider;
-    bool wants_station = choice != REC_PROVIDER_BUILTIN;
+    bool wants_station = rec_provider_allows_bridge(choice);
 
     if (!wants_station || !rec_provider_station.available()) {
         result.fell_back = choice == REC_PROVIDER_SPOTIFY;

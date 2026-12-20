@@ -47,7 +47,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +74,7 @@ import coil.compose.AsyncImage
 internal fun Modifier.pressable(label: String? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f,
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f,
         spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "press")
     val haptics = LocalHapticFeedback.current
 
@@ -84,7 +83,7 @@ internal fun Modifier.pressable(label: String? = null, onLongClick: (() -> Unit)
             scaleX = scale
             scaleY = scale
         }
-        .combinedClickable(interactionSource = interaction, indication = ripple(), role = Role.Button,
+        .combinedClickable(interactionSource = interaction, indication = null, role = Role.Button,
             onClickLabel = label, onLongClick = onLongClick?.let { longClick ->
                 {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)

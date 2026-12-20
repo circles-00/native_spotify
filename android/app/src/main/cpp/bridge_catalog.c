@@ -241,3 +241,34 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setRecProvider(JNIE
     (void)self;
     return app_set_rec_provider((int)choice) ? JNI_TRUE : JNI_FALSE;
 }
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_creditsOpen(JNIEnv *env, jobject self,
+                                                                         jstring json) {
+    (void)self;
+    CatalogItem item;
+    return bridge_item_from_json(env, json, &item) && app_credits_open(&item) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_creditsRetry(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_credits_retry();
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_creditsLogin(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_credits_login();
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_creditsCancelLogin(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_credits_cancel_login();
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_creditsClose(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_credits_close();
+}

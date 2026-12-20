@@ -87,6 +87,7 @@ void app_reset_session(void) {
     app_state.view.suggested_playlist_count = 0;
     memset(app_state.view.recommended_tracks, 0, sizeof(app_state.view.recommended_tracks));
     app_state.view.recommended_track_count = 0;
+    app_state.view.home_refresh_mask = 0;
     free(app_state.likes);
     app_state.likes = NULL;
     app_state.likes_capacity = 0;
@@ -109,6 +110,7 @@ void app_reset_session(void) {
     app_state.main_lyrics_visible = false;
     app_state.lyrics_visible = app_state.mini_lyrics_visible;
     app_state.view.lyrics = (Lyrics){0};
+    app_state.view.credits = (TrackCredits){.available = credits_available()};
     memset(&app_state.view.list, 0, sizeof(app_state.view.list));
     free(app_state.collection);
     app_state.collection = NULL;

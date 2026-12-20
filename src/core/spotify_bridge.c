@@ -20,6 +20,7 @@ extern int spotify_bridge_logout(void);
 extern void spotify_bridge_free_string(char *ptr);
 extern int spotify_bridge_contexts(const char *uris, unsigned per_context, char **json_out, char *error_out,
                                    size_t error_capacity);
+extern int spotify_bridge_tracks(const char *ids, char **json_out, char *error_out, size_t error_capacity);
 extern int spotify_bridge_made_for_you(char **json_out, char *error_out, size_t error_capacity);
 #endif
 
@@ -206,6 +207,103 @@ bool bridge_parse_contexts(const char *json, const char *const *uris, unsigned c
     return any;
 }
 
+unsigned bridge_parse_tracks(const char *json, CatalogItem *out, unsigned limit) {
+    if (!json || !out || !limit) {
+        return 0;
+    }
+
+    yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
+    yyjson_val *tracks = yyjson_obj_get(yyjson_doc_get_root(doc), "tracks");
+    unsigned count = 0;
+    size_t index;
+    size_t max;
+    yyjson_val *entry;
+
+    yyjson_arr_foreach(tracks, index, max, entry) {
+        if (count >= limit) {
+            break;
+        }
+
+        const char *id = yyjson_get_str(yyjson_obj_get(entry, "id"));
+        const char *title = yyjson_get_str(yyjson_obj_get(entry, "title"));
+
+        if (!spotify_id_valid(id) || !title || !title[0]) {
+            continue;
+        }
+
+        CatalogItem *item = &out[count++];
+        *item = (CatalogItem){.kind = ITEM_TRACK, .playable = true};
+        snprintf(item->id, sizeof(item->id), "%s", id);
+        copy_utf8(item->title, sizeof(item->title), title);
+
+        const char *artist = yyjson_get_str(yyjson_obj_get(entry, "artist"));
+        const char *artist_id = yyjson_get_str(yyjson_obj_get(entry, "artist_id"));
+        const char *guests = yyjson_get_str(yyjson_obj_get(entry, "guests"));
+        const char *album = yyjson_get_str(yyjson_obj_get(entry, "album"));
+        const char *album_id = yyjson_get_str(yyjson_obj_get(entry, "album_id"));
+        const char *artwork = yyjson_get_str(yyjson_obj_get(entry, "artwork"));
+        const char *release_date = yyjson_get_str(yyjson_obj_get(entry, "release_date"));
+
+        if (artist) {
+            copy_utf8(item->detail, sizeof(item->detail), artist);
+        }
+
+        if (artist_id && spotify_id_valid(artist_id)) {
+            snprintf(item->artist_id, sizeof(item->artist_id), "%s", artist_id);
+        }
+
+        if (guests) {
+            copy_utf8(item->guest_artists, sizeof(item->guest_artists), guests);
+        }
+
+        if (album) {
+            copy_utf8(item->album_title, sizeof(item->album_title), album);
+        }
+
+        if (album_id && spotify_id_valid(album_id)) {
+            snprintf(item->album_id, sizeof(item->album_id), "%s", album_id);
+        }
+
+        if (artwork && artwork_url_valid(artwork)) {
+            copy_utf8(item->artwork, sizeof(item->artwork), artwork);
+        }
+
+        if (release_date) {
+            copy_utf8(item->release_date, sizeof(item->release_date), release_date);
+        }
+
+        yyjson_val *duration = yyjson_obj_get(entry, "duration_ms");
+
+        if (yyjson_is_uint(duration) && yyjson_get_uint(duration) <= UINT32_MAX) {
+            item->duration_ms = (unsigned)yyjson_get_uint(duration);
+            item->duration_known = item->duration_ms > 0;
+        }
+
+        item->explicit_content = yyjson_is_true(yyjson_obj_get(entry, "explicit"));
+
+        yyjson_val *track_number = yyjson_obj_get(entry, "track_number");
+
+        if (yyjson_is_uint(track_number) && yyjson_get_uint(track_number) <= UINT32_MAX) {
+            item->track_number = (unsigned)yyjson_get_uint(track_number);
+        }
+
+        yyjson_val *disc_number = yyjson_obj_get(entry, "disc_number");
+
+        if (yyjson_is_uint(disc_number) && yyjson_get_uint(disc_number) <= UINT32_MAX) {
+            item->disc_number = (unsigned)yyjson_get_uint(disc_number);
+        }
+
+        yyjson_val *popularity = yyjson_obj_get(entry, "popularity");
+
+        if (yyjson_is_uint(popularity) && yyjson_get_uint(popularity) <= 100) {
+            item->popularity = (unsigned)yyjson_get_uint(popularity);
+        }
+    }
+
+    yyjson_doc_free(doc);
+    return count;
+}
+
 unsigned bridge_parse_made_for_you(const char *json, BridgePlaylist *out, unsigned limit) {
     yyjson_doc *doc = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *playlists = yyjson_obj_get(yyjson_doc_get_root(doc), "playlists");
@@ -295,6 +393,61 @@ bool bridge_contexts(const char *const *uris, unsigned count, unsigned per_conte
     (void)per_context;
     set_error(error, error_capacity, "The Spotify bridge is not part of this build.");
     return false;
+#endif
+}
+
+unsigned bridge_tracks(const char ids[][23], unsigned count, CatalogItem *out, char *error,
+                       size_t error_capacity) {
+    if (!ids || !out || !count || count > BRIDGE_TRACK_BATCH_LIMIT) {
+        set_error(error, error_capacity, "Invalid Spotify track metadata request.");
+        return 0;
+    }
+
+#ifdef HAVE_SPOTIFY_BRIDGE
+    if (!bridge_connect(error, error_capacity, NULL)) {
+        return 0;
+    }
+
+    char list[BRIDGE_TRACK_BATCH_LIMIT * 24];
+    size_t used = 0;
+
+    for (unsigned i = 0; i < count; ++i) {
+        if (!spotify_id_valid(ids[i])) {
+            continue;
+        }
+
+        int written = snprintf(list + used, sizeof(list) - used, "%s\n", ids[i]);
+
+        if (written < 0 || (size_t)written >= sizeof(list) - used) {
+            break;
+        }
+
+        used += (size_t)written;
+    }
+
+    if (!used) {
+        return 0;
+    }
+
+    char *json = NULL;
+    char reason[160] = {0};
+    int rc = spotify_bridge_tracks(list, &json, reason, sizeof(reason));
+
+    if (rc != 0 || !json) {
+        if (json) {
+            spotify_bridge_free_string(json);
+        }
+
+        set_error(error, error_capacity, reason[0] ? reason : "Track metadata is unavailable.");
+        return 0;
+    }
+
+    unsigned resolved = bridge_parse_tracks(json, out, count);
+    spotify_bridge_free_string(json);
+    return resolved;
+#else
+    set_error(error, error_capacity, "The Spotify bridge is not part of this build.");
+    return 0;
 #endif
 }
 

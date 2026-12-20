@@ -17,6 +17,8 @@ static void test_dispatch(void) {
     CHECK(app_lane_for(ACTION_PLAYBACK_FOLLOWUP) == LANE_STATE);
     CHECK(app_lane_for(ACTION_LYRICS) == LANE_LYRICS);
     CHECK(app_lane_for(ACTION_FRIENDS_FETCH) == LANE_FRIENDS);
+    CHECK(app_lane_for(ACTION_CREDITS_FETCH) == LANE_FRIENDS);
+    CHECK(app_lane_for(ACTION_CREDITS_LOGIN) == LANE_FRIENDS);
     CHECK(app_lane_for(ACTION_BROWSE) == LANE_CONTENT);
     CHECK(app_player_command(ACTION_RADIO));
     CHECK(!app_player_command(ACTION_SYNC_WEB));

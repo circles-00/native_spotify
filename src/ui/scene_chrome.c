@@ -2,8 +2,18 @@
 #include "dark_palette.h"
 #include "scene_internal.h"
 #include <stdio.h>
+#include <string.h>
 
 void scene_draw_header(Scene *scene, const View *view, Canvas *canvas) {
+    if (view->authenticated && view->playback.has_device && view->playback.device[0] &&
+        strcmp(view->playback.device_id, view->engine_device_id) != 0 &&
+        (canvas->measure_bold || canvas->measure)) {
+        float measured = canvas->measure_bold
+                             ? canvas->measure_bold(canvas->context, view->playback.device, 12.0f)
+                             : canvas->measure(canvas->context, view->playback.device, 12.0f) * 1.07f;
+        scene_layout_playing_on(scene, view, measured);
+    }
+
     for (unsigned i = 0; i < 2; ++i) {
         HitId id = i ? HIT_FORWARD : HIT_BACK;
         Rect rect = scene->hits[id].rect;
@@ -70,7 +80,7 @@ void scene_draw_header(Scene *scene, const View *view, Canvas *canvas) {
         canvas_icon(canvas, ICON_SPEAKER, (Rect){badge.x + 11, badge.y + 7, 16, 16}, DARK_ACCENT);
 
         canvas->text(canvas->context, view->playback.device,
-                     (Rect){badge.x + 33, badge.y, badge.w - 44, badge.h}, 12, TEXT_BOLD | TEXT_VCENTER,
+                     (Rect){badge.x + 33, badge.y, badge.w - 45, badge.h}, 12, TEXT_BOLD | TEXT_VCENTER,
                      DARK_ACCENT);
     }
 

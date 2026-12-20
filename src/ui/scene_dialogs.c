@@ -1,11 +1,12 @@
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
+#include "credits_dialog.h"
 #include "search_scene.h"
 
 #include <string.h>
 
 static void menu_add(ContextMenu *menu, ContextAction action, const char *label) {
-    if (menu->count >= 6) {
+    if (menu->count >= CONTEXT_MENU_LIMIT) {
         return;
     }
 
@@ -71,6 +72,17 @@ static bool item_at(const Scene *scene, const View *view, float x, float y, Cata
 
         if (item) {
             *out = *item;
+            return true;
+        }
+    }
+
+    if ((id >= HIT_FRIEND_PLAY_FIRST && id <= HIT_FRIEND_PLAY_LAST) ||
+        (id >= HIT_FRIEND_TRACK_FIRST && id <= HIT_FRIEND_TRACK_LAST)) {
+        unsigned slot = id >= HIT_FRIEND_TRACK_FIRST ? (unsigned)(id - HIT_FRIEND_TRACK_FIRST)
+                                                     : (unsigned)(id - HIT_FRIEND_PLAY_FIRST);
+        unsigned index = scene->panel_first + slot;
+
+        if (index < view->friends.count && friends_track_item(&view->friends.items[index], out)) {
             return true;
         }
     }
@@ -150,6 +162,10 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
             menu_add(&scene->menu, CTX_REMOVE_FROM_PLAYLIST, "Remove from Mixtape");
         } else {
             menu_add(&scene->menu, CTX_ADD_TO_PLAYLIST, "Add to playlist");
+        }
+
+        if (item.kind == ITEM_TRACK && spotify_id_valid(item.id)) {
+            menu_add(&scene->menu, CTX_CREDITS, "Show credits");
         }
 
         menu_add(&scene->menu, CTX_LINK, "Open in Spotify");
@@ -359,6 +375,11 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
                 app_playlist_add_track(scene->add_song_playlist_id, scene->add_song_items[idx].id);
             }
 
+            return;
+        }
+
+        if (id >= HIT_CREDITS_CLOSE && id <= HIT_CREDITS_ARTIST_LAST) {
+            credits_dialog_activate(scene, view, id);
             return;
         }
 

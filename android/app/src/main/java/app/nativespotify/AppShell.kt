@@ -62,6 +62,7 @@ internal fun ComponentActivity.Shell(
     var librarySection by rememberSaveable { mutableStateOf(LIBRARY_PLAYLISTS) }
     var selected by remember { mutableStateOf<Item?>(null) }
     var addingToPlaylist by remember { mutableStateOf<Item?>(null) }
+    var creditsTrack by remember { mutableStateOf<Item?>(null) }
     var sleepTimerOpen by rememberSaveable { mutableStateOf(false) }
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var selectedFriendIndex by remember { mutableStateOf<Int?>(null) }
@@ -225,7 +226,27 @@ internal fun ComponentActivity.Shell(
             },
             push = ::push,
             openItem = ::openItem,
+            showCredits = { track ->
+                creditsTrack = track
+                Core.creditsOpen(track)
+            },
             showTimer = { sleepTimerOpen = true },
+        )
+    }
+
+    creditsTrack?.let { track ->
+        CreditsSheet(
+            track = track,
+            credits = core.credits,
+            onOpenArtist = { artist ->
+                playerOpen = false
+                playerSubScreen = ""
+                openItem(artist)
+            },
+            onDismiss = {
+                creditsTrack = null
+                Core.creditsClose()
+            },
         )
     }
 

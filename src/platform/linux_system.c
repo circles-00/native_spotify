@@ -166,6 +166,11 @@ bool platform_http_timed(const char *method, const char *url, const char *token,
                                                   : "Content-Type: application/json");
     } else if (!token) {
         headers = curl_slist_append(headers, "Accept: image/png, image/jpeg, image/webp;q=0.9, */*;q=0.8");
+#if LIBCURL_VERSION_NUM >= 0x074900
+        // NOTE: OpenSSL 3.5+ advertises ML-KEM768 by default, inflating the TLS ClientHello past
+        // 1500 bytes and causing MTU blackholes on distant CDN POPs (such as Facebook fbcdn.net).
+        curl_easy_setopt(curl, CURLOPT_SSL_EC_CURVES, "X25519:P-256:P-384");
+#endif
     }
 
     curl_easy_setopt(curl, CURLOPT_URL, url);
@@ -176,7 +181,7 @@ bool platform_http_timed(const char *method, const char *url, const char *token,
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS);
 #endif
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
 
     if (timeout_ms) {

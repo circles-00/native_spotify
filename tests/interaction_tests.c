@@ -17,7 +17,12 @@
 #include <string.h>
 
 #ifndef _WIN32
+#include "platform/linux_backend_internal.h"
 #include "platform/linux_canvas.h"
+#include "platform/linux_keys.h"
+#ifdef HAVE_WAYLAND
+#include "platform/linux_wayland_internal.h"
+#endif
 #include <fontconfig/fontconfig.h>
 #endif
 
@@ -652,13 +657,15 @@ static TEST_NOINLINE void test_song_radio_and_art_play(void) {
     View view = app_snapshot();
     unsigned playback_revision = view.playback_revision;
     unsigned setup_revision = view.setup_revision;
-    CatalogItem seed = {.kind = ITEM_TRACK,
-                        .id = "0123456789abcdefghijk2",
-                        .title = "Seed song",
-                        .playable = true};
+    CatalogItem seed = {
+        .kind = ITEM_TRACK, .id = "0123456789abcdefghijk2", .title = "Seed song", .playable = true};
     view.authenticated = true;
-    view.list = (ListView){.request = {.kind = BROWSE_SAVED_TRACKS}, .loaded = true,
-                           .selected = -1, .count = 1, .total = 1, .rows_count = 1};
+    view.list = (ListView){.request = {.kind = BROWSE_SAVED_TRACKS},
+                           .loaded = true,
+                           .selected = -1,
+                           .count = 1,
+                           .total = 1,
+                           .rows_count = 1};
     view.list.rows[0] = seed;
 
     Scene scene;
@@ -688,8 +695,11 @@ static TEST_NOINLINE void test_song_radio_and_art_play(void) {
     CHECK(view.list.request.kind == BROWSE_SONG_RADIO);
 
     platform_lock();
-    Job radio = {.action = ACTION_BROWSE, .browse = view.list.request, .item = app_state.radio_seed,
-                 .session = view.session_revision, .browse_seq = app_state.browse_seq};
+    Job radio = {.action = ACTION_BROWSE,
+                 .browse = view.list.request,
+                 .item = app_state.radio_seed,
+                 .session = view.session_revision,
+                 .browse_seq = app_state.browse_seq};
     platform_unlock();
     Spotify offline = {0};
     app_run_content(&offline, &radio);
@@ -844,7 +854,8 @@ static TEST_NOINLINE void test_playlist_sort_filter_and_play(void) {
     scene_activate(&scene, view, HIT_SORT_TITLE);
     app_snapshot_into(view);
     CHECK(view->list.sort == LIST_SORT_TITLE && !view->list.sort_descending);
-    CHECK(!strcmp(list_row(&view->list, 0)->title, "alpha") && !strcmp(list_row(&view->list, 2)->title, "Charlie"));
+    CHECK(!strcmp(list_row(&view->list, 0)->title, "alpha") &&
+          !strcmp(list_row(&view->list, 2)->title, "Charlie"));
 
     scene_activate(&scene, view, HIT_SORT_TITLE);
     app_snapshot_into(view);
@@ -890,10 +901,13 @@ static TEST_NOINLINE void test_devices_panel_and_badge(void) {
     copy_utf8(app_state.view.engine_device_id, sizeof(app_state.view.engine_device_id), "local");
     app_state.view.devices.count = 2;
     app_state.view.devices.items[0] = (Device){.id = "local", .name = "Soloist", .type = "Computer"};
-    app_state.view.devices.items[1] =
-        (Device){.id = "kitchen", .name = "Kitchen", .type = "Speaker", .active = true, .supports_volume = true};
-    app_state.view.playback = (Playback){.has_device = true, .playing = true, .device = "Kitchen",
-                                         .device_id = "kitchen", .volume_percent = 40,
+    app_state.view.devices.items[1] = (Device){
+        .id = "kitchen", .name = "Kitchen", .type = "Speaker", .active = true, .supports_volume = true};
+    app_state.view.playback = (Playback){.has_device = true,
+                                         .playing = true,
+                                         .device = "Kitchen",
+                                         .device_id = "kitchen",
+                                         .volume_percent = 40,
                                          .supports_volume = true};
     ++app_state.view.playback_revision;
     worker->running = true;
@@ -967,7 +981,9 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
 
     platform_lock();
     app_state.view.authenticated = true;
-    app_state.view.playback = (Playback){.has_device = true, .playing = true, .device_id = "phone",
+    app_state.view.playback = (Playback){.has_device = true,
+                                         .playing = true,
+                                         .device_id = "phone",
                                          .uri = "spotify:track:0000000000000000000090"};
     app_state.view.queue = (Queue){.count = 2};
     app_state.view.queue.items[0] = queue_song(80);
@@ -980,7 +996,8 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     CHECK(app_enqueue_item(&first) && app_enqueue_item(&second) && app_enqueue_item(&third));
     app_snapshot_into(view);
     CHECK(view->queue.queued == 3 && view->queue.count == 5);
-    CHECK(!strcmp(view->queue.items[0].id, first.id) && !strcmp(view->queue.items[3].id, "0000000000000000000080"));
+    CHECK(!strcmp(view->queue.items[0].id, first.id) &&
+          !strcmp(view->queue.items[3].id, "0000000000000000000080"));
 
     platform_lock();
     copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id), first.id);
@@ -1091,7 +1108,8 @@ static TEST_NOINLINE void test_playlist_queue_and_cache(void) {
     app_state.view.engine = ENGINE_STARTING;
 
     for (unsigned offset = 0; offset < 120; offset += BROWSE_PAGE_SIZE) {
-        *page = (BrowsePage){.offset = offset, .limit = BROWSE_PAGE_SIZE, .total = 120, .has_next = offset < 110};
+        *page =
+            (BrowsePage){.offset = offset, .limit = BROWSE_PAGE_SIZE, .total = 120, .has_next = offset < 110};
 
         for (unsigned i = 0; i < BROWSE_PAGE_SIZE; ++i) {
             page->items[page->count++] = queue_song(0);
@@ -1145,8 +1163,8 @@ static TEST_NOINLINE void test_playlist_queue_and_cache(void) {
     CHECK(view->queue.total == 2 && !strcmp(queue_row(&view->queue, 0)->id, "0000000000000000000098"));
 
     platform_lock();
-    app_state.track_cache[0] = (TrackCacheEntry){.items = malloc(120 * sizeof(CatalogItem)), .count = 120,
-                                                 .snapshot = "abc", .used = 1};
+    app_state.track_cache[0] = (TrackCacheEntry){
+        .items = malloc(120 * sizeof(CatalogItem)), .count = 120, .snapshot = "abc", .used = 1};
     CHECK(app_state.track_cache[0].items != NULL);
     memcpy(app_state.track_cache[0].items, app_state.collection, 120 * sizeof(CatalogItem));
     copy_utf8(app_state.track_cache[0].id, sizeof(app_state.track_cache[0].id), request.id);
@@ -1353,8 +1371,8 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
                  "Generator");
         snprintf(friends_view.friends.items[0].artist_id, sizeof(friends_view.friends.items[0].artist_id),
                  "3333333333333333333333");
-        snprintf(friends_view.friends.items[0].artist_name,
-                 sizeof(friends_view.friends.items[0].artist_name), "HIGH SOCIETY");
+        snprintf(friends_view.friends.items[0].artist_name, sizeof(friends_view.friends.items[0].artist_name),
+                 "HIGH SOCIETY");
         snprintf(friends_view.friends.items[0].album_id, sizeof(friends_view.friends.items[0].album_id),
                  "4444444444444444444444");
         snprintf(friends_view.friends.items[0].album_name, sizeof(friends_view.friends.items[0].album_name),
@@ -2403,7 +2421,7 @@ static TEST_NOINLINE void test_controller_and_raster(void) {
 }
 
 static TEST_NOINLINE void test_loading_placeholders(void) {
-    const BrowseKind kinds[] = {BROWSE_SAVED_TRACKS, BROWSE_SAVED_ALBUMS, BROWSE_ALBUM_TRACKS,
+    const BrowseKind kinds[] = {BROWSE_SAVED_TRACKS,  BROWSE_SAVED_ALBUMS,      BROWSE_ALBUM_TRACKS,
                                 BROWSE_ARTIST_ALBUMS, BROWSE_PROFILE_PLAYLISTS, BROWSE_SEARCH};
 
     for (unsigned i = 0; i < sizeof(kinds) / sizeof(*kinds); ++i) {
@@ -2876,7 +2894,8 @@ static TEST_NOINLINE void test_optimistic_likes(void) {
 }
 
 static TEST_NOINLINE void test_lyrics_parser(void) {
-    Playback track = {.uri = "spotify:track:fixture", .title = "Song", .artist = "Artist", .duration_ms = 30000};
+    Playback track = {
+        .uri = "spotify:track:fixture", .title = "Song", .artist = "Artist", .duration_ms = 30000};
     Lyrics lyrics = {0};
     const char *exact = "{\"syncedLyrics\":\"[ar:Artist]\\n[00:08.123][00:02.5]  Héllo\\r\\n"
                         "[00:04.00] \\n[00:42.00] Too late\\n[offset:100]\",\"plainLyrics\":\"Fallback\"}";
@@ -3273,6 +3292,42 @@ static TEST_NOINLINE void test_player_like_and_header_layout(void) {
         CHECK(th.x + th.w < scene.search.x);
         CHECK(scene.search.x + scene.search.w <= prof.x - 8.0f);
     }
+
+    view.playback.has_device = true;
+    snprintf(view.engine_device_id, sizeof(view.engine_device_id), "local");
+    snprintf(view.playback.device_id, sizeof(view.playback.device_id), "remote-phone");
+    snprintf(view.playback.device, sizeof(view.playback.device), "Native Spotify Phone");
+    scene_layout(&scene, &view, 1280, 800);
+    scene_draw(&scene, &view, &canvas);
+
+    float phone_text_w = canvas.measure_bold(canvas.context, view.playback.device, 12.0f);
+    Rect phone_badge = scene.hits[HIT_PLAYING_ON].rect;
+    CHECK(scene.hits[HIT_PLAYING_ON].enabled);
+    CHECK(phone_badge.w == ceilf(phone_text_w) + 47.0f);
+    CHECK(phone_badge.w < 190.0f);
+
+    scene_layout(&scene, &view, 1280, 800);
+    CHECK(scene.hits[HIT_PLAYING_ON].rect.w == phone_badge.w);
+
+    snprintf(view.playback.device, sizeof(view.playback.device), "TV");
+    scene_layout(&scene, &view, 1280, 800);
+    scene_draw(&scene, &view, &canvas);
+
+    float tv_text_w = canvas.measure_bold(canvas.context, view.playback.device, 12.0f);
+    Rect tv_badge = scene.hits[HIT_PLAYING_ON].rect;
+    CHECK(scene.hits[HIT_PLAYING_ON].enabled);
+    CHECK(tv_badge.w == ceilf(tv_text_w) + 47.0f);
+    CHECK(tv_badge.w < 80.0f);
+
+    snprintf(view.playback.device, sizeof(view.playback.device),
+             "Living Room Home Theater AVR-X3800H Surround");
+    scene_layout(&scene, &view, 1280, 800);
+    scene_draw(&scene, &view, &canvas);
+
+    Rect long_badge = scene.hits[HIT_PLAYING_ON].rect;
+    CHECK(scene.hits[HIT_PLAYING_ON].enabled);
+    CHECK(long_badge.w == 230.0f);
+    CHECK(long_badge.x >= scene.search.x + scene.search.w + 12.0f);
 
     test_lyrics_scene(&canvas);
 
@@ -3887,6 +3942,7 @@ static TEST_NOINLINE void test_status_notice(void) {
     scene_layout(&scene, &view, 960, 640);
 
     Rect notice = scene.hits[HIT_DISMISS_STATUS].rect;
+    CHECK(fabsf((notice.x + notice.w * 0.5f) - 960.0f * 0.5f) < 0.5f);
     CHECK(scene_hit(&scene, notice.x + 10, notice.y + 10) == HIT_DISMISS_STATUS);
     CHECK(scene_hit(&scene, notice.x + notice.w - 20, notice.y + 18) == HIT_DISMISS_STATUS);
 
@@ -4072,8 +4128,8 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     CHECK(!scene.home && scene.section == BROWSE_SONG_RADIO);
     CHECK(view->list.loaded && view->list.count == 2);
 
-    CHECK(app_custom_mix_remove_track(view->list.request.id, view->list.request.title,
-                                      view->list.rows[0].id));
+    CHECK(
+        app_custom_mix_remove_track(view->list.request.id, view->list.request.title, view->list.rows[0].id));
     app_snapshot_into(view);
     CHECK(view->list.count == 1);
 
@@ -4098,6 +4154,318 @@ static TEST_NOINLINE void test_mix_builder_scene(void) {
     app_library_filter("");
     app_snapshot_into(view);
     CHECK(view->playlists.count == 2);
+
+    free(view);
+}
+
+#ifndef _WIN32
+typedef struct {
+    unsigned paste_calls;
+    unsigned copy_calls;
+    char copied[64];
+} TestKeyCbState;
+
+static void test_key_paste_cb(void *ctx) {
+    TestKeyCbState *state = ctx;
+    ++state->paste_calls;
+}
+
+static void test_key_copy_cb(void *ctx, const char *utf8) {
+    TestKeyCbState *state = ctx;
+    ++state->copy_calls;
+    snprintf(state->copied, sizeof(state->copied), "%s", utf8 ? utf8 : "");
+}
+
+static TEST_NOINLINE void test_linux_wayland_backend(void) {
+    CHECK(linux_backend_choice(NULL, "wayland-0", true) == LINUX_BACKEND_AUTO);
+    CHECK(linux_backend_choice(NULL, "", true) == LINUX_BACKEND_X11_ONLY);
+    CHECK(linux_backend_choice(NULL, NULL, true) == LINUX_BACKEND_X11_ONLY);
+    CHECK(linux_backend_choice(NULL, "wayland-0", false) == LINUX_BACKEND_X11_ONLY);
+    CHECK(linux_backend_choice("x11", "wayland-0", true) == LINUX_BACKEND_X11_ONLY);
+    CHECK(linux_backend_choice("X11", "wayland-0", true) == LINUX_BACKEND_X11_ONLY);
+    CHECK(linux_backend_choice("wayland", NULL, true) == LINUX_BACKEND_WAYLAND_ONLY);
+    CHECK(linux_backend_choice("Wayland", NULL, false) == LINUX_BACKEND_X11_ONLY);
+
+    SceneKey mapped = KEY_TAB;
+    CHECK(linux_keysym_mapped(0xfe20u, &mapped) && mapped == KEY_TAB);
+    CHECK(linux_keysym_mapped(0xff8du, &mapped) && mapped == KEY_ENTER);
+    CHECK(linux_keysym_mapped(0xff1bu, &mapped) && mapped == KEY_ESCAPE);
+    CHECK(linux_keysym_mapped(0x0020u, &mapped) && mapped == KEY_SPACE);
+    CHECK(!linux_keysym_mapped('a', &mapped));
+
+    int zoom = 99;
+    CHECK(linux_keysym_zoom('=', &zoom) && zoom == 1);
+    CHECK(linux_keysym_zoom('-', &zoom) && zoom == -1);
+    CHECK(linux_keysym_zoom('0', &zoom) && zoom == 0);
+    CHECK(!linux_keysym_zoom('q', &zoom));
+
+    UiController key_ctl;
+    ui_controller_init(&key_ctl, 1000);
+    ui_controller_layout(&key_ctl, 1280, 800);
+    bool space_down = false;
+    TestKeyCbState cb_state = {0};
+    LinuxKeyCallbacks key_cbs = {.paste = test_key_paste_cb, .copy = test_key_copy_cb};
+
+    CHECK(linux_dispatch_main_key(&key_ctl, 'b', false, false, false, false, &space_down, "b", 1, 1010,
+                                  &key_cbs, &cb_state));
+    CHECK(linux_dispatch_main_key(&key_ctl, 'a', true, false, false, false, &space_down, NULL, 0, 1020,
+                                  &key_cbs, &cb_state));
+    CHECK(linux_dispatch_main_key(&key_ctl, 'c', true, false, false, false, &space_down, NULL, 0, 1030,
+                                  &key_cbs, &cb_state));
+    CHECK(cb_state.copy_calls == 1 && !strcmp(cb_state.copied, "b"));
+    CHECK(linux_dispatch_main_key(&key_ctl, 'v', true, false, false, false, &space_down, NULL, 0, 1040,
+                                  &key_cbs, &cb_state));
+    CHECK(cb_state.paste_calls == 1);
+    int initial_zoom = ui_controller_zoom_percent(&key_ctl);
+    CHECK(linux_dispatch_main_key(&key_ctl, '=', true, false, false, false, &space_down, NULL, 0, 1050,
+                                  &key_cbs, &cb_state));
+    CHECK(ui_controller_zoom_percent(&key_ctl) > initial_zoom);
+    CHECK(linux_dispatch_main_key(&key_ctl, '0', true, false, false, false, &space_down, NULL, 0, 1060,
+                                  &key_cbs, &cb_state));
+    CHECK(ui_controller_zoom_percent(&key_ctl) == 100);
+    ui_controller_destroy(&key_ctl);
+
+#ifdef HAVE_WAYLAND
+    CHECK(linux_wl_physical_dimension(1280, 120) == 1280);
+    CHECK(linux_wl_physical_dimension(1280, 150) == 1600);
+    CHECK(linux_wl_physical_dimension(1280, 180) == 1920);
+    CHECK(linux_wl_physical_dimension(1001, 150) == 1251);
+    CHECK(linux_wl_physical_dimension(0, 180) == 1);
+    CHECK(fabsf(linux_wl_display_scale(180, 2) - 1.5f) < 0.001f);
+    CHECK(fabsf(linux_wl_display_scale(0, 2) - 2.0f) < 0.001f);
+    CHECK(fabsf(linux_wl_display_scale(0, 0) - 1.0f) < 0.001f);
+
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 2, 2) == WL_CSD_HIT_TOP_LEFT);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 1278, 2) == WL_CSD_HIT_TOP_RIGHT);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 2, 798) == WL_CSD_HIT_BOTTOM_LEFT);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 1278, 798) == WL_CSD_HIT_BOTTOM_RIGHT);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 2, 400) == WL_CSD_HIT_LEFT);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 1278, 400) == WL_CSD_HIT_RIGHT);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 640, 2) == WL_CSD_HIT_TOP);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 640, 798) == WL_CSD_HIT_BOTTOM);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 200, 18) == WL_CSD_HIT_TITLE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 1260, 18) == WL_CSD_HIT_CLOSE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 1218, 18) == WL_CSD_HIT_MAXIMIZE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 1176, 18) == WL_CSD_HIT_MINIMIZE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, false, 640, 100) == WL_CSD_HIT_NONE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, true, 2, 2) == WL_CSD_HIT_TITLE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, true, 1260, 2) == WL_CSD_HIT_CLOSE);
+    CHECK(linux_wl_csd_hit_test(1280, 800, true, 2, 400) == WL_CSD_HIT_NONE);
+
+    CHECK(linux_wl_csd_cursor(WL_CSD_HIT_CLOSE) == WL_CURSOR_POINTER);
+    CHECK(linux_wl_csd_cursor(WL_CSD_HIT_TOP_LEFT) == WL_CURSOR_NW_RESIZE);
+    CHECK(linux_wl_csd_resize_edge(WL_CSD_HIT_BOTTOM_RIGHT) == XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
+    CHECK(linux_wl_csd_resize_edge(WL_CSD_HIT_TITLE) == XDG_TOPLEVEL_RESIZE_EDGE_NONE);
+
+    WlApp *app = calloc(1, sizeof(*app));
+    CHECK(app != NULL);
+    app->main.csd = true;
+    app->main.focused = true;
+    app->main.csd_hot = WL_CSD_HIT_CLOSE;
+    app->main.scale.logical_w = 1280;
+    app->main.scale.logical_h = 800;
+    app->main.scale.phys_w = 1920;
+    app->main.scale.phys_h = 1200;
+    app->main.scale.fractional_scale_120 = 180;
+    CHECK(linux_wl_csd_height(app) == WL_CSD_HEIGHT);
+
+    float sx = 0.0f;
+    float sy = 0.0f;
+    linux_wl_surface_to_scene(app, 100.0f, (float)WL_CSD_HEIGHT + 50.0f, &sx, &sy);
+    CHECK(fabsf(sx - 100.0f) < 0.01f && fabsf(sy - 50.0f) < 0.01f);
+
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 640, 72);
+    cairo_t *paint = cairo_create(surface);
+    linux_wl_csd_draw(app, paint, 640.0f, 1.5f);
+    cairo_destroy(paint);
+    cairo_surface_destroy(surface);
+    linux_canvas_destroy(&app->backend);
+    free(app);
+#endif
+}
+#endif
+
+static void test_song_credits_dialog(void) {
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+    view->authenticated = true;
+    view->list.loaded = true;
+    view->list.request.kind = BROWSE_SAVED_TRACKS;
+    view->list.count = 1;
+    view->list.rows_count = 1;
+    view->list.rows[0] = (CatalogItem){
+        .kind = ITEM_TRACK,
+        .id = "4cOdK2wGLETKBW3PvgPWqT",
+        .title = "Never Gonna Give You Up",
+        .detail = "Rick Astley",
+        .artist_id = "0gxyHStUsqpMadRV0Di1Qt",
+        .album_id = "5Z9iiGl2FcIfa3BMiv6OIw",
+        .album_title = "Whenever You Need Somebody",
+        .playable = true,
+    };
+
+    Scene scene;
+    scene_init(&scene);
+    scene.home = false;
+    scene.section = BROWSE_SAVED_TRACKS;
+    scene_layout(&scene, view, 1280, 800);
+
+    Rect row = scene.hits[HIT_ROW_FIRST].rect;
+    CHECK(row.w > 0 && row.h > 0);
+    scene_context_press(&scene, view, row.x + 80, row.y + row.h / 2);
+    CHECK(scene.menu.open);
+
+    unsigned credits_idx = scene.menu.count;
+    bool has_link = false;
+
+    for (unsigned i = 0; i < scene.menu.count; ++i) {
+        if (scene.menu.actions[i] == CTX_CREDITS) {
+            credits_idx = i;
+        }
+
+        if (scene.menu.actions[i] == CTX_LINK) {
+            has_link = true;
+        }
+    }
+
+    CHECK(credits_idx < scene.menu.count);
+    CHECK(has_link);
+
+    scene_layout(&scene, view, 1280, 800);
+    scene_activate(&scene, view, (HitId)(HIT_CTX_FIRST + credits_idx));
+    CHECK(!scene.menu.open);
+    CHECK(scene.credits_open);
+
+    // Needs-login state exposes the Continue with Spotify action inside the modal.
+    view->credits = (TrackCredits){
+        .state = CREDITS_NEEDS_LOGIN,
+        .revision = 1,
+        .available = true,
+        .track_id = "4cOdK2wGLETKBW3PvgPWqT",
+        .track_title = "Never Gonna Give You Up",
+        .track_artist = "Rick Astley",
+    };
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.credits_panel.w >= 300.0f && scene.credits_panel.h >= 280.0f);
+    CHECK(scene.hits[HIT_CREDITS_CLOSE].enabled);
+    CHECK(scene.hits[HIT_CREDITS_ACTION].enabled);
+
+    // Compact ready credits size the modal to fit without excess empty space.
+    view->credits = (TrackCredits){
+        .state = CREDITS_READY,
+        .revision = 2,
+        .available = true,
+        .track_id = "4cOdK2wGLETKBW3PvgPWqT",
+        .track_title = "Never Gonna Give You Up",
+        .track_artist = "Rick Astley",
+        .role_count = 2,
+        .source_count = 1,
+    };
+    snprintf(view->credits.roles[0].title, sizeof(view->credits.roles[0].title), "Performed by");
+    view->credits.roles[0].artist_count = 1;
+    snprintf(view->credits.roles[0].artists[0].name, sizeof(view->credits.roles[0].artists[0].name),
+             "Rick Astley");
+    snprintf(view->credits.roles[1].title, sizeof(view->credits.roles[1].title), "Written by");
+    view->credits.roles[1].artist_count = 1;
+    snprintf(view->credits.roles[1].artists[0].name, sizeof(view->credits.roles[1].artists[0].name),
+             "Mike Stock");
+    snprintf(view->credits.roles[1].artists[0].subroles, sizeof(view->credits.roles[1].artists[0].subroles),
+             "Author, Composer");
+    snprintf(view->credits.sources[0], sizeof(view->credits.sources[0]), "BMG Rights Management");
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.credits_panel.h < 380.0f);
+    CHECK(!scene.hits[HIT_CREDITS_SCROLL].enabled);
+
+    // Ready state with many roles scrolls independently and supports clickable credited artists.
+    view->credits = (TrackCredits){
+        .state = CREDITS_READY,
+        .revision = 3,
+        .available = true,
+        .track_id = "4cOdK2wGLETKBW3PvgPWqT",
+        .track_title = "Never Gonna Give You Up",
+        .track_artist = "Rick Astley",
+        .role_count = 3,
+        .source_count = 1,
+    };
+    snprintf(view->credits.roles[0].title, sizeof(view->credits.roles[0].title), "Performed by");
+    view->credits.roles[0].artist_count = 1;
+    snprintf(view->credits.roles[0].artists[0].name, sizeof(view->credits.roles[0].artists[0].name),
+             "Rick Astley");
+    snprintf(view->credits.roles[0].artists[0].artist_id, sizeof(view->credits.roles[0].artists[0].artist_id),
+             "0gxyHStUsqpMadRV0Di1Qt");
+    snprintf(view->credits.roles[1].title, sizeof(view->credits.roles[1].title), "Written by");
+    view->credits.roles[1].artist_count = 8;
+
+    for (unsigned i = 0; i < 8; ++i) {
+        snprintf(view->credits.roles[1].artists[i].name, sizeof(view->credits.roles[1].artists[i].name),
+                 "Writer %u", i + 1);
+        snprintf(view->credits.roles[1].artists[i].subroles,
+                 sizeof(view->credits.roles[1].artists[i].subroles), "Composer");
+    }
+
+    snprintf(view->credits.roles[2].title, sizeof(view->credits.roles[2].title), "Produced by");
+    view->credits.roles[2].artist_count = 6;
+
+    for (unsigned i = 0; i < 6; ++i) {
+        snprintf(view->credits.roles[2].artists[i].name, sizeof(view->credits.roles[2].artists[i].name),
+                 "Producer %u", i + 1);
+    }
+
+    snprintf(view->credits.sources[0], sizeof(view->credits.sources[0]), "BMG Rights Management");
+    scene_layout(&scene, view, 1280, 640);
+    CHECK(scene.credits_scroll.extent > scene.credits_scroll.viewport);
+    CHECK(scene.hits[HIT_CREDITS_SCROLL].enabled);
+    CHECK(scene.hits[HIT_CREDITS_ARTIST_FIRST].enabled);
+    CHECK(!scene.hits[HIT_CREDITS_ARTIST_FIRST + 1].enabled);
+
+    float main_before = scene.main_scroll.offset;
+    scene_wheel(&scene, view, 3.0f, 3, false);
+    CHECK(scene.credits_scroll.offset > 0.0f);
+    CHECK(scene.main_scroll.offset == main_before);
+
+    // Escape closes the modal.
+    CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
+    CHECK(!scene.credits_open);
+
+    // Clicking outside the modal closes it too.
+    scene_context_press(&scene, view, row.x + 80, row.y + row.h / 2);
+    scene_layout(&scene, view, 1280, 640);
+    scene_activate(&scene, view, (HitId)(HIT_CTX_FIRST + credits_idx));
+    CHECK(scene.credits_open);
+    scene_layout(&scene, view, 1280, 640);
+    scene_press(&scene, view, 4.0f, 4.0f, 100);
+    CHECK(!scene.credits_open);
+
+    // Clicking a linked credited artist closes the modal and opens that artist page.
+    scene_context_press(&scene, view, row.x + 80, row.y + row.h / 2);
+    scene_layout(&scene, view, 1280, 640);
+    scene_activate(&scene, view, (HitId)(HIT_CTX_FIRST + credits_idx));
+    scene_layout(&scene, view, 1280, 640);
+    Rect artist_hit = scene.hits[HIT_CREDITS_ARTIST_FIRST].rect;
+    CHECK(scene_hit(&scene, artist_hit.x + 4.0f, artist_hit.y + 4.0f) == HIT_CREDITS_ARTIST_FIRST);
+    scene_activate(&scene, view, HIT_CREDITS_ARTIST_FIRST);
+    CHECK(!scene.credits_open);
+    CHECK(scene.section == BROWSE_ARTIST_ALBUMS);
+
+    // Settings refresh buttons animate while home_refresh_mask is active and settle when done.
+    scene.home = false;
+    scene.section = BROWSE_SETTINGS;
+    view->home_refresh_mask = HOME_CACHE_MIXES;
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.home_refreshing);
+    CHECK(scene.animating);
+    CHECK(scene_tick(&scene, scene.last_ms + 40));
+    CHECK(scene.home_refresh_spin > 0.01f);
+
+    view->home_refresh_mask = 0;
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(!scene.home_refreshing);
+
+    for (unsigned i = 0; i < 60 && scene.home_refresh_spin > 0.0f; ++i) {
+        scene_tick(&scene, scene.last_ms + 40);
+    }
+
+    CHECK(scene.home_refresh_spin == 0.0f);
 
     free(view);
 }
@@ -4133,8 +4501,10 @@ int main(void) {
     test_controller_and_raster();
     test_memory_bounds();
     test_native_text_editing();
+    test_song_credits_dialog();
 
 #ifndef _WIN32
+    test_linux_wayland_backend();
     test_rendering();
 #else
     test_windows_frame_pixels();

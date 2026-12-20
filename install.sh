@@ -113,9 +113,9 @@ if command -v ldd >/dev/null 2>&1; then
     if [ -n "$MISSING" ]; then
         printf '\nWarning: some runtime libraries are missing:\n%s\n\n' "$MISSING"
         printf 'Install them for your distro:\n'
-        printf '  Debian/Ubuntu: sudo apt install libx11-6 libxext6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 libjpeg-turbo8 libpng16-16 libwebp7 libcurl4 libssl3 libglib2.0-0\n'
-        printf '  Arch Linux:    sudo pacman -S libx11 libxext cairo pango fontconfig libjpeg-turbo libpng libwebp curl openssl glib2\n'
-        printf '  Fedora:        sudo dnf install libX11 libXext cairo pango fontconfig libjpeg-turbo libpng libwebp libcurl openssl-libs glib2\n\n'
+        printf '  Debian/Ubuntu: sudo apt install libwayland-client0 libwayland-cursor0 libxkbcommon0 libx11-6 libxext6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 libjpeg-turbo8 libpng16-16 libwebp7 libcurl4 libssl3 libglib2.0-0\n'
+        printf '  Arch Linux:    sudo pacman -S wayland libxkbcommon libx11 libxext cairo pango fontconfig libjpeg-turbo libpng libwebp curl openssl glib2\n'
+        printf '  Fedora:        sudo dnf install wayland-client wayland-cursor libxkbcommon libX11 libXext cairo pango fontconfig libjpeg-turbo libpng libwebp libcurl openssl-libs glib2\n\n'
     fi
 fi
 

@@ -1,5 +1,6 @@
 #include "scene.h"
 #include "builder_scene.h"
+#include "credits_dialog.h"
 #include "lyrics_scene.h"
 
 static Rect scrollbar_track(const Scene *scene, HitId id) {
@@ -108,6 +109,11 @@ void scene_pointer_motion(Scene *scene, float x, float y) {
         return;
     }
 
+    if (scene->dragging == HIT_CREDITS_SCROLL) {
+        scroll_drag(&scene->credits_scroll, credits_dialog_scroll_track(scene), y, scene->scroll_grab, 0);
+        return;
+    }
+
     if (scene->dragging < HIT_SCROLL_MAIN || scene->dragging > HIT_SCROLL_PANEL) {
         return;
     }
@@ -164,12 +170,17 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         scene->search_history_scroll = (Scroll){0};
     }
 
+    if (scene->credits_open && !scene_contains(scene->credits_panel, x, y)) {
+        credits_dialog_close(scene);
+        return;
+    }
+
     if (scene->setup_popup && !scene_contains(scene->setup_panel, x, y)) {
         scene->setup_popup = false;
         return;
     }
 
-    if (!scene->add_song_open && (target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) &&
+    if (!scene->add_song_open && !scene->credits_open && (target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) &&
         !scene_resize_hit(target)) {
         HitId tracks[] = {HIT_SCROLL_MAIN, HIT_SCROLL_LIBRARY, HIT_SCROLL_PANEL};
 
@@ -227,6 +238,14 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         scene->dragging = target;
         scene->focus = HIT_NONE;
         scene->resize_grab = x - edge;
+        return;
+    }
+
+    if (target == HIT_CREDITS_SCROLL) {
+        Rect thumb = scene->hits[target].rect;
+        scene->dragging = target;
+        scene->scroll_grab = y >= thumb.y && y <= thumb.y + thumb.h ? y - thumb.y : thumb.h * .5f;
+        scene_pointer_motion(scene, x, y);
         return;
     }
 

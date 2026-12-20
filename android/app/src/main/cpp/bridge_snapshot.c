@@ -2,6 +2,7 @@
 #include "app.h"
 #include "collection.h"
 #include "core.h"
+#include "credits.h"
 #include "friends.h"
 #include "lyrics.h"
 #include "yyjson.h"
@@ -251,6 +252,44 @@ static void add_friends(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *v
     }
 }
 
+static void add_credits(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    const TrackCredits *credits = &view->credits;
+    yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "credits");
+    yyjson_mut_obj_add_int(doc, object, "state", credits->state);
+    yyjson_mut_obj_add_uint(doc, object, "revision", credits->revision);
+    yyjson_mut_obj_add_bool(doc, object, "available", credits->available);
+    yyjson_mut_obj_add_bool(doc, object, "signingIn", credits->signing_in);
+    yyjson_mut_obj_add_str(doc, object, "trackId", credits->track_id);
+    yyjson_mut_obj_add_str(doc, object, "trackTitle", credits->track_title);
+    yyjson_mut_obj_add_str(doc, object, "trackArtist", credits->track_artist);
+    yyjson_mut_obj_add_str(doc, object, "trackArtwork", credits->track_artwork);
+    yyjson_mut_obj_add_str(doc, object, "error", credits->error);
+
+    yyjson_mut_val *roles = yyjson_mut_obj_add_arr(doc, object, "roles");
+
+    for (unsigned r = 0; r < credits->role_count; ++r) {
+        const CreditRole *role = &credits->roles[r];
+        yyjson_mut_val *role_obj = yyjson_mut_arr_add_obj(doc, roles);
+        yyjson_mut_obj_add_str(doc, role_obj, "title", role->title);
+
+        yyjson_mut_val *artists = yyjson_mut_obj_add_arr(doc, role_obj, "artists");
+
+        for (unsigned a = 0; a < role->artist_count; ++a) {
+            const CreditArtist *artist = &role->artists[a];
+            yyjson_mut_val *artist_obj = yyjson_mut_arr_add_obj(doc, artists);
+            yyjson_mut_obj_add_str(doc, artist_obj, "name", artist->name);
+            yyjson_mut_obj_add_str(doc, artist_obj, "artistId", artist->artist_id);
+            yyjson_mut_obj_add_str(doc, artist_obj, "subroles", artist->subroles);
+        }
+    }
+
+    yyjson_mut_val *sources = yyjson_mut_obj_add_arr(doc, object, "sources");
+
+    for (unsigned s = 0; s < credits->source_count; ++s) {
+        yyjson_mut_arr_add_str(doc, sources, credits->sources[s]);
+    }
+}
+
 JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *env, jobject self) {
     (void)self;
     View *view = malloc(sizeof(*view));
@@ -292,6 +331,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     add_items(doc, root, "discoverMixes", view->discover_mixes, view->discover_mix_count);
     add_items(doc, root, "suggestedPlaylists", view->suggested_playlists, view->suggested_playlist_count);
     add_items(doc, root, "recommendedTracks", view->recommended_tracks, view->recommended_track_count);
+    yyjson_mut_obj_add_uint(doc, root, "homeRefreshMask", view->home_refresh_mask);
     add_items(doc, root, "customHome", view->custom_home, view->custom_home_count);
 
     yyjson_mut_val *rec_preview = yyjson_mut_obj_add_obj(doc, root, "recPreview");
@@ -371,6 +411,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     add_devices(doc, root, view);
     add_lyrics(doc, root, view);
     add_friends(doc, root, view);
+    add_credits(doc, root, view);
     yyjson_mut_obj_add_int(doc, root, "engine", view->engine);
     yyjson_mut_obj_add_str(doc, root, "engineMessage", view->engine_message);
     yyjson_mut_obj_add_uint(doc, root, "setupRevision", view->setup_revision);

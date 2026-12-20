@@ -173,6 +173,10 @@ void worker_run_friends(const Job *job) {
             .state = friends_available() ? FRIENDS_NEEDS_LOGIN : FRIENDS_ERROR,
             .revision = app_state.view.friends.revision + 1,
         };
+        app_state.view.credits = (TrackCredits){
+            .available = credits_available(),
+            .revision = app_state.view.credits.revision + 1,
+        };
         app_state.next_friends_ms = 0;
         platform_unlock();
         return;
@@ -237,6 +241,110 @@ void worker_run_friends(const Job *job) {
         copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error), fetched->error);
         ++app_state.view.friends.revision;
         app_state.next_friends_ms = platform_milliseconds() + 60000;
+    }
+
+    platform_unlock();
+    free(fetched);
+}
+
+void worker_run_credits(const Job *job) {
+    if (!spotify_id_valid(job->item.id)) {
+        return;
+    }
+
+    if (job->action == ACTION_CREDITS_LOGIN) {
+        char error[160] = {0};
+        bool cancelled = false;
+
+        if (!friends_login(error, sizeof(error), &cancelled)) {
+            platform_lock();
+
+            if (!strcmp(app_state.view.credits.track_id, job->item.id)) {
+                app_state.view.credits.signing_in = false;
+
+                if (cancelled) {
+                    app_state.view.credits.state = CREDITS_NEEDS_LOGIN;
+                    app_state.view.credits.error[0] = '\0';
+                } else {
+                    app_state.view.credits.state = CREDITS_ERROR;
+                    copy_utf8(app_state.view.credits.error, sizeof(app_state.view.credits.error),
+                              error[0] ? error : "Could not connect to Spotify.");
+                }
+
+                ++app_state.view.credits.revision;
+            }
+
+            platform_unlock();
+            return;
+        }
+
+        platform_lock();
+        app_state.view.friends.connected = true;
+
+        if (app_state.view.friends.state == FRIENDS_NEEDS_LOGIN) {
+            app_state.view.friends.state = FRIENDS_IDLE;
+            ++app_state.view.friends.revision;
+        }
+
+        if (!strcmp(app_state.view.credits.track_id, job->item.id)) {
+            app_state.view.credits.signing_in = false;
+            ++app_state.view.credits.revision;
+        }
+
+        platform_unlock();
+        app_wake();
+    }
+
+    TrackCredits *fetched = calloc(1, sizeof(*fetched));
+
+    if (!fetched) {
+        platform_lock();
+
+        if (!strcmp(app_state.view.credits.track_id, job->item.id)) {
+            app_state.view.credits.state = CREDITS_ERROR;
+            app_state.view.credits.signing_in = false;
+            snprintf(app_state.view.credits.error, sizeof(app_state.view.credits.error),
+                     "Out of memory loading song credits.");
+            ++app_state.view.credits.revision;
+        }
+
+        platform_unlock();
+        return;
+    }
+
+    platform_lock();
+
+    if (strcmp(app_state.view.credits.track_id, job->item.id) != 0) {
+        platform_unlock();
+        free(fetched);
+        return;
+    }
+
+    *fetched = app_state.view.credits;
+    platform_unlock();
+
+    bool needs_login = false;
+    bool ok = credits_fetch(job->item.id, fetched, &needs_login);
+
+    platform_lock();
+
+    if (strcmp(app_state.view.credits.track_id, job->item.id) == 0) {
+        if (ok) {
+            app_state.view.credits = *fetched;
+            app_state.view.friends.connected = true;
+        } else if (needs_login) {
+            app_state.view.credits.state = CREDITS_NEEDS_LOGIN;
+            app_state.view.credits.signing_in = false;
+            app_state.view.credits.role_count = 0;
+            app_state.view.credits.source_count = 0;
+            copy_utf8(app_state.view.credits.error, sizeof(app_state.view.credits.error), fetched->error);
+            ++app_state.view.credits.revision;
+        } else {
+            app_state.view.credits.state = CREDITS_ERROR;
+            app_state.view.credits.signing_in = false;
+            copy_utf8(app_state.view.credits.error, sizeof(app_state.view.credits.error), fetched->error);
+            ++app_state.view.credits.revision;
+        }
     }
 
     platform_unlock();

@@ -5,6 +5,7 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 option(ENABLE_SANITIZERS "Enable address/undefined sanitizers" OFF)
 option(ENABLE_SPOTIFY_BRIDGE "Enable the librespot Rust bridge (Listening Activity, Spotify radio)" ON)
+option(ENABLE_WAYLAND "Enable native Wayland support on Linux" ON)
 
 add_library(yyjson STATIC vendor/yyjson/yyjson.c)
 target_include_directories(yyjson PUBLIC vendor/yyjson)
@@ -26,7 +27,9 @@ add_library(core STATIC
   src/core/lyrics.c
   src/core/lyrics_yaml.c
   src/core/friends.c
+  src/core/credits.c
   src/core/shazam.c
+  src/core/shazam_dsp.c
   src/core/api.c
   src/core/api_catalog.c
   src/core/api_player.c
@@ -117,6 +120,7 @@ add_library(presentation STATIC
   src/ui/scene_chrome.c
   src/ui/scene_auth.c
   src/ui/scene_overlays.c
+  src/ui/credits_dialog.c
   src/ui/scene_draw.c
   src/ui/search_scene.c
   src/ui/home_scene.c
@@ -249,6 +253,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endif()
 
   set(NATIVE_UI
+    src/platform/linux_backend.c
+    src/platform/linux_keys.c
     src/platform/linux_window.c
     src/platform/linux_input.c
     src/platform/linux_mini.c
@@ -257,8 +263,80 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux_media_controls.c
     src/platform/linux_media_state.c
   )
+
+  set(HAVE_WAYLAND_BACKEND FALSE)
+
+  if(ENABLE_WAYLAND)
+    pkg_check_modules(WAYLAND QUIET IMPORTED_TARGET wayland-client wayland-cursor xkbcommon)
+    find_program(WAYLAND_SCANNER NAMES wayland-scanner)
+
+    if(WAYLAND_FOUND AND WAYLAND_SCANNER)
+      set(HAVE_WAYLAND_BACKEND TRUE)
+      set(WL_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")
+      file(MAKE_DIRECTORY "${WL_GEN_DIR}")
+
+      set(WL_PROTOCOLS
+        xdg-shell
+        viewporter
+        xdg-decoration-unstable-v1
+        fractional-scale-v1
+        cursor-shape-v1
+        tablet-unstable-v2
+        xdg-activation-v1
+        xdg-toplevel-icon-v1
+      )
+
+      set(WL_PROTOCOL_SOURCES)
+      set(WL_PROTOCOL_HEADERS)
+
+      foreach(proto ${WL_PROTOCOLS})
+        set(xml "${CMAKE_CURRENT_SOURCE_DIR}/vendor/wayland-protocols/${proto}.xml")
+        set(hdr "${WL_GEN_DIR}/${proto}-client-protocol.h")
+        set(src "${WL_GEN_DIR}/${proto}-protocol.c")
+
+        add_custom_command(
+          OUTPUT "${hdr}"
+          COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${hdr}"
+          DEPENDS "${xml}"
+          VERBATIM
+        )
+        add_custom_command(
+          OUTPUT "${src}"
+          COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${src}"
+          DEPENDS "${xml}" "${hdr}"
+          VERBATIM
+        )
+
+        list(APPEND WL_PROTOCOL_HEADERS "${hdr}")
+        list(APPEND WL_PROTOCOL_SOURCES "${src}")
+      endforeach()
+
+      add_library(wayland_protocols STATIC ${WL_PROTOCOL_SOURCES} ${WL_PROTOCOL_HEADERS})
+      target_include_directories(wayland_protocols PUBLIC "${WL_GEN_DIR}")
+      target_link_libraries(wayland_protocols PUBLIC PkgConfig::WAYLAND)
+
+      list(APPEND NATIVE_UI
+        src/platform/linux_wl_shm.c
+        src/platform/linux_wl_registry.c
+        src/platform/linux_wl_clipboard.c
+        src/platform/linux_wl_pointer.c
+        src/platform/linux_wl_keyboard.c
+        src/platform/linux_wl_csd.c
+        src/platform/linux_wl_mini.c
+        src/platform/linux_wl_window.c
+      )
+    else()
+      message(STATUS "Wayland client libraries or wayland-scanner not found; building Linux X11 backend only")
+    endif()
+  endif()
+
   add_executable(native_spotify src/main.c ${NATIVE_UI})
   target_link_libraries(native_spotify PRIVATE presentation PkgConfig::UI)
+
+  if(HAVE_WAYLAND_BACKEND)
+    target_compile_definitions(native_spotify PRIVATE HAVE_WAYLAND=1)
+    target_link_libraries(native_spotify PRIVATE wayland_protocols)
+  endif()
 else()
   message(FATAL_ERROR "Frontends implemented: Windows and Linux. macOS adapter is not implemented yet.")
 endif()
@@ -266,6 +344,7 @@ endif()
 install(TARGETS native_spotify RUNTIME DESTINATION .)
 install(FILES README.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES vendor/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE)
+install(FILES vendor/wayland-protocols/LICENSE DESTINATION licenses RENAME wayland-protocols-LICENSE)
 install(FILES assets/Inter-LICENSE.txt DESTINATION licenses RENAME Inter-LICENSE.txt)
 install(DIRECTORY docs DESTINATION .)
 set(CPACK_GENERATOR ZIP)
@@ -323,6 +402,10 @@ if(BUILD_TESTING)
   target_link_libraries(artwork_tests PRIVATE core)
   add_test(NAME artwork_tests COMMAND artwork_tests)
 
+  add_executable(shazam_tests tests/shazam_tests.c)
+  target_link_libraries(shazam_tests PRIVATE core)
+  add_test(NAME shazam_tests COMMAND shazam_tests)
+
   add_executable(artwork_store_tests tests/artwork_store_tests.c)
   target_link_libraries(artwork_store_tests PRIVATE presentation)
   add_test(NAME artwork_store_tests COMMAND artwork_store_tests)
@@ -352,12 +435,17 @@ if(BUILD_TESTING)
     endif()
   else()
     target_link_libraries(interaction_tests PRIVATE PkgConfig::UI)
+
+    if(HAVE_WAYLAND_BACKEND)
+      target_compile_definitions(interaction_tests PRIVATE HAVE_WAYLAND=1)
+      target_link_libraries(interaction_tests PRIVATE wayland_protocols)
+    endif()
   endif()
 
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
+  foreach(target app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()

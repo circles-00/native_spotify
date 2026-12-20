@@ -6,6 +6,14 @@ Native Spotify is licensed under the [MIT License](LICENSE). It bundles or links
 
 - **Inter**: SIL Open Font License 1.1 (`assets/Inter-LICENSE.txt`).
 - **yyjson**: MIT License (`vendor/yyjson/LICENSE`).
+- **wayland-protocols**: MIT License (`vendor/wayland-protocols/LICENSE`). Protocol XML definitions used on Linux with `wayland-scanner` to generate client bindings for native Wayland (`xdg-shell`, `viewporter`, `xdg-decoration`, `fractional-scale`, `cursor-shape`, `tablet-v2`, `xdg-activation`, `xdg-toplevel-icon`).
+
+## Linux system libraries (Wayland)
+
+When built with `ENABLE_WAYLAND=ON`, the Linux frontend links against system Wayland and keyboard libraries (no GTK, Qt, or OpenGL required):
+
+- **libwayland** (`wayland-client`, `wayland-cursor`): MIT License.
+- **libxkbcommon**: MIT License.
 
 ## Optional Spotify bridge (`rust/spotify_bridge`)
 

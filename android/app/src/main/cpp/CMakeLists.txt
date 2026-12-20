@@ -25,7 +25,9 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/lyrics.c
     ${repo}/src/core/lyrics_yaml.c
     ${repo}/src/core/friends.c
+    ${repo}/src/core/credits.c
     ${repo}/src/core/shazam.c
+    ${repo}/src/core/shazam_dsp.c
     ${repo}/src/core/api.c
     ${repo}/src/core/api_catalog.c
     ${repo}/src/core/api_player.c

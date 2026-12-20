@@ -11,6 +11,7 @@
 
 #define BRIDGE_CONTEXT_LIMIT 16
 #define BRIDGE_TRACK_LIMIT 100
+#define BRIDGE_TRACK_BATCH_LIMIT 50
 #define BRIDGE_PLAYLIST_LIMIT 24
 
 typedef struct {
@@ -39,10 +40,13 @@ void bridge_logout(void);
 // NOTE: Fetches station or playlist contexts concurrently. out[i] matches uris[i].
 bool bridge_contexts(const char *const *uris, unsigned count, unsigned per_context, BridgeContext *out,
                      char *error, size_t error_capacity);
+unsigned bridge_tracks(const char ids[][23], unsigned count, CatalogItem *out, char *error,
+                       size_t error_capacity);
 unsigned bridge_made_for_you(BridgePlaylist *out, unsigned limit, char *error, size_t error_capacity);
 
 // NOTE: Parsers are separate from the FFI so tests can cover them without the bridge.
 bool bridge_parse_contexts(const char *json, const char *const *uris, unsigned count, BridgeContext *out);
+unsigned bridge_parse_tracks(const char *json, CatalogItem *out, unsigned limit);
 unsigned bridge_parse_made_for_you(const char *json, BridgePlaylist *out, unsigned limit);
 
 #endif

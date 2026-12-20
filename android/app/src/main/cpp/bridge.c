@@ -8,6 +8,7 @@
 #include "shazam.h"
 #include "yyjson.h"
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -303,4 +304,118 @@ JNIEXPORT jstring JNICALL Java_app_nativespotify_NativeCore_shazamSignature(JNIE
     jstring result = (*env)->NewStringUTF(env, uri);
     free(uri);
     return result;
+}
+
+JNIEXPORT jlong JNICALL Java_app_nativespotify_NativeCore_shazamSessionCreate(JNIEnv *env, jobject self,
+                                                                              jint sample_rate,
+                                                                              jfloat input_gain) {
+    (void)env;
+    (void)self;
+
+    if (sample_rate <= 0) {
+        return 0;
+    }
+
+    ShazamSession *session = shazam_session_create((unsigned)sample_rate, (float)input_gain);
+    return (jlong)(uintptr_t)session;
+}
+
+JNIEXPORT jfloat JNICALL Java_app_nativespotify_NativeCore_shazamSessionFeed(JNIEnv *env, jobject self,
+                                                                             jlong handle, jshortArray pcm,
+                                                                             jint count) {
+    (void)self;
+
+    if (handle == 0 || !pcm || count <= 0) {
+        return 0.0f;
+    }
+
+    jsize length = (*env)->GetArrayLength(env, pcm);
+
+    if (count > length) {
+        count = length;
+    }
+
+    jshort *samples = (*env)->GetShortArrayElements(env, pcm, NULL);
+
+    if (!samples) {
+        return 0.0f;
+    }
+
+    ShazamSession *session = (ShazamSession *)(uintptr_t)handle;
+    float rms = shazam_session_feed(session, (const int16_t *)samples, (size_t)count);
+    (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
+    return (jfloat)rms;
+}
+
+JNIEXPORT jint JNICALL Java_app_nativespotify_NativeCore_shazamSessionSampleMs(JNIEnv *env, jobject self,
+                                                                               jlong handle) {
+    (void)env;
+    (void)self;
+
+    if (handle == 0) {
+        return 0;
+    }
+
+    const ShazamSession *session = (const ShazamSession *)(uintptr_t)handle;
+    size_t samples = shazam_session_sample_count(session);
+    return (jint)((samples * 1000u) / SHAZAM_SAMPLE_RATE);
+}
+
+JNIEXPORT jint JNICALL Java_app_nativespotify_NativeCore_shazamSessionPeakCount(JNIEnv *env, jobject self,
+                                                                                jlong handle) {
+    (void)env;
+    (void)self;
+
+    if (handle == 0) {
+        return 0;
+    }
+
+    const ShazamSession *session = (const ShazamSession *)(uintptr_t)handle;
+    return (jint)shazam_session_peak_count(session);
+}
+
+JNIEXPORT jstring JNICALL Java_app_nativespotify_NativeCore_shazamSessionSignature(JNIEnv *env, jobject self,
+                                                                                   jlong handle,
+                                                                                   jint max_window_ms) {
+    (void)self;
+
+    if (handle == 0) {
+        return NULL;
+    }
+
+    const ShazamSession *session = (const ShazamSession *)(uintptr_t)handle;
+    unsigned sample_ms = 0;
+    unsigned window = max_window_ms > 0 ? (unsigned)max_window_ms : 0u;
+    char *uri = shazam_session_signature_uri(session, window, &sample_ms);
+
+    if (!uri) {
+        return NULL;
+    }
+
+    size_t uri_len = strlen(uri);
+    char *packed = malloc(uri_len + 24u);
+
+    if (!packed) {
+        free(uri);
+        return NULL;
+    }
+
+    snprintf(packed, uri_len + 24u, "%u|%s", sample_ms, uri);
+    free(uri);
+
+    jstring result = (*env)->NewStringUTF(env, packed);
+    free(packed);
+    return result;
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_shazamSessionDestroy(JNIEnv *env, jobject self,
+                                                                              jlong handle) {
+    (void)env;
+    (void)self;
+
+    if (handle == 0) {
+        return;
+    }
+
+    shazam_session_destroy((ShazamSession *)(uintptr_t)handle);
 }

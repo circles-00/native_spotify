@@ -277,5 +277,9 @@ bool item_browse_request(const CatalogItem *item, BrowseRequest *request) {
     copy_utf8(request->title, sizeof(request->title), item->title);
     copy_utf8(request->artwork, sizeof(request->artwork), item->artwork);
 
+    if (item->kind == ITEM_PLAYLIST) {
+        copy_utf8(request->owner_id, sizeof(request->owner_id), item->owner_id);
+    }
+
     return true;
 }

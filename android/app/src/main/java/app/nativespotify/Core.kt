@@ -56,6 +56,12 @@ internal object NativeCore {
     external fun recPinHome(title: String): Boolean
     external fun recSavePlaylist(name: String): Boolean
     external fun shazamSignature(pcm: ShortArray): String?
+    external fun shazamSessionCreate(sampleRate: Int, inputGain: Float): Long
+    external fun shazamSessionFeed(handle: Long, pcm: ShortArray, count: Int): Float
+    external fun shazamSessionSampleMs(handle: Long): Int
+    external fun shazamSessionPeakCount(handle: Long): Int
+    external fun shazamSessionSignature(handle: Long, maxWindowMs: Int): String?
+    external fun shazamSessionDestroy(handle: Long)
     external fun setSearchRadio(enabled: Boolean): Boolean
     external fun setRecProvider(choice: Int): Boolean
     external fun play(item: String): Boolean
@@ -75,6 +81,11 @@ internal object NativeCore {
     external fun friendsRefresh()
     external fun friendsLogout()
     external fun friendsPlay(index: Int): Boolean
+    external fun creditsOpen(item: String): Boolean
+    external fun creditsRetry()
+    external fun creditsLogin()
+    external fun creditsCancelLogin()
+    external fun creditsClose()
     external fun playCollection(): Boolean
     external fun playList(): Boolean
     external fun playPopular(index: Int): Boolean
@@ -253,6 +264,31 @@ internal data class FriendsInfo(
     val items: List<FriendActivityInfo> = emptyList(),
 )
 
+internal data class CreditArtistInfo(
+    val name: String = "",
+    val artistId: String = "",
+    val subroles: String = "",
+)
+
+internal data class CreditRoleInfo(
+    val title: String = "",
+    val artists: List<CreditArtistInfo> = emptyList(),
+)
+
+internal data class TrackCreditsInfo(
+    val state: Int = BuildConfig.CREDITS_IDLE,
+    val revision: Int = 0,
+    val available: Boolean = false,
+    val signingIn: Boolean = false,
+    val trackId: String = "",
+    val trackTitle: String = "",
+    val trackArtist: String = "",
+    val trackArtwork: String = "",
+    val error: String = "",
+    val roles: List<CreditRoleInfo> = emptyList(),
+    val sources: List<String> = emptyList(),
+)
+
 internal data class CoreProfile(
     val id: String = "", val name: String = "", val artwork: String = "", val loaded: Boolean = false,
 )
@@ -290,6 +326,7 @@ internal data class CoreState(
     val recentPermissionRequired: Boolean = false,
     val dailyMixes: List<Item> = emptyList(), val discoverMixes: List<Item> = emptyList(),
     val suggestedPlaylists: List<Item> = emptyList(), val recommendedTracks: List<Item> = emptyList(),
+    val homeRefreshMask: Int = 0,
     val customHome: List<Item> = emptyList(),
     val recPreview: RecPreviewInfo = RecPreviewInfo(),
     val recSeedBrowser: RecSeedBrowserInfo = RecSeedBrowserInfo(),
@@ -301,6 +338,7 @@ internal data class CoreState(
     val artistLikedCount: Int = 0, val artistLikesReady: Boolean = false, val artistLikesFailed: Boolean = false,
     val playback: PlaybackInfo = PlaybackInfo(), val queue: QueueInfo = QueueInfo(), val lyrics: LyricsInfo = LyricsInfo(),
     val friends: FriendsInfo = FriendsInfo(),
+    val credits: TrackCreditsInfo = TrackCreditsInfo(),
     val engine: Int = 0, val engineMessage: String = "", val setupRevision: Int = 0,
     val devices: DevicesInfo = DevicesInfo(),
 )
@@ -377,6 +415,37 @@ private fun JSONObject.friends(): FriendsInfo = FriendsInfo(
     },
 )
 
+private fun JSONObject.credits(): TrackCreditsInfo {
+    val sourcesArray = optJSONArray("sources")
+    val sources = (0 until (sourcesArray?.length() ?: 0))
+        .mapNotNull { sourcesArray?.optString(it)?.takeIf(String::isNotEmpty) }
+
+    return TrackCreditsInfo(
+        state = optInt("state", BuildConfig.CREDITS_IDLE),
+        revision = optInt("revision"),
+        available = optBoolean("available"),
+        signingIn = optBoolean("signingIn"),
+        trackId = optString("trackId"),
+        trackTitle = optString("trackTitle"),
+        trackArtist = optString("trackArtist"),
+        trackArtwork = optString("trackArtwork"),
+        error = optString("error"),
+        roles = optJSONArray("roles").objects().map { role ->
+            CreditRoleInfo(
+                title = role.optString("title"),
+                artists = role.optJSONArray("artists").objects().map { artist ->
+                    CreditArtistInfo(
+                        name = artist.optString("name"),
+                        artistId = artist.optString("artistId"),
+                        subroles = artist.optString("subroles"),
+                    )
+                },
+            )
+        },
+        sources = sources,
+    )
+}
+
 internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
     val root = JSONObject(json)
     val queue = root.optJSONObject("queue") ?: JSONObject()
@@ -410,6 +479,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         discoverMixes = root.items("discoverMixes"),
         suggestedPlaylists = root.items("suggestedPlaylists"),
         recommendedTracks = root.items("recommendedTracks"),
+        homeRefreshMask = root.optInt("homeRefreshMask"),
         customHome = root.items("customHome"),
         recPreview = root.optJSONObject("recPreview")?.let { rp ->
             RecPreviewInfo(
@@ -491,6 +561,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
             wordSynced = lyrics.optBoolean("wordSynced"),
         ),
         friends = root.optJSONObject("friends")?.friends() ?: FriendsInfo(),
+        credits = root.optJSONObject("credits")?.credits() ?: TrackCreditsInfo(),
         engine = root.optInt("engine"),
         engineMessage = root.optString("engineMessage"),
         setupRevision = root.optInt("setupRevision"),
@@ -634,6 +705,11 @@ internal object Core {
     fun friendsRefresh() = send { NativeCore.friendsRefresh() }
     fun friendsLogout() = send { NativeCore.friendsLogout() }
     fun friendsPlay(index: Int) = send { NativeCore.friendsPlay(index) }
+    fun creditsOpen(item: Item) = send { NativeCore.creditsOpen(item.json) }
+    fun creditsRetry() = send { NativeCore.creditsRetry() }
+    fun creditsLogin() = send { NativeCore.creditsLogin() }
+    fun creditsCancelLogin() = send { NativeCore.creditsCancelLogin() }
+    fun creditsClose() = send { NativeCore.creditsClose() }
     fun playCollection() = send { NativeCore.playCollection() }
     fun playList() = send { NativeCore.playList() }
     fun playPopular(index: Int) = send { NativeCore.playPopular(index) }

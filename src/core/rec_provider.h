@@ -49,6 +49,7 @@ extern const RecProvider rec_provider_station;
 
 const char *rec_provider_choice_name(RecProviderChoice choice);
 RecProviderChoice rec_provider_choice_parse(const char *name);
+bool rec_provider_allows_bridge(RecProviderChoice choice);
 
 // NOTE: Picks the provider for spotify->rec_provider and falls back to the crawl when the preferred
 // provider fails or returns too few tracks.

@@ -54,6 +54,7 @@ typedef enum {
     ICON_MINI_PLAYER,
     ICON_MUTE,
     ICON_MIX_BUILDER,
+    ICON_INFO,
     ICON_SONG
 } Icon;
 

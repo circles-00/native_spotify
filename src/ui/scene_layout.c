@@ -7,6 +7,7 @@
 #include "settings_scene.h"
 #include "builder_scene.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -22,22 +23,108 @@ static unsigned utf8_codepoints(const char *text) {
     return count;
 }
 
-static Rect playing_on_rect(const View *view, float right, float left, float center_y) {
-    bool other = view->authenticated && view->playback.has_device && view->playback.device[0] &&
-                 strcmp(view->playback.device_id, view->engine_device_id) != 0;
+static bool playing_on_visible(const View *view) {
+    return view->authenticated && view->playback.has_device && view->playback.device[0] &&
+           strcmp(view->playback.device_id, view->engine_device_id) != 0;
+}
 
-    if (!other) {
+static Rect playing_on_rect(const Scene *scene, const View *view, float right, float left, float center_y) {
+    if (!playing_on_visible(view)) {
         return (Rect){0};
     }
 
-    float text_w = (float)utf8_codepoints(view->playback.device) * 7.0f + 64.0f;
-    float width = text_w < 96.0f ? 96.0f : text_w > 230.0f ? 230.0f : text_w;
+    float text_w = scene->playing_on_text_measured &&
+                           strcmp(scene->playing_on_measured_device, view->playback.device) == 0
+                       ? scene->playing_on_text_w
+                       : (float)utf8_codepoints(view->playback.device) * 6.5f;
+    float width = ceilf(text_w) + 47.0f;
+
+    if (width < 56.0f) {
+        width = 56.0f;
+    }
+
+    if (width > 230.0f) {
+        width = 230.0f;
+    }
 
     if (right - left - width - 12.0f < 46.0f + 220.0f) {
         return (Rect){0};
     }
 
     return (Rect){right - width, center_y - 15.0f, width, 30.0f};
+}
+
+static void layout_header(Scene *scene, const View *view) {
+    float width = scene->width;
+    float rail = scene->sidebar.w;
+    float header_h = 38.0f;
+    float center_y = scene->header.h * 0.5f;
+    float header_y = center_y - header_h * 0.5f;
+    float home_gap = 8.0f;
+    float min_left = rail + 97.0f;
+    Rect avatar = {width - scene->caption_width - 40.0f, center_y - 16.0f, 32, 32};
+    Rect friends = {avatar.x - 40.0f, center_y - 16.0f, 32, 32};
+    float max_right = friends.x - 12.0f;
+    Rect playing_on = playing_on_rect(scene, view, max_right, min_left, center_y);
+
+    if (playing_on.w > 0) {
+        max_right = playing_on.x - 12.0f;
+    }
+
+    float available = max_right - min_left;
+    float search_w = 380.0f;
+
+    if (header_h + home_gap + search_w > available) {
+        search_w = available - header_h - home_gap;
+    }
+
+    if (search_w < 140.0f) {
+        search_w = 140.0f;
+    }
+
+    float search_x = (float)(int)(rail + (width - rail - scene->caption_width - search_w) * 0.5f + 0.5f);
+
+    if (search_x - home_gap - header_h < min_left) {
+        search_x = min_left + header_h + home_gap;
+    }
+
+    if (search_x + search_w > max_right) {
+        search_x = max_right - search_w;
+    }
+
+    Rect top_home = {search_x - home_gap - header_h, header_y, header_h, header_h};
+    scene->search = (Rect){search_x, header_y, search_w, header_h};
+
+    scene_set_hit(scene, HIT_TOP_HOME, top_home, true);
+    scene_set_hit(scene, HIT_BACK, (Rect){rail + 21, 11, 28, 28}, scene->history_index > 0);
+    scene_set_hit(scene, HIT_FORWARD, (Rect){rail + 57, 11, 28, 28},
+                  scene->history_index + 1 < scene->history_count);
+    scene_set_hit(scene, HIT_SEARCH, scene->search, true);
+    scene_set_hit(
+        scene, HIT_SEARCH_CLEAR,
+        (Rect){scene->search.x + scene->search.w - 30, scene->search.y + (scene->search.h - 24) / 2, 24, 24},
+        scene->query[0] != 0);
+    scene_set_hit(scene, HIT_FRIENDS, friends, true);
+    scene_set_hit(scene, HIT_PROFILE, avatar, true);
+    scene_set_hit(scene, HIT_PLAYING_ON, playing_on, playing_on.w > 0);
+}
+
+void scene_layout_playing_on(Scene *scene, const View *view, float measured) {
+    bool changed = !scene->playing_on_text_measured ||
+                   strcmp(scene->playing_on_measured_device, view->playback.device) != 0 ||
+                   fabsf(scene->playing_on_text_w - measured) > 0.25f;
+
+    scene->playing_on_text_w = measured;
+    scene->playing_on_text_measured = true;
+    copy_utf8(scene->playing_on_measured_device, sizeof(scene->playing_on_measured_device),
+              view->playback.device);
+
+    if (!changed) {
+        return;
+    }
+
+    layout_header(scene, view);
+    scene_layout_search_history(scene, view);
 }
 
 static float clamp_width(float value, float minimum, float maximum) {
@@ -64,7 +151,7 @@ static float panel_width(const Scene *scene, float width, float rail) {
 
 void scene_layout_notice(Scene *scene, float measured) {
     scene->notice_text_width = measured;
-    float available = scene->content.w - 48;
+    float available = scene->width - 48;
     float width = measured + 56;
     float height = 38;
 
@@ -73,8 +160,8 @@ void scene_layout_notice(Scene *scene, float measured) {
         height = 58;
     }
 
-    Rect notice = {scene->content.x + (scene->content.w - width) / 2,
-                   scene->content.y + scene->content.h - height - 16, width, height};
+    Rect notice = {(scene->width - width) * 0.5f, scene->content.y + scene->content.h - height - 16, width,
+                   height};
     scene_set_hit(scene, HIT_DISMISS_STATUS, notice, true);
 }
 
@@ -89,6 +176,8 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->playlist_picker_open = false;
         scene->add_song_open = false;
         scene->add_song_due = 0;
+        scene->credits_open = false;
+        scene->credits_scroll = (Scroll){0};
         scene->home_scroll = 0;
         scene->search_scroll = 0;
         scene->main_scroll = (Scroll){0};
@@ -123,6 +212,9 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->player_text_measured = false;
         scene->player_measured_title[0] = 0;
         scene->player_measured_artist[0] = 0;
+        scene->playing_on_text_w = 0;
+        scene->playing_on_text_measured = false;
+        scene->playing_on_measured_device[0] = 0;
     }
 
     if (scene->width != width || scene->height != height) {
@@ -173,44 +265,6 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     float bar_y = height - 78.0f * scene_chrome_reveal(scene);
     scene->player = (Rect){0, bar_y, width, 78};
 
-    float header_h = 38.0f;
-    float center_y = scene->header.h * 0.5f;
-    float header_y = center_y - header_h * 0.5f;
-    float home_gap = 8.0f;
-    float min_left = rail + 97.0f;
-    Rect avatar = {width - scene->caption_width - 40.0f, center_y - 16.0f, 32, 32};
-    Rect friends = {avatar.x - 40.0f, center_y - 16.0f, 32, 32};
-    float max_right = friends.x - 12.0f;
-    Rect playing_on = playing_on_rect(view, max_right, min_left, center_y);
-
-    if (playing_on.w > 0) {
-        max_right = playing_on.x - 12.0f;
-    }
-
-    float available = max_right - min_left;
-    float search_w = 380.0f;
-
-    if (header_h + home_gap + search_w > available) {
-        search_w = available - header_h - home_gap;
-    }
-
-    if (search_w < 140.0f) {
-        search_w = 140.0f;
-    }
-
-    float search_x = (float)(int)(rail + (width - rail - scene->caption_width - search_w) * 0.5f + 0.5f);
-
-    if (search_x - home_gap - header_h < min_left) {
-        search_x = min_left + header_h + home_gap;
-    }
-
-    if (search_x + search_w > max_right) {
-        search_x = max_right - search_w;
-    }
-
-    Rect top_home = {search_x - home_gap - header_h, header_y, header_h, header_h};
-    scene->search = (Rect){search_x, header_y, search_w, header_h};
-
     bool was_login = scene->login_screen;
     scene->intro_screen = view->loading_intro;
     scene->play_preparing = view->playback_preparing;
@@ -228,6 +282,22 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     if (scene->refreshing && scene->refresh_spin == 0.0f) {
         scene->refresh_spin = 0.01f;
     }
+
+    scene->home_refreshing =
+        !scene->home && scene->section == BROWSE_SETTINGS && view->home_refresh_mask != 0;
+
+    if (scene->home_refreshing) {
+        if (scene->home_refresh_spin == 0.0f) {
+            scene->home_refresh_spin = 0.01f;
+        }
+
+        if (!scene->animating) {
+            scene->last_ms = platform_milliseconds();
+        }
+
+        scene->animating = true;
+    }
+
     scene->login_screen = !scene->intro_screen && !view->authenticated;
 
     if (was_login && !scene->login_screen && !scene->intro_screen) {
@@ -288,18 +358,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         return;
     }
 
-    scene_set_hit(scene, HIT_TOP_HOME, top_home, true);
-    scene_set_hit(scene, HIT_BACK, (Rect){rail + 21, 11, 28, 28}, scene->history_index > 0);
-    scene_set_hit(scene, HIT_FORWARD, (Rect){rail + 57, 11, 28, 28},
-                  scene->history_index + 1 < scene->history_count);
-    scene_set_hit(scene, HIT_SEARCH, scene->search, true);
-    scene_set_hit(
-        scene, HIT_SEARCH_CLEAR,
-        (Rect){scene->search.x + scene->search.w - 30, scene->search.y + (scene->search.h - 24) / 2, 24, 24},
-        scene->query[0] != 0);
-    scene_set_hit(scene, HIT_FRIENDS, friends, true);
-    scene_set_hit(scene, HIT_PROFILE, avatar, true);
-    scene_set_hit(scene, HIT_PLAYING_ON, playing_on, playing_on.w > 0);
+    layout_header(scene, view);
 
     bool expanded = !scene->library_collapsed;
     scene_set_hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);

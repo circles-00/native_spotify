@@ -1,4 +1,5 @@
 #include "scene_layout_internal.h"
+#include "credits_dialog.h"
 
 #include <string.h>
 
@@ -199,6 +200,10 @@ static HitId hit_range(const Scene *scene, int first, int last, float x, float y
 }
 
 HitId scene_hit(const Scene *scene, float x, float y) {
+    if (scene->credits_open) {
+        return credits_dialog_hit(scene, x, y);
+    }
+
     if (scene->playlist_picker_open) {
         if (hit_contains(scene, HIT_PICKER_CLOSE, x, y)) {
             return HIT_PICKER_CLOSE;
@@ -265,9 +270,9 @@ HitId scene_hit(const Scene *scene, float x, float y) {
                                    scene_contains(scene->lyrics_controls, x, y);
 
         if (scene->panel != PANEL_NONE && !scene->setup_popup && !over_player_overlay &&
-            scene_contains(scene->side_panel, x, y) && i != HIT_PANEL_CLOSE && i != HIT_PANEL_QUEUE &&
-            i != HIT_PANEL_PREVIOUS && i != HIT_PANEL_PLAY && i != HIT_PANEL_NEXT && i != HIT_SCROLL_PANEL &&
-            i != HIT_TRANSFER && i != HIT_QUEUE_CLEAR && i != HIT_PANEL_RESIZE &&
+            scene_contains(scene->side_panel, x, y) && i != HIT_DISMISS_STATUS && i != HIT_PANEL_CLOSE &&
+            i != HIT_PANEL_QUEUE && i != HIT_PANEL_PREVIOUS && i != HIT_PANEL_PLAY && i != HIT_PANEL_NEXT &&
+            i != HIT_SCROLL_PANEL && i != HIT_TRANSFER && i != HIT_QUEUE_CLEAR && i != HIT_PANEL_RESIZE &&
             (i < HIT_DEVICE_FIRST || i > HIT_DEVICE_LAST) &&
             (i < HIT_QUEUE_ROW_FIRST || i > HIT_QUEUE_LIKE_LAST) &&
             (i < HIT_LYRICS_FULLSCREEN || i > HIT_LYRIC_LAST) &&

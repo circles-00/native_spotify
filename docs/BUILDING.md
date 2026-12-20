@@ -33,11 +33,12 @@ The Linux ZIP is not an AppImage or a fully static bundle. It targets Ubuntu
 22.04 x64 (glibc 2.35+) and compatible systems with these runtime dependencies:
 
 ```sh
-sudo apt-get install ca-certificates libx11-6 libxext6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
+sudo apt-get install ca-certificates libwayland-client0 libwayland-cursor0 libxkbcommon0 \
+  libx11-6 libxext6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
   libfontconfig1 libjpeg-turbo8 libpng16-16 libwebp7 libcurl4 libssl3 libglib2.0-0
 ```
 
-Package names vary by distribution. An X11/XWayland session is also needed. Windows packages use the static MSVC
+Package names vary by distribution. A Wayland or X11 session is required (Wayland is preferred automatically when `WAYLAND_DISPLAY` is set; override with `NATIVE_SPOTIFY_BACKEND=wayland` or `NATIVE_SPOTIFY_BACKEND=x11`). Windows packages use the static MSVC
 runtime and require Windows 10/11. Soloist is downloaded at runtime on both platforms.
 
 ## Windows
@@ -71,9 +72,9 @@ closes without network access or credentials. Unset it before normal use.
 On Debian/Ubuntu:
 
 ```sh
-sudo apt-get install build-essential cmake pkg-config libx11-dev libxext-dev libcairo2-dev \
-  libpango1.0-dev libfontconfig1-dev libjpeg-dev libpng-dev \
-  libcurl4-openssl-dev libssl-dev libglib2.0-dev
+sudo apt-get install build-essential cmake pkg-config libwayland-dev libxkbcommon-dev \
+  libx11-dev libxext-dev libcairo2-dev libpango1.0-dev libfontconfig1-dev \
+  libjpeg-dev libpng-dev libcurl4-openssl-dev libssl-dev libglib2.0-dev
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
@@ -82,7 +83,7 @@ cmake --build build --parallel
 ./build/native_spotify
 ```
 
-An X11 session or XWayland is required. Credentials are stored as owner-only
+A Wayland or X11 session is required (`ENABLE_WAYLAND=ON` by default when Wayland client libraries and `wayland-scanner` are present; Wayland protocol XMLs are bundled in `vendor/wayland-protocols/` so Ubuntu 22.04 and newer distributions build identically). Credentials are stored as owner-only
 (`0600`) files under `$XDG_CACHE_HOME/native-spotify/credentials`, so no keyring
 is required. `libwebp-dev` is optional and enables WebP decoding when available.
 

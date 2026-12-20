@@ -1,5 +1,6 @@
 #include "app_session_internal.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static void lyrics_visible(bool visible, bool mini) {
@@ -143,6 +144,137 @@ bool app_friends_play(unsigned index) {
     platform_unlock();
 
     return ok && app_play_track(&item);
+}
+
+bool app_credits_open(const CatalogItem *track) {
+    if (!track || track->kind != ITEM_TRACK || !spotify_id_valid(track->id)) {
+        return false;
+    }
+
+    bool cached = false;
+
+    platform_lock();
+
+    if (app_state.view.credits.state == CREDITS_READY &&
+        !strcmp(app_state.view.credits.track_id, track->id)) {
+        cached = true;
+    } else {
+        unsigned next_rev = app_state.view.credits.revision + 1;
+        app_state.view.credits = (TrackCredits){
+            .state = credits_available() ? CREDITS_LOADING : CREDITS_ERROR,
+            .revision = next_rev,
+            .available = credits_available(),
+        };
+        copy_utf8(app_state.view.credits.track_id, sizeof(app_state.view.credits.track_id), track->id);
+        copy_utf8(app_state.view.credits.track_title, sizeof(app_state.view.credits.track_title),
+                  track->title);
+        copy_utf8(app_state.view.credits.track_artist, sizeof(app_state.view.credits.track_artist),
+                  track->detail);
+        copy_utf8(app_state.view.credits.track_artwork, sizeof(app_state.view.credits.track_artwork),
+                  track->artwork);
+
+        if (!credits_available()) {
+            snprintf(app_state.view.credits.error, sizeof(app_state.view.credits.error),
+                     "Song credits require the Spotify bridge, which is not enabled in this build.");
+        }
+    }
+
+    platform_unlock();
+
+    if (!cached && credits_available()) {
+        app_submit((Job){.action = ACTION_CREDITS_FETCH, .item = *track});
+    }
+
+    app_wake();
+    return true;
+}
+
+void app_credits_retry(void) {
+    CatalogItem track = {.kind = ITEM_TRACK};
+
+    platform_lock();
+
+    if (!credits_available() || !spotify_id_valid(app_state.view.credits.track_id)) {
+        platform_unlock();
+        return;
+    }
+
+    copy_utf8(track.id, sizeof(track.id), app_state.view.credits.track_id);
+    copy_utf8(track.title, sizeof(track.title), app_state.view.credits.track_title);
+    copy_utf8(track.detail, sizeof(track.detail), app_state.view.credits.track_artist);
+    copy_utf8(track.artwork, sizeof(track.artwork), app_state.view.credits.track_artwork);
+    app_state.view.credits.state = CREDITS_LOADING;
+    app_state.view.credits.signing_in = false;
+    app_state.view.credits.error[0] = '\0';
+    ++app_state.view.credits.revision;
+    platform_unlock();
+
+    app_submit((Job){.action = ACTION_CREDITS_FETCH, .item = track});
+    app_wake();
+}
+
+void app_credits_login(void) {
+    CatalogItem track = {.kind = ITEM_TRACK};
+
+    platform_lock();
+
+    if (!credits_available() || !spotify_id_valid(app_state.view.credits.track_id)) {
+        platform_unlock();
+        return;
+    }
+
+    copy_utf8(track.id, sizeof(track.id), app_state.view.credits.track_id);
+    copy_utf8(track.title, sizeof(track.title), app_state.view.credits.track_title);
+    copy_utf8(track.detail, sizeof(track.detail), app_state.view.credits.track_artist);
+    copy_utf8(track.artwork, sizeof(track.artwork), app_state.view.credits.track_artwork);
+    app_state.view.credits.state = CREDITS_LOADING;
+    app_state.view.credits.signing_in = true;
+    app_state.view.credits.error[0] = '\0';
+    ++app_state.view.credits.revision;
+    platform_unlock();
+
+    app_submit((Job){.action = ACTION_CREDITS_LOGIN, .item = track});
+    app_wake();
+}
+
+void app_credits_cancel_login(void) {
+    if (!credits_available()) {
+        return;
+    }
+
+    friends_cancel_login();
+
+    platform_lock();
+
+    if (app_state.view.credits.state == CREDITS_LOADING && app_state.view.credits.signing_in) {
+        app_state.view.credits.state = CREDITS_NEEDS_LOGIN;
+        app_state.view.credits.signing_in = false;
+        app_state.view.credits.error[0] = '\0';
+        ++app_state.view.credits.revision;
+    }
+
+    platform_unlock();
+    app_wake();
+}
+
+void app_credits_close(void) {
+    bool cancel_login = false;
+
+    platform_lock();
+
+    if (app_state.view.credits.state == CREDITS_LOADING && app_state.view.credits.signing_in) {
+        cancel_login = true;
+        app_state.view.credits.state = CREDITS_NEEDS_LOGIN;
+        app_state.view.credits.signing_in = false;
+        ++app_state.view.credits.revision;
+    }
+
+    platform_unlock();
+
+    if (cancel_login) {
+        friends_cancel_login();
+        app_wake();
+    }
 }
 
 int app_tick(bool visible) {

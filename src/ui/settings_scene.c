@@ -146,7 +146,7 @@ void settings_scene_layout(Scene *scene, const View *view) {
             Rect toggle = {card.x + card.w - 64, card.y + (card.h - 24) * 0.5f, 44, 24};
             scene->hits[row->id] = (Hit){toggle, visible};
         } else if (row->kind == ROW_ACTION) {
-            float btn_w = 112.0f;
+            float btn_w = 118.0f;
             Rect btn = {card.x + card.w - btn_w - 20.0f, card.y + (card.h - 32.0f) * 0.5f, btn_w, 32.0f};
             bool needs_session = row->id != HIT_SETTING_FRIENDS;
             scene->hits[row->id] = (Hit){btn, visible && (!needs_session || view->authenticated)};
@@ -275,12 +275,27 @@ static void action_text(const View *view, HitId id, const char **title, const ch
 
         *title = "Spotify sign-in";
         *subtitle = waiting     ? "Waiting for Spotify sign-in in your browser…"
-                    : connected ? "Connected: Spotify radio, Daily Mixes and Listening activity."
-                                : "Sign in for Spotify radio, Daily Mixes and Listening activity.";
+                    : connected ? "Connected: Spotify radio, Daily Mixes, Listening activity and credits."
+                                : "Sign in for Spotify radio, Daily Mixes, Listening activity and credits.";
         *button = waiting ? "Cancel" : connected ? "Disconnect" : "Connect";
         *primary = !connected && !waiting;
         return;
     }
+    }
+}
+
+static unsigned refresh_mask_for(HitId id) {
+    switch (id) {
+    case HIT_SETTING_REGEN_MIXES:
+        return HOME_CACHE_MIXES;
+    case HIT_SETTING_REGEN_PLAYLISTS:
+        return HOME_CACHE_PLAYLISTS;
+    case HIT_SETTING_REGEN_TRACKS:
+        return HOME_CACHE_TRACKS;
+    case HIT_SETTING_REGEN_ALL:
+        return HOME_CACHE_ALL;
+    default:
+        return 0;
     }
 }
 
@@ -293,7 +308,7 @@ static void draw_action(const Scene *scene, const View *view, Canvas *canvas, co
 
     action_text(view, row->id, &title, &subtitle, &button, &primary);
 
-    float width = text_width(card, 164);
+    float width = text_width(card, 170);
     float hover = scene->hover[row->id];
 
     draw_card(scene, canvas, card, row->id);
@@ -303,9 +318,35 @@ static void draw_action(const Scene *scene, const View *view, Canvas *canvas, co
     Rect btn = scene->hits[row->id].rect;
     Color fill = primary ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
                          : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
+    Color ink = primary ? DARK_BODY : DARK_TEXT;
     canvas->box(canvas->context, btn, btn.h * 0.5f, fill);
-    canvas->text(canvas->context, button, btn, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
-                 primary ? DARK_BODY : DARK_TEXT);
+
+    unsigned refresh_mask = refresh_mask_for(row->id);
+
+    if (refresh_mask) {
+        bool spinning = (view->home_refresh_mask & refresh_mask) == refresh_mask;
+        float angle = spinning ? scene->home_refresh_spin : 0.0f;
+        float icon_size = 14.0f;
+        float gap = 7.0f;
+        float text_w = canvas->measure_bold ? canvas->measure_bold(canvas->context, button, 12.0f)
+                       : canvas->measure    ? canvas->measure(canvas->context, button, 12.0f)
+                                            : 48.0f;
+        float content_w = icon_size + gap + text_w;
+        float start_x = btn.x + (btn.w - content_w) * 0.5f;
+
+        if (start_x < btn.x + 10.0f) {
+            start_x = btn.x + 10.0f;
+        }
+
+        Rect icon_rect = {start_x, btn.y + (btn.h - icon_size) * 0.5f, icon_size, icon_size};
+        Rect text_rect = {start_x + icon_size + gap, btn.y, btn.x + btn.w - (start_x + icon_size + gap) - 8.0f,
+                          btn.h};
+        canvas_refresh_icon(canvas, icon_rect, angle, ink);
+        canvas->text(canvas->context, button, text_rect, 12, TEXT_BOLD | TEXT_VCENTER, ink);
+        return;
+    }
+
+    canvas->text(canvas->context, button, btn, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER, ink);
 }
 
 void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {

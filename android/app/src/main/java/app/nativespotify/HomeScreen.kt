@@ -23,7 +23,6 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
@@ -99,7 +98,7 @@ private fun QuickTile(shortcut: Shortcut, modifier: Modifier, select: () -> Unit
         is Shortcut.Tab -> shortcut.title
     }
 
-    Row(modifier.height(56.dp).clip(RoundedCornerShape(6.dp)).background(Palette.tile).pressable(onClick = select),
+    Row(modifier.height(56.dp).pressable(onClick = select).clip(RoundedCornerShape(6.dp)).background(Palette.tile),
         verticalAlignment = Alignment.CenterVertically) {
         when (shortcut) {
             Shortcut.LikedSongs -> Cover("", Icons.Filled.Favorite, Modifier.size(56.dp), liked = true)
@@ -159,9 +158,9 @@ private fun MixtapeBanner(onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(top = 12.dp, bottom = 4.dp)
+            .pressable(label = "Create Mixtape", onClick = onClick)
             .clip(RoundedCornerShape(12.dp))
             .background(Brush.horizontalGradient(listOf(Palette.accentTint, Palette.selected)))
-            .pressable(label = "Create Mixtape", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -257,8 +256,13 @@ internal fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Daily mixes", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = { Core.regenerateHome() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh suggestions", tint = Palette.muted)
+                    IconButton(onClick = { Core.regenerateHome(1) }) {
+                        SpinningRefreshIcon(
+                            spinning = (core.homeRefreshMask and 1) != 0,
+                            tint = if ((core.homeRefreshMask and 1) != 0) Palette.accent else Palette.muted,
+                            contentDescription = "Refresh daily mixes",
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -271,7 +275,20 @@ internal fun HomeScreen(
 
         if (core.recommendedTracks.isNotEmpty()) {
             item {
-                ShelfHeading("Recommended songs", "Refresh") { Core.regenerateHome() }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Recommended songs", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = { Core.regenerateHome(4) }) {
+                        SpinningRefreshIcon(
+                            spinning = (core.homeRefreshMask and 4) != 0,
+                            tint = if ((core.homeRefreshMask and 4) != 0) Palette.accent else Palette.muted,
+                            contentDescription = "Refresh recommended songs",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
             }
             items(core.recommendedTracks.take(8), key = { "rec:${it.id}" }) { track ->
                 ItemRow(track, actions = actions.more) { Core.playHistory(it) }

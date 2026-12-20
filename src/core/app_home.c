@@ -50,7 +50,8 @@ static bool load_spotify_mixes(Spotify *spotify, CatalogItem *daily, unsigned *d
     *top_count = 0;
     *weekly_count = 0;
 
-    if (spotify->rec_provider == REC_PROVIDER_BUILTIN || !bridge_built() || !bridge_has_login()) {
+    if (!rec_provider_allows_bridge((RecProviderChoice)spotify->rec_provider) || !bridge_built() ||
+        !bridge_has_login()) {
         return false;
     }
 
@@ -243,9 +244,29 @@ static void build_discover_mixes(const CatalogItem *recent, unsigned recent_coun
     }
 }
 
+static void finish_home_refresh(unsigned session, unsigned mask) {
+    if (!mask) {
+        return;
+    }
+
+    platform_lock();
+
+    if (session == app_state.view.session_revision) {
+        app_state.view.home_refresh_mask &= ~mask;
+
+        if (!app_state.view.home_refresh_mask &&
+            !strcmp(app_state.view.status, "Regenerating Home suggestions…")) {
+            app_state.view.status[0] = 0;
+        }
+    }
+
+    platform_unlock();
+    app_wake();
+}
+
 static void populate_home_suggestions(Spotify *spotify, const Job *job, const CatalogItem *recent,
                                       unsigned recent_count, unsigned mask) {
-    if (!recent_count || !mask) {
+    if (!mask) {
         return;
     }
 
@@ -302,7 +323,7 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
     CatalogItem weekly[WEEKLY_PICK_LIMIT] = {0};
     unsigned weekly_count = 0;
 
-    if (mask & HOME_CACHE_MIXES) {
+    if (mask & (HOME_CACHE_MIXES | HOME_CACHE_PLAYLISTS)) {
         CatalogItem spotify_daily[HOME_SUGGESTION_LIMIT];
         CatalogItem spotify_top[HOME_SUGGESTION_LIMIT];
         unsigned spotify_daily_count = 0;
@@ -310,17 +331,19 @@ static void populate_home_suggestions(Spotify *spotify, const Job *job, const Ca
 
         if (load_spotify_mixes(spotify, spotify_daily, &spotify_daily_count, spotify_top, &spotify_top_count,
                                weekly, &weekly_count)) {
-            mix_count = spotify_daily_count;
-            memcpy(mixes, spotify_daily, mix_count * sizeof(*mixes));
-            discover_count = spotify_top_count;
-            memcpy(discover, spotify_top, discover_count * sizeof(*discover));
-        } else {
+            if (mask & HOME_CACHE_MIXES) {
+                mix_count = spotify_daily_count;
+                memcpy(mixes, spotify_daily, mix_count * sizeof(*mixes));
+                discover_count = spotify_top_count;
+                memcpy(discover, spotify_top, discover_count * sizeof(*discover));
+            }
+        } else if ((mask & HOME_CACHE_MIXES) && recent_count > 0) {
             build_daily_mixes(recent, recent_count, mixes, &mix_count);
             build_discover_mixes(recent, recent_count, mixes, mix_count, discover, &discover_count);
         }
     }
 
-    if (mask & (HOME_CACHE_PLAYLISTS | HOME_CACHE_TRACKS)) {
+    if (recent_count > 0 && (mask & (HOME_CACHE_PLAYLISTS | HOME_CACHE_TRACKS))) {
         CatalogItem fresh_playlists[HOME_SUGGESTION_LIMIT];
         CatalogItem fresh_tracks[HOME_SUGGESTION_LIMIT];
         unsigned fresh_playlist_count = 0;
@@ -443,7 +466,12 @@ void content_handle_home(Spotify *spotify, const Job *job) {
 
     platform_unlock();
 
-    unsigned regen_mask = force_mask ? force_mask : (!cache_hit ? HOME_CACHE_ALL : 0);
+    bool wants_spotify_mixes = rec_provider_allows_bridge((RecProviderChoice)spotify->rec_provider) &&
+                               bridge_built() && bridge_has_login();
+    bool stale_mix_source =
+        cache_hit && cached_mix_count > 0 && ((cached_mixes[0].kind == ITEM_PLAYLIST) != wants_spotify_mixes);
+    unsigned regen_mask =
+        force_mask ? force_mask : (!cache_hit ? HOME_CACHE_ALL : (stale_mix_source ? HOME_CACHE_MIXES : 0));
 
     if (!need_profile) {
         platform_lock();
@@ -457,10 +485,11 @@ void content_handle_home(Spotify *spotify, const Job *job) {
         app_wake();
         app_save_startup_cache();
 
-        if (regen_mask && ok && page.count > 0) {
-            populate_home_suggestions(spotify, job, page.items, page.count, regen_mask);
+        if (regen_mask && ((ok && page.count > 0) || (regen_mask & HOME_CACHE_MIXES))) {
+            populate_home_suggestions(spotify, job, ok ? page.items : NULL, ok ? page.count : 0, regen_mask);
         }
 
+        finish_home_refresh(job->session, force_mask | regen_mask);
         return;
     }
 
@@ -478,10 +507,11 @@ void content_handle_home(Spotify *spotify, const Job *job) {
         app_wake();
         app_save_startup_cache();
 
-        if (regen_mask && ok && page.count > 0) {
-            populate_home_suggestions(spotify, job, page.items, page.count, regen_mask);
+        if (regen_mask && ((ok && page.count > 0) || (regen_mask & HOME_CACHE_MIXES))) {
+            populate_home_suggestions(spotify, job, ok ? page.items : NULL, ok ? page.count : 0, regen_mask);
         }
 
+        finish_home_refresh(job->session, force_mask | regen_mask);
         return;
     }
 
@@ -500,7 +530,9 @@ void content_handle_home(Spotify *spotify, const Job *job) {
     app_wake();
     app_save_startup_cache();
 
-    if (regen_mask && ok && page.count > 0) {
-        populate_home_suggestions(spotify, job, page.items, page.count, regen_mask);
+    if (regen_mask && ((ok && page.count > 0) || (regen_mask & HOME_CACHE_MIXES))) {
+        populate_home_suggestions(spotify, job, ok ? page.items : NULL, ok ? page.count : 0, regen_mask);
     }
+
+    finish_home_refresh(job->session, force_mask | regen_mask);
 }

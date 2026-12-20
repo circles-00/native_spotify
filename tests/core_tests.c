@@ -1,4 +1,5 @@
 #include "core.h"
+#include "credits.h"
 #include "platform.h"
 
 #include <stdio.h>
@@ -313,8 +314,8 @@ static void test_recommendation_engine(void) {
     unsigned pool_count = 0;
 
     CatalogItem t1 = make_rec_track("rec0000000000000000001", "Midnight Echo", "Artist A", 80, false, true);
-    CatalogItem t1_remaster =
-        make_rec_track("rec0000000000000000002", "Midnight Echo (2024 Remaster)", "Artist A", 75, false, false);
+    CatalogItem t1_remaster = make_rec_track("rec0000000000000000002", "Midnight Echo (2024 Remaster)",
+                                             "Artist A", 75, false, false);
     CatalogItem t2 = make_rec_track("rec0000000000000000003", "Velvet Sky", "Artist A", 70, false, false);
     CatalogItem t3 = make_rec_track("rec0000000000000000004", "Neon Drift", "Artist B", 30, false, false);
     CatalogItem t4 = make_rec_track("rec0000000000000000005", "Loud Night", "Artist C", 85, true, false);
@@ -485,6 +486,19 @@ static void test_recommendation_providers(void) {
     CHECK(rec_provider_choice_parse(NULL) == REC_PROVIDER_AUTO);
     CHECK(!strcmp(rec_provider_choice_name(REC_PROVIDER_SPOTIFY), "spotify"));
     CHECK(!strcmp(rec_provider_choice_name((RecProviderChoice)9), "auto"));
+    CHECK(rec_provider_allows_bridge(REC_PROVIDER_AUTO));
+    CHECK(!rec_provider_allows_bridge(REC_PROVIDER_BUILTIN));
+    CHECK(rec_provider_allows_bridge(REC_PROVIDER_SPOTIFY));
+
+    CatalogItem spotify_mix = {
+        .kind = ITEM_PLAYLIST,
+        .id = "37i9dQZF1E38NrvjC0wEqj",
+        .title = "Daily Mix 2",
+        .owner_id = "spotify",
+    };
+    BrowseRequest mix_req = {0};
+    CHECK(item_browse_request(&spotify_mix, &mix_req));
+    CHECK(mix_req.kind == BROWSE_PLAYLIST_TRACKS && !strcmp(mix_req.owner_id, "spotify"));
 
     RecRequest request = {.seed_bit_base = 2};
     CHECK(rec_seed_bit(&request, 0) == (1u << 2) && rec_seed_bit(&request, 40) == (1u << 15));
@@ -626,6 +640,118 @@ static void test_friends_activity(void) {
     CHECK(!strcmp(age, "3 d"));
 }
 
+static void test_song_credits(void) {
+    const char *sample = "{"
+                         "\"trackUri\":\"spotify:track:1111111111111111111111\","
+                         "\"trackTitle\":\"Midnight Signal\","
+                         "\"roleCredits\":["
+                         "{"
+                         "\"roleTitle\":\"Performers\","
+                         "\"artists\":["
+                         "{\"uri\":\"spotify:artist:aaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"Daft Band\","
+                         "\"subroles\":[\"main artist\",\"vocals\"]},"
+                         "{\"uri\":\"spotify:artist:aaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"Daft Band\","
+                         "\"subroles\":[\"synthesizer\"]}"
+                         "]"
+                         "},"
+                         "{"
+                         "\"roleTitle\":\"Writers\","
+                         "\"artists\":["
+                         "{\"creatorUri\":\"spotify:artist:bbbbbbbbbbbbbbbbbbbbbb\",\"name\":\"Alex Writer\","
+                         "\"subroles\":[\"composer\",\"lyricist\",\"writer\"]},"
+                         "{\"name\":\"Unlinked Co-Writer\",\"subroles\":[\"lyricist\"]}"
+                         "]"
+                         "},"
+                         "{"
+                         "\"roleTitle\":\"Producers\","
+                         "\"artists\":[{\"id\":\"cccccccccccccccccccccc\",\"name\":\"Sam "
+                         "Producer\",\"subroles\":[\"producer\"]}]"
+                         "},"
+                         "{"
+                         "\"roleTitle\":\"Mixing\","
+                         "\"artists\":[{\"name\":\"Pat Mixer\",\"subroles\":[]}]"
+                         "}"
+                         "],"
+                         "\"sourceNames\":[\"Orbit Records\",\"Orbit Records\",\"Universal Music\"]"
+                         "}";
+
+    TrackCredits credits = {.available = true};
+    copy_utf8(credits.track_id, sizeof(credits.track_id), "1111111111111111111111");
+    CHECK(credits_parse(sample, strlen(sample), &credits));
+    CHECK(credits.state == CREDITS_READY);
+    CHECK(credits.available);
+    CHECK(credits.revision == 1);
+    CHECK(!strcmp(credits.track_title, "Midnight Signal"));
+    CHECK(credits.role_count == 4);
+
+    CHECK(!strcmp(credits.roles[0].title, "Performed by"));
+    CHECK(credits.roles[0].artist_count == 1);
+    CHECK(!strcmp(credits.roles[0].artists[0].name, "Daft Band"));
+    CHECK(!strcmp(credits.roles[0].artists[0].artist_id, "aaaaaaaaaaaaaaaaaaaaaa"));
+    CHECK(!strcmp(credits.roles[0].artists[0].subroles, "Vocals, Synthesizer"));
+
+    CHECK(!strcmp(credits.roles[1].title, "Written by"));
+    CHECK(credits.roles[1].artist_count == 2);
+    CHECK(!strcmp(credits.roles[1].artists[0].artist_id, "bbbbbbbbbbbbbbbbbbbbbb"));
+    CHECK(!strcmp(credits.roles[1].artists[0].subroles, "Composer, Lyricist"));
+    CHECK(!strcmp(credits.roles[1].artists[1].name, "Unlinked Co-Writer"));
+    CHECK(credits.roles[1].artists[1].artist_id[0] == '\0');
+
+    CHECK(!strcmp(credits.roles[2].title, "Produced by"));
+    CHECK(credits.roles[2].artist_count == 1);
+    CHECK(!strcmp(credits.roles[2].artists[0].artist_id, "cccccccccccccccccccccc"));
+    CHECK(credits.roles[2].artists[0].subroles[0] == '\0');
+
+    CHECK(!strcmp(credits.roles[3].title, "Mixing"));
+    CHECK(credits.source_count == 2);
+    CHECK(!strcmp(credits.sources[0], "Orbit Records"));
+    CHECK(!strcmp(credits.sources[1], "Universal Music"));
+
+    CatalogItem linked = {0};
+    CHECK(credits_artist_item(&credits.roles[0].artists[0], &linked));
+    CHECK(linked.kind == ITEM_ARTIST);
+    CHECK(!strcmp(linked.id, "aaaaaaaaaaaaaaaaaaaaaa"));
+    CHECK(!strcmp(linked.title, "Daft Band"));
+    CHECK(!credits_artist_item(&credits.roles[1].artists[1], &linked));
+
+    const char *alt = "{\"trackName\":\"Fallback Song\",\"roles\":[{\"title\":\"Written by\","
+                      "\"artists\":[{\"name\":\"Solo Writer\"}]}],\"source\":\"Indie Label\"}";
+    TrackCredits alt_credits = {0};
+    CHECK(credits_parse(alt, strlen(alt), &alt_credits));
+    CHECK(!strcmp(alt_credits.track_title, "Fallback Song"));
+    CHECK(alt_credits.role_count == 1);
+    CHECK(!strcmp(alt_credits.roles[0].artists[0].name, "Solo Writer"));
+    CHECK(alt_credits.source_count == 1);
+    CHECK(!strcmp(alt_credits.sources[0], "Indie Label"));
+
+    CHECK(!credits_parse("not-json", 8, &alt_credits));
+    CHECK(!credits_parse("[]", 2, &alt_credits));
+
+    const char *bridge_tracks_json =
+        "{\"tracks\":["
+        "{\"id\":\"4cOdK2wGLETKBW3PvgPWqT\",\"title\":\"Never Gonna Give You Up\","
+        "\"artist\":\"Rick Astley\",\"artist_id\":\"0gxyHStUsqpMadRV0Di1Qt\","
+        "\"guests\":\"Guest One\",\"album\":\"Whenever You Need Somebody\","
+        "\"album_id\":\"5Z9iiGl2FcIfa3BMiv6OIw\","
+        "\"artwork\":\"https://i.scdn.co/image/ab67616d0000b2735755e164993798e0c9ef7d7a\","
+        "\"release_date\":\"1987-11-12\",\"duration_ms\":213573,\"explicit\":false,"
+        "\"track_number\":1,\"disc_number\":1,\"popularity\":78},"
+        "{\"id\":\"bad\",\"title\":\"Skip\"}"
+        "]}";
+    CatalogItem parsed_tracks[4] = {0};
+    unsigned parsed_count = bridge_parse_tracks(bridge_tracks_json, parsed_tracks, 4);
+    CHECK(parsed_count == 1);
+    CHECK(parsed_tracks[0].kind == ITEM_TRACK && parsed_tracks[0].playable);
+    CHECK(!strcmp(parsed_tracks[0].id, "4cOdK2wGLETKBW3PvgPWqT"));
+    CHECK(!strcmp(parsed_tracks[0].title, "Never Gonna Give You Up"));
+    CHECK(!strcmp(parsed_tracks[0].detail, "Rick Astley"));
+    CHECK(!strcmp(parsed_tracks[0].guest_artists, "Guest One"));
+    CHECK(!strcmp(parsed_tracks[0].artist_id, "0gxyHStUsqpMadRV0Di1Qt"));
+    CHECK(!strcmp(parsed_tracks[0].album_id, "5Z9iiGl2FcIfa3BMiv6OIw"));
+    CHECK(parsed_tracks[0].duration_known && parsed_tracks[0].duration_ms == 213573);
+    CHECK(parsed_tracks[0].popularity == 78);
+}
+
 #ifndef _WIN32
 static unsigned directory_entries(const char *path) {
     DIR *directory = opendir(path);
@@ -693,6 +819,7 @@ int main(void) {
     test_recommendation_song_limits();
     test_recommendation_providers();
     test_friends_activity();
+    test_song_credits();
     CHECK(platform_init());
 
     test_encoding();

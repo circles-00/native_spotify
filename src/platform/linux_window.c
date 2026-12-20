@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "linux_backend_internal.h"
 #include "linux_window_internal.h"
 #include "app.h"
 #include "app_name.h"
@@ -97,14 +98,14 @@ static void draw(NativeWindow *window) {
     XFlush(window->display);
 }
 
-void ui_wake(void) {
+void linux_x11_wake(void) {
     if (notifications[1] >= 0) {
         ssize_t count = write(notifications[1], "!", 1);
         (void)count;
     }
 }
 
-void ui_paste_engine_key(void) {
+void linux_x11_paste_engine_key(void) {
     if (!active_window) {
         return;
     }
@@ -114,7 +115,7 @@ void ui_paste_engine_key(void) {
     XFlush(active_window->display);
 }
 
-int ui_run(bool smoke_test) {
+int linux_x11_run(bool smoke_test) {
     setlocale(LC_CTYPE, "");
     XSetLocaleModifiers("");
     linux_load_font();

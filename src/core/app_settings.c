@@ -368,12 +368,19 @@ bool app_set_rec_provider(int choice) {
     }
 
     platform_lock();
-    bool changed = app_state.view.settings.rec_provider != choice;
+    RecProviderChoice previous = (RecProviderChoice)app_state.view.settings.rec_provider;
+    bool changed = previous != (RecProviderChoice)choice;
+    bool authenticated = app_state.view.authenticated;
     app_state.view.settings.rec_provider = choice;
     app_save_settings_locked();
     platform_unlock();
 
     if (changed) {
+        if (authenticated &&
+            rec_provider_allows_bridge(previous) != rec_provider_allows_bridge((RecProviderChoice)choice)) {
+            app_regenerate_home_suggestions(HOME_CACHE_MIXES | HOME_CACHE_PLAYLISTS);
+        }
+
         app_wake();
     }
 

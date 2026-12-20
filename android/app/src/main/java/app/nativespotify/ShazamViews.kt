@@ -295,9 +295,9 @@ internal fun ShazamLibraryView(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .pressable(onClick = { onOpen(match) })
                         .clip(RoundedCornerShape(10.dp))
                         .background(Palette.tile)
-                        .pressable(onClick = { onOpen(match) })
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,4 +1,5 @@
 #include "scene_actions_internal.h"
+#include "credits_dialog.h"
 #include "search_scene.h"
 
 #include <string.h>
@@ -140,6 +141,9 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
         return;
     case CTX_LINK:
         app_open_item_link(&item);
+        return;
+    case CTX_CREDITS:
+        credits_dialog_open(scene, &item);
         return;
     case CTX_PROFILE:
         scene_open_section(scene, BROWSE_PROFILE_PLAYLISTS);

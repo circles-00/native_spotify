@@ -19,6 +19,8 @@
 #define SCENE_HISTORY_LIMIT 24
 #define HISTORY_ROW_HEIGHT 50.0f
 #define DESKTOP_SEARCH_HISTORY_LIMIT 5
+#define CONTEXT_MENU_LIMIT 8
+#define CREDITS_HIT_LIMIT 48
 
 #define LIBRARY_COLLAPSED_WIDTH 72.0f
 #define LIBRARY_MIN_WIDTH 190.0f
@@ -95,7 +97,7 @@ typedef enum {
     HIT_POPULAR_FIRST,
     HIT_POPULAR_LAST = HIT_POPULAR_FIRST + 9,
     HIT_CTX_FIRST,
-    HIT_CTX_LAST = HIT_CTX_FIRST + 5,
+    HIT_CTX_LAST = HIT_CTX_FIRST + CONTEXT_MENU_LIMIT - 1,
     HIT_OPEN,
     HIT_LINK,
     HIT_TRANSFER,
@@ -177,6 +179,11 @@ typedef enum {
     HIT_ADD_SONG_SEARCH,
     HIT_ADD_SONG_ROW_FIRST,
     HIT_ADD_SONG_ROW_LAST = HIT_ADD_SONG_ROW_FIRST + 6,
+    HIT_CREDITS_CLOSE,
+    HIT_CREDITS_ACTION,
+    HIT_CREDITS_SCROLL,
+    HIT_CREDITS_ARTIST_FIRST,
+    HIT_CREDITS_ARTIST_LAST = HIT_CREDITS_ARTIST_FIRST + CREDITS_HIT_LIMIT - 1,
     HIT_SORT_INDEX,
     HIT_SORT_TITLE,
     HIT_SORT_ALBUM,
@@ -273,7 +280,8 @@ typedef enum {
     CTX_PLAYLIST_EDIT,
     CTX_PLAYLIST_PRIVACY,
     CTX_PLAYLIST_REMOVE,
-    CTX_REMOVE_HOME_MIX
+    CTX_REMOVE_HOME_MIX,
+    CTX_CREDITS
 } ContextAction;
 
 typedef enum {
@@ -290,8 +298,8 @@ typedef struct {
     bool open;
     Rect rect;
     CatalogItem item;
-    ContextAction actions[6];
-    char labels[6][64];
+    ContextAction actions[CONTEXT_MENU_LIMIT];
+    char labels[CONTEXT_MENU_LIMIT][64];
     unsigned count;
 } ContextMenu;
 
@@ -400,6 +408,11 @@ typedef struct {
     RecSeedItem add_song_items[7];
     SongAddState add_song_states[7];
     unsigned add_song_count;
+    bool credits_open;
+    Rect credits_panel;
+    Scroll credits_scroll;
+    unsigned credits_revision;
+    float credits_artist_w[CREDITS_HIT_LIMIT];
     char client_id[SEARCH_CAPACITY];
     char builder_search[SEARCH_CAPACITY];
     SearchFilter builder_search_filter;
@@ -412,6 +425,8 @@ typedef struct {
     bool builder_loading;
     bool refreshing;
     float refresh_spin;
+    bool home_refreshing;
+    float home_refresh_spin;
     bool play_preparing;
     float play_spin;
     bool client_id_synced;
@@ -449,6 +464,9 @@ typedef struct {
     bool player_text_measured;
     char player_measured_title[512];
     char player_measured_artist[512];
+    float playing_on_text_w;
+    bool playing_on_text_measured;
+    char playing_on_measured_device[256];
 } Scene;
 
 Rect scene_song_art(const Scene *scene, HitId id);

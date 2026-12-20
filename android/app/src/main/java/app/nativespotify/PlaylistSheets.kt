@@ -235,9 +235,9 @@ internal fun AddToPlaylistSheet(core: CoreState, track: Item, dismiss: () -> Uni
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .pressable(label = "Create new playlist") { createOpen = true }
                     .clip(RoundedCornerShape(8.dp))
                     .background(Palette.accentTint)
-                    .pressable(label = "Create new playlist") { createOpen = true }
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -299,13 +299,13 @@ private fun PlaylistAdditionRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Palette.tile)
             .pressable(onClick = {
                 if (status != SONG_ADD_PENDING) {
                     Core.playlistAddTrack(playlistId, trackId)
                 }
             })
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.tile)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -13,12 +13,14 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use librespot_core::{Session, SpotifyId};
+use librespot_protocol::playlist4_external::SelectedListContent;
+use protobuf::Message;
 use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 
 use super::{
-    cstr_to_string, desktop_auth_tokens, desktop_http_client, format_panic_payload, run_on_worker,
-    state, write_c_buffer, CONNECTED,
+    cstr_to_string, desktop_auth_tokens, desktop_http_client, format_panic_payload, get_spclient,
+    run_on_worker, state, write_c_buffer, CONNECTED,
 };
 
 const CONTEXT_LIMIT: usize = 16;
@@ -102,28 +104,83 @@ fn track_id_from(uri: Option<&str>, gid: Option<&[u8]>) -> Option<String> {
     SpotifyId::from_raw(raw).ok()?.to_base62().ok()
 }
 
-async fn context_track_ids(session: Session, uri: String, limit: usize) -> Value {
-    let context = match session.spclient().get_context(&uri).await {
-        Ok(found) => found,
-        Err(err) => return json!({ "uri": uri, "tracks": [], "error": format!("{err}") }),
+async fn playlist_v2_track_ids(session: &Session, playlist_id: &str, limit: usize) -> Vec<String> {
+    let ep = format!("/playlist/v2/playlist/{playlist_id}");
+    let Ok(bytes) = get_spclient(session, &ep, "application/x-protobuf").await else {
+        return Vec::new();
+    };
+
+    let Ok(content) = SelectedListContent::parse_from_bytes(&bytes) else {
+        return Vec::new();
+    };
+
+    let Some(list) = content.contents.as_ref() else {
+        return Vec::new();
     };
 
     let mut seen = HashSet::new();
     let mut tracks = Vec::new();
 
-    for page in &context.pages {
-        for track in &page.tracks {
-            if tracks.len() >= limit {
-                break;
-            }
+    for item in &list.items {
+        if tracks.len() >= limit {
+            break;
+        }
 
-            let Some(id) = track_id_from(track.uri.as_deref(), track.gid.as_deref()) else {
-                continue;
-            };
+        let Some(id) = track_id_from(Some(item.uri()), None) else {
+            continue;
+        };
 
-            if seen.insert(id.clone()) {
-                tracks.push(id);
+        if seen.insert(id.clone()) {
+            tracks.push(id);
+        }
+    }
+
+    tracks
+}
+
+async fn context_track_ids(session: Session, uri: String, limit: usize) -> Value {
+    let mut seen = HashSet::new();
+    let mut tracks = Vec::new();
+    let mut context_err = None;
+
+    match session.spclient().get_context(&uri).await {
+        Ok(context) => {
+            for page in &context.pages {
+                for track in &page.tracks {
+                    if tracks.len() >= limit {
+                        break;
+                    }
+
+                    let Some(id) = track_id_from(track.uri.as_deref(), track.gid.as_deref()) else {
+                        continue;
+                    };
+
+                    if seen.insert(id.clone()) {
+                        tracks.push(id);
+                    }
+                }
             }
+        }
+        Err(err) => {
+            context_err = Some(format!("{err}"));
+        }
+    }
+
+    // NOTE: Some Spotify-owned playlists (Daily Mix, Discover Weekly) fail get_context or return
+    // empty pages while playlist/v2 returns their full track list.
+    if tracks.is_empty() {
+        if let Some(playlist_id) = uri.strip_prefix("spotify:playlist:") {
+            let fallback = playlist_v2_track_ids(&session, playlist_id, limit).await;
+
+            if !fallback.is_empty() {
+                return json!({ "uri": uri, "tracks": fallback });
+            }
+        }
+    }
+
+    if tracks.is_empty() {
+        if let Some(err) = context_err {
+            return json!({ "uri": uri, "tracks": [], "error": err });
         }
     }
 

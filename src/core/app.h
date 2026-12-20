@@ -7,6 +7,7 @@
 #include "player.h"
 #include "lyrics.h"
 #include "friends.h"
+#include "credits.h"
 #include "collection.h"
 #include "recommend.h"
 
@@ -57,7 +58,9 @@ typedef enum {
     ACTION_FRIENDS_LOGIN,
     ACTION_FRIENDS_FETCH,
     ACTION_FRIENDS_UNSUBSCRIBE,
-    ACTION_FRIENDS_LOGOUT
+    ACTION_FRIENDS_LOGOUT,
+    ACTION_CREDITS_FETCH,
+    ACTION_CREDITS_LOGIN
 } Action;
 
 #define LIST_WINDOW 64
@@ -177,6 +180,7 @@ typedef struct {
     Playback playback;
     Lyrics lyrics;
     Friends friends;
+    TrackCredits credits;
     CollectionInfo details;
     ProfileInfo profile;
     struct {
@@ -220,6 +224,7 @@ typedef struct {
     unsigned suggested_playlist_count;
     CatalogItem recommended_tracks[HOME_SUGGESTION_LIMIT];
     unsigned recommended_track_count;
+    unsigned home_refresh_mask;
     CatalogItem search_history[SEARCH_HISTORY_LIMIT];
     unsigned search_history_count;
     unsigned artist_liked_count;
@@ -295,6 +300,11 @@ void app_friends_cancel_login(void);
 void app_friends_refresh(void);
 void app_friends_logout(void);
 bool app_friends_play(unsigned index);
+bool app_credits_open(const CatalogItem *track);
+void app_credits_retry(void);
+void app_credits_login(void);
+void app_credits_cancel_login(void);
+void app_credits_close(void);
 bool app_select(int index);
 bool app_activate(void);
 bool app_open_link(void);

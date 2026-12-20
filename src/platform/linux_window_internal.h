@@ -38,11 +38,9 @@ typedef struct {
     int mini_start_width, mini_start_height;
 } NativeWindow;
 
-uint64_t linux_milliseconds(void);
 float linux_view_scale(const NativeWindow *window);
 void linux_input_focus(NativeWindow *window);
 void linux_apply_cursor(NativeWindow *window);
-bool linux_mapped_key(KeySym symbol, SceneKey *mapped);
 void linux_respond_selection(NativeWindow *window, const XSelectionRequestEvent *request);
 void linux_key(NativeWindow *window, XKeyEvent *event);
 void linux_paste(NativeWindow *window, const XSelectionEvent *event);

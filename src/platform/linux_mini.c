@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "linux_keys.h"
 #include "linux_window_internal.h"
 #include "app_name.h"
 #include "dark_palette.h"
@@ -279,7 +280,7 @@ bool linux_mini_event(NativeWindow *window, XEvent *event, bool *dirty) {
     case KeyPress: {
         SceneKey mapped;
 
-        if (!linux_mapped_key(XLookupKeysym(&event->xkey, 0), &mapped)) {
+        if (!linux_keysym_mapped((uint32_t)XLookupKeysym(&event->xkey, 0), &mapped)) {
             return false;
         }
 

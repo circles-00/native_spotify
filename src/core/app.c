@@ -21,6 +21,7 @@ void app_initialize(void) {
     app_state.view.playback_revision = 1;
     app_state.view.devices_revision = 1;
     app_state.view.list.selected = -1;
+    app_state.view.credits.available = credits_available();
     devices_reset(&app_state.view.devices);
 
     if (friends_available()) {
@@ -108,7 +109,7 @@ bool app_transfer_here(void) {
     Job job = {.action = ACTION_TRANSFER, .target = app_state.view.playback};
     EngineState engine = app_state.view.engine;
     bool ready = engine == ENGINE_READY && app_state.view.engine_device_id[0];
-    bool start = engine == ENGINE_OFF && app_state.view.authenticated;
+    bool start = (engine == ENGINE_OFF || engine == ENGINE_FAILED) && app_state.view.authenticated;
     bool waiting = !ready && (start || engine == ENGINE_DOWNLOADING || engine == ENGINE_STARTING ||
                               engine == ENGINE_PAIRING);
 
@@ -235,6 +236,7 @@ bool app_regenerate_home_suggestions(unsigned mask) {
     unsigned session = app_state.view.session_revision;
 
     if (authed) {
+        app_state.view.home_refresh_mask |= mask;
         snprintf(app_state.view.status, sizeof(app_state.view.status), "Regenerating Home suggestions…");
     }
 
@@ -245,7 +247,24 @@ bool app_regenerate_home_suggestions(unsigned mask) {
     }
 
     app_wake();
-    app_submit((Job){.action = ACTION_HOME, .session = session, .value = mask});
+
+    if (!app_submit((Job){.action = ACTION_HOME, .session = session, .value = mask})) {
+        platform_lock();
+
+        if (session == app_state.view.session_revision) {
+            app_state.view.home_refresh_mask &= ~mask;
+
+            if (!app_state.view.home_refresh_mask &&
+                !strcmp(app_state.view.status, "Regenerating Home suggestions…")) {
+                app_state.view.status[0] = 0;
+            }
+        }
+
+        platform_unlock();
+        app_wake();
+        return false;
+    }
+
     return true;
 }
 

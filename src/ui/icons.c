@@ -488,6 +488,16 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
         }
         return;
 
+    case ICON_INFO:
+        canvas->ellipse(canvas->context,
+                        (Rect){rect.x + rect.w * .09f, rect.y + rect.h * .09f, rect.w * .82f, rect.h * .82f},
+                        false, weight, color);
+        canvas->ellipse(canvas->context,
+                        (Rect){rect.x + rect.w * .45f, rect.y + rect.h * .27f, rect.w * .10f, rect.h * .10f},
+                        true, 0, color);
+        path(canvas, rect, (Point[]){{12, 11}, {12, 17}}, 2, false, false, color);
+        return;
+
     case ICON_MIX_BUILDER: {
         static const float xs[5] = {2.8f, 7.0f, 11.2f, 15.4f, 19.6f};
         static const float hs[5] = {7.0f, 14.0f, 19.0f, 12.5f, 8.0f};

@@ -103,4 +103,30 @@ class CoreSnapshotTest {
         assertEquals(0.5f, lyricWordProgress(line.words[1], 1600), 0.001f)
         assertEquals(1f, lyricWordProgress(line.words[1], 1800), 0.001f)
     }
+
+    @Test
+    fun songCreditsSnapshotParsesRolesArtistsAndSources() {
+        val state = parseSnapshot(
+            """{"credits":{"state":${BuildConfig.CREDITS_READY},"revision":3,"available":true,""" +
+                """"trackId":"4uLU6hMCjMI75M1A2tKUQC","trackTitle":"Let Down","trackArtist":"Radiohead",""" +
+                """"roles":[{"title":"Performed by","artists":[{"name":"Radiohead","artistId":"4Z8W4fKeB5YxbusRsdQVPb","subroles":""}]},""" +
+                """{"title":"Written by","artists":[{"name":"Thom Yorke","artistId":"","subroles":"Composer, Lyricist"}]}],""" +
+                """"sources":["XL Recordings"]}}""",
+        )
+
+        assertEquals(BuildConfig.CREDITS_READY, state.credits.state)
+        assertTrue(state.credits.available)
+        assertEquals("Let Down", state.credits.trackTitle)
+        assertEquals(2, state.credits.roles.size)
+        assertEquals("Performed by", state.credits.roles[0].title)
+        assertEquals("4Z8W4fKeB5YxbusRsdQVPb", state.credits.roles[0].artists.single().artistId)
+        assertEquals("Composer, Lyricist", state.credits.roles[1].artists.single().subroles)
+        assertEquals(listOf("XL Recordings"), state.credits.sources)
+    }
+
+    @Test
+    fun homeRefreshMaskParsesFromSnapshot() {
+        val state = parseSnapshot("""{"homeRefreshMask":5}""")
+        assertEquals(5, state.homeRefreshMask)
+    }
 }

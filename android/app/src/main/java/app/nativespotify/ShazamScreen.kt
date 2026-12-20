@@ -101,6 +101,7 @@ internal fun ShazamScreen(
     LaunchedEffect(Unit) {
         ShazamStore.ensureLoaded(context)
         ShazamController.clearBanner()
+        ShazamRecognizer.warmConnection()
     }
 
     DisposableEffect(Unit) {
@@ -180,7 +181,7 @@ internal fun ShazamScreen(
         scope.launch {
             val resolved = ShazamRecognizer.resolveSpotifyTrack(match)
             if (resolved.spotifyUri != match.spotifyUri && history.any { it.id == match.id }) {
-                ShazamStore.add(context, resolved)
+                ShazamStore.upsert(context, resolved)
             }
             action(resolved, resolved.toSpotifyItem())
         }
