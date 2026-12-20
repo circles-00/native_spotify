@@ -1,6 +1,8 @@
 #include "panel_scene_internal.h"
 #include "panel_scene.h"
 #include "dark_palette.h"
+#include "jam_ui.h"
+#include "panel_jam.h"
 #include "lyrics_scene.h"
 #include "panel_chat.h"
 #include <stdio.h>
@@ -56,6 +58,13 @@ void panel_scene_layout(Scene *scene, const View *view) {
         scene->hits[HIT_PANEL_RECENT_TAB] = (Hit){{rect.x + 79, rect.y + 11, 58, 26}, true};
         scene->hits[HIT_PANEL_QUEUE] = (Hit){{rect.x + rect.w - 71, rect.y + 11, 25, 26}, true};
 
+        scene->queue_jam_h = 0;
+
+        // A Jam's controls sit above the queue, as in Spotify's queue panel.
+        if (!scene->panel_recent && panel_jam_layout(scene, view, rect) < 0) {
+            return;
+        }
+
         if (scene->panel_recent) {
             for (unsigned i = 0;
                  i < view->recent_count && i <= HIT_PANEL_RECENT_LAST - HIT_PANEL_RECENT_FIRST; ++i) {
@@ -66,24 +75,32 @@ void panel_scene_layout(Scene *scene, const View *view) {
             return;
         }
 
-        float list_h = rect.h - QUEUE_LIST_TOP - QUEUE_LIST_BOTTOM;
-        scroll_layout(&scene->panel_scroll, view->queue.total * QUEUE_ROW_HEIGHT, list_h);
+        float list_h = rect.h - scene_queue_top(scene) - QUEUE_LIST_BOTTOM;
+
+        if (list_h < 0) {
+            list_h = 0;
+        }
+
+        unsigned slots = scene_queue_slots(view);
+        scroll_layout(&scene->panel_scroll, slots * QUEUE_ROW_HEIGHT, list_h);
         scene->panel_first = (unsigned)(scene->panel_scroll.offset / QUEUE_ROW_HEIGHT);
 
-        if (scene->panel_first >= view->queue.total) {
+        if (scene->panel_first >= slots) {
             scene->panel_first = 0;
         }
 
-        app_queue_viewport(scene->panel_first);
+        unsigned first_item = scene_queue_item(view, scene->panel_first);
+        app_queue_viewport(first_item == QUEUE_HEADING ? scene_queue_split(view) : first_item);
 
         Rect thumb = scroll_thumb(&scene->panel_scroll,
-                                  (Rect){rect.x + rect.w - 5, rect.y + QUEUE_LIST_TOP, 4, list_h});
+                                  (Rect){rect.x + rect.w - 5, rect.y + scene_queue_top(scene), 4, list_h});
 
-        float top = rect.y + QUEUE_LIST_TOP;
+        float top = rect.y + scene_queue_top(scene);
         float sub = scene->panel_scroll.offset - scene->panel_first * QUEUE_ROW_HEIGHT;
 
-        for (unsigned i = 0; i < QUEUE_VISIBLE_SLOTS && scene->panel_first + i < view->queue.total; ++i) {
-            const CatalogItem *item = queue_row(&view->queue, scene->panel_first + i);
+        for (unsigned i = 0; i < QUEUE_VISIBLE_SLOTS && scene->panel_first + i < slots; ++i) {
+            unsigned index = scene_queue_item(view, scene->panel_first + i);
+            const CatalogItem *item = index == QUEUE_HEADING ? NULL : queue_row(&view->queue, index);
 
             if (!item) {
                 continue;
@@ -103,7 +120,8 @@ void panel_scene_layout(Scene *scene, const View *view) {
         }
         scene->hits[HIT_SCROLL_PANEL] = (Hit){thumb, thumb.h > 0};
         scene->hits[HIT_QUEUE_CLEAR] =
-            (Hit){{rect.x + rect.w - 98, rect.y + 172, 86, 26}, view->queue.queued > 0};
+            (Hit){{rect.x + rect.w - 98, rect.y + scene->queue_jam_h + 172, 86, 26},
+                  view->queue.queued + view->queue.added > 0};
         return;
     }
 
@@ -221,38 +239,51 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             source = view->playback.album;
         }
 
-        if (source && source[0]) {
+        if (jam_ui_visible(view)) {
+            panel_jam_draw(scene, view, canvas, rect);
+
+            if (scene->jam_people_open) {
+                canvas->unclip(canvas->context);
+                return;
+            }
+        } else if (source && source[0]) {
             panel_label(canvas, "Playing from", (Rect){rect.x + 11, rect.y + 55, 74, 20}, 12, false,
                         DARK_MUTED);
             panel_label(canvas, source, (Rect){rect.x + 86, rect.y + 55, rect.w - 98, 20}, 12, true,
                         DARK_TEXT);
         }
 
-        panel_label(canvas, "Now playing", (Rect){rect.x + 11, rect.y + 90, rect.w - 24, 20}, 12, true,
+        panel_label(canvas, "Now playing",
+                    (Rect){rect.x + 11, rect.y + scene->queue_jam_h + 90, rect.w - 24, 20}, 12, true,
                     DARK_TEXT);
 
         if (view->playback.title[0]) {
-            Rect now_art = {rect.x + 19, rect.y + 119, 32, 32};
+            Rect now_art = {rect.x + 19, rect.y + scene->queue_jam_h + 119, 32, 32};
             canvas_cover(canvas, view->playback.artwork, now_art, 4, ICON_SONG);
-            panel_label(canvas, view->playback.title, (Rect){rect.x + 57, rect.y + 118, rect.w - 108, 19}, 13,
-                        false, DARK_ACCENT);
-            panel_label(canvas, view->playback.artist, (Rect){rect.x + 57, rect.y + 136, rect.w - 108, 16},
-                        11, false, DARK_MUTED);
+            panel_label(canvas, view->playback.title,
+                        (Rect){rect.x + 57, rect.y + scene->queue_jam_h + 118, rect.w - 108, 19}, 13, false,
+                        DARK_ACCENT);
+            panel_label(canvas, view->playback.artist,
+                        (Rect){rect.x + 57, rect.y + scene->queue_jam_h + 136, rect.w - 108, 16}, 11, false,
+                        DARK_MUTED);
 
             if (view->playback.duration_ms > 0) {
                 char now_dur[24];
                 snprintf(now_dur, sizeof(now_dur), "%u:%02u", view->playback.duration_ms / 60000,
                          view->playback.duration_ms / 1000 % 60);
-                panel_label(canvas, now_dur, (Rect){rect.x + rect.w - 48, rect.y + 128, 34, 17}, 12, false,
-                            DARK_MUTED);
+                panel_label(canvas, now_dur,
+                            (Rect){rect.x + rect.w - 48, rect.y + scene->queue_jam_h + 128, 34, 17}, 12,
+                            false, DARK_MUTED);
             }
         } else {
-            panel_label(canvas, "Nothing playing", (Rect){rect.x + 19, rect.y + 119, rect.w - 24, 20}, 12,
-                        false, DARK_MUTED);
+            panel_label(canvas, "Nothing playing",
+                        (Rect){rect.x + 19, rect.y + scene->queue_jam_h + 119, rect.w - 24, 20}, 12, false,
+                        DARK_MUTED);
         }
 
-        panel_label(canvas, view->queue.queued ? "Next in queue" : "Next up",
-                    (Rect){rect.x + 11, rect.y + 175, rect.w - 120, 20}, 12, true, DARK_TEXT);
+        panel_label(canvas, view->queue.queued + view->queue.added ? "Next in queue" : "Next up",
+                    (Rect){rect.x + 11, rect.y + scene->queue_jam_h + 175, rect.w - 120, 20}, 12, true,
+                    DARK_TEXT);
 
         Rect clear = scene->hits[HIT_QUEUE_CLEAR].rect;
 
@@ -263,17 +294,14 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                          color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_QUEUE_CLEAR]));
         }
 
-        float list_h = rect.h - QUEUE_LIST_TOP - QUEUE_LIST_BOTTOM;
-        float top = rect.y + QUEUE_LIST_TOP;
+        float list_h = rect.h - scene_queue_top(scene) - QUEUE_LIST_BOTTOM;
+        float top = rect.y + scene_queue_top(scene);
         canvas->clip(canvas->context, (Rect){rect.x + 8, top, rect.w - 16, list_h}, 0);
 
-        for (unsigned i = 0; i < QUEUE_VISIBLE_SLOTS && scene->panel_first + i < view->queue.total; ++i) {
-            const CatalogItem *item = queue_row(&view->queue, scene->panel_first + i);
+        unsigned slots = scene_queue_slots(view);
 
-            if (!item) {
-                continue;
-            }
-
+        for (unsigned i = 0; i < QUEUE_VISIBLE_SLOTS && scene->panel_first + i < slots; ++i) {
+            unsigned index = scene_queue_item(view, scene->panel_first + i);
             HitId id = (HitId)(HIT_QUEUE_ROW_FIRST + i);
             Rect cover = scene_song_art(scene, id);
 
@@ -281,22 +309,39 @@ void panel_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 continue;
             }
 
+            // The playing context starts here, after the songs that were queued.
+            if (index == QUEUE_HEADING) {
+                panel_label(canvas, "Next up", (Rect){rect.x + 11, cover.y + 12, rect.w - 24, 20}, 12, true,
+                            DARK_TEXT);
+                continue;
+            }
+
+            const CatalogItem *item = queue_row(&view->queue, index);
+
+            if (!item) {
+                continue;
+            }
+
             canvas_cover(canvas, item->artwork, cover, 4, ICON_SONG);
             canvas_song_play(canvas, cover, 4, scene->hover[id], item_can_play(item));
 
-            if (scene->panel_first + i < view->queue.queued) {
+            if (index < view->queue.queued) {
                 canvas->box(canvas->context, (Rect){rect.x + 10, cover.y + 4, 3, cover.h - 8}, 1.5f,
                             DARK_ACCENT);
             }
             float text_w = rect.w - 137;
             HitId like = (HitId)(HIT_QUEUE_LIKE_FIRST + i);
-            Rect heart = scene->hits[like].rect;
+            bool heart =
+                scene->hot == (HitId)(HIT_QUEUE_ROW_FIRST + i) || scene->hot == like || scene->focus == like;
+            unsigned shown = index - view->queue.first;
+            const JamMember *queued_by = jam_ui_queued_by(scene, shown);
 
-            if (scene->hits[like].enabled && (scene->hot == (HitId)(HIT_QUEUE_ROW_FIRST + i) ||
-                                              scene->hot == like || scene->focus == like)) {
-                canvas_icon(canvas, item->liked ? ICON_HEART : ICON_HEART_OUTLINE,
-                            (Rect){heart.x + 4, heart.y + 4, 18, 18},
-                            item->liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[like]));
+            if (heart) {
+                scene_draw_song_heart(scene, canvas, like, (SongHeart){item->liked, item->like_unknown}, 18);
+            } else if (queued_by) {
+                // "Queued by" face, where the heart appears on hover.
+                Rect face = {rect.x + rect.w - 73, cover.y + 7, 20, 20};
+                jam_ui_avatar(canvas, queued_by, face);
             }
             panel_label(canvas, item->title, (Rect){rect.x + 57, cover.y - 1, text_w, 19}, 13, false,
                         DARK_TEXT);

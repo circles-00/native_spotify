@@ -81,6 +81,30 @@ bool app_enqueue_item(const CatalogItem *item) {
     }
 
     platform_lock();
+
+    // A Jam queue is shared, so the song goes straight to Spotify where
+    // everyone in the session can see it.
+    if (app_state.view.authenticated && app_state.view.jam.active && app_state.view.playback.has_device) {
+        Job job = {.action = ACTION_ENQUEUE,
+                   .item = *item,
+                   .target = app_state.view.playback,
+                   .session = app_state.view.session_revision};
+        app_state.view.status[0] = 0;
+        app_queue_note_change_locked();
+        platform_unlock();
+
+        bool sent = app_submit(job);
+
+        if (!sent) {
+            platform_lock();
+            snprintf(app_state.view.status, sizeof(app_state.view.status), "Could not add to the Jam queue.");
+            platform_unlock();
+        }
+
+        app_wake();
+        return sent;
+    }
+
     bool ok = app_state.view.authenticated && app_state.up_next_count < UP_NEXT_LIMIT;
 
     if (ok) {
@@ -116,19 +140,42 @@ bool app_dequeue(const char *id) {
 
 bool app_clear_queue(void) {
     platform_lock();
-    bool ok = app_state.up_next_count > 0;
+    Queue *spotify = &app_state.view.queue;
+    unsigned shared = spotify->added <= spotify->count ? spotify->added : spotify->count;
+    bool ok = app_state.up_next_count > 0 || shared > 0;
 
-    if (ok) {
+    if (app_state.up_next_count) {
         app_replace_up_next_locked();
     }
 
+    // Songs people added through Spotify leave the shared queue as well, and from view right away.
+    if (shared) {
+        memmove(spotify->items, spotify->items + shared, (spotify->count - shared) * sizeof(*spotify->items));
+        spotify->count -= shared;
+        spotify->received = spotify->count;
+        spotify->added = 0;
+        app_queue_note_change_locked();
+    }
+
     platform_unlock();
+
+    if (shared && !app_submit((Job){.action = ACTION_QUEUE_CLEAR_SHARED})) {
+        app_submit((Job){.action = ACTION_QUEUE_PANEL});
+    }
+
     app_wake();
     return ok;
 }
 
 bool app_play_queued(const char *id) {
     platform_lock();
+
+    if (!app_jam_allows_locked(ACTION_NEXT)) {
+        platform_unlock();
+        app_wake();
+        return false;
+    }
+
     unsigned index = find(id);
     bool ok = index < app_state.up_next_count && app_state.view.playback.has_device;
 
@@ -151,6 +198,42 @@ bool app_play_queued(const char *id) {
     }
 
     return ok;
+}
+
+unsigned app_up_next_release_locked(CatalogItem *out, unsigned limit) {
+    unsigned released = 0;
+
+    // The handed off song is already in Spotify's queue; forget it without skipping it later.
+    if (app_state.handoff_id[0]) {
+        remove_at(find(app_state.handoff_id));
+        app_state.handoff_id[0] = 0;
+    }
+
+    while (released < limit && app_state.up_next_count) {
+        out[released++] = app_state.up_next[0];
+        remove_at(0);
+    }
+
+    if (released) {
+        ++app_state.up_next_generation;
+        changed();
+    }
+
+    return released;
+}
+
+void app_up_next_restore_front_locked(const CatalogItem *items, unsigned count) {
+    unsigned room = UP_NEXT_LIMIT - app_state.up_next_count;
+
+    if (count > room) {
+        count = room;
+    }
+
+    memmove(app_state.up_next + count, app_state.up_next,
+            app_state.up_next_count * sizeof(*app_state.up_next));
+    memcpy(app_state.up_next, items, count * sizeof(*items));
+    app_state.up_next_count += count;
+    changed();
 }
 
 void app_replace_up_next_locked(void) {
@@ -283,6 +366,20 @@ void app_capture_play_order_locked(const Job *job) {
     }
 }
 
+// NOTE: Playing a fixed list of songs (an artist's popular tracks) has no Spotify context, so the
+// shown queue follows this list until playback leaves it.
+void app_capture_play_order_items_locked(const CatalogItem *items, unsigned count) {
+    app_state.play_order_count = 0;
+    app_state.play_order_pos = 0;
+    app_state.play_order_follow = false;
+    app_state.play_order_context[0] = 0;
+    app_state.play_order_source = (BrowseRequest){0};
+
+    for (unsigned i = 0; items && i < count; ++i) {
+        append_order(&items[i]);
+    }
+}
+
 void app_follow_play_order_locked(bool append) {
     const BrowseRequest *source = &app_state.play_order_source;
     const BrowseRequest *list = &app_state.view.list.request;
@@ -308,6 +405,11 @@ static bool order_next(unsigned *next) {
     unsigned prefix = !strncmp(playback->uri, "spotify:track:", 14) ? 14
                       : !strncmp(playback->uri, "spotify:episode:", 16) ? 16
                                                                       : 0;
+
+    // A Jam's queue belongs to everyone in it, so it is always shown as Spotify has it.
+    if (app_state.view.jam.active) {
+        return false;
+    }
 
     if (!app_state.play_order_count || playback->shuffle || !prefix ||
         strcmp(playback->context_uri, app_state.play_order_context) != 0) {
@@ -414,8 +516,12 @@ const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index) {
 
 void app_compose_queue_locked(const Queue *spotify, Queue *out, unsigned first) {
     unsigned total = app_queue_total_locked(spotify);
-    Queue composed = {.current = spotify->current, .has_current = spotify->has_current,
-                      .queued = app_state.up_next_count, .total = total};
+    unsigned next = 0;
+    Queue composed = {.current = spotify->current,
+                      .has_current = spotify->has_current,
+                      .queued = app_state.up_next_count,
+                      .added = order_next(&next) ? 0 : spotify->added,
+                      .total = total};
 
     composed.first = first < total ? first : 0;
 

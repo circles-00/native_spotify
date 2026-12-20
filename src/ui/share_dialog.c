@@ -10,7 +10,11 @@
 #include <string.h>
 
 #define SHARE_ROW_HEIGHT 52.0f
-#define SHARE_LIST_TOP 112.0f
+#define SHARE_CARD_TOP 56.0f
+#define SHARE_CARD_HEIGHT 72.0f
+#define SHARE_SECTION_TOP 146.0f
+#define SHARE_SEARCH_TOP 174.0f
+#define SHARE_LIST_TOP 222.0f
 
 // NOTE: Rebuilt on every layout so the draw and the click map use the same order.
 static ChatRecipient rows[SHARE_DIALOG_ROWS];
@@ -32,9 +36,34 @@ bool share_item_uri(const CatalogItem *item, char *out, size_t capacity) {
     return size > 0 && (size_t)size < capacity;
 }
 
-bool share_dialog_available(const View *view, const CatalogItem *item) {
+bool share_item_link(const CatalogItem *item, char *out, size_t capacity) {
     char uri[CHAT_URI_CAPACITY];
-    return friends_available() && view->friends.connected && share_item_uri(item, uri, sizeof(uri));
+
+    if (!share_item_uri(item, uri, sizeof(uri))) {
+        return false;
+    }
+
+    const char *type = uri + strlen("spotify:");
+    const char *colon = strchr(type, ':');
+
+    if (!colon) {
+        return false;
+    }
+
+    int size =
+        snprintf(out, capacity, "https://open.spotify.com/%.*s/%s", (int)(colon - type), type, colon + 1);
+    return size > 0 && (size_t)size < capacity;
+}
+
+static bool messages_ready(const View *view) {
+    return friends_available() && view->friends.connected;
+}
+
+bool share_dialog_available(const View *view, const CatalogItem *item) {
+    (void)view;
+
+    char uri[CHAT_URI_CAPACITY];
+    return share_item_uri(item, uri, sizeof(uri));
 }
 
 void share_dialog_open(Scene *scene, const View *view, const CatalogItem *item) {
@@ -42,10 +71,17 @@ void share_dialog_open(Scene *scene, const View *view, const CatalogItem *item) 
     scene->share_item = *item;
     scene->share_query[0] = 0;
     scene->share_input = (InputState){0};
-    scene->focus = HIT_SHARE_SEARCH;
+    scene->share_copied = false;
+    scene->share_messages = messages_ready(view);
+    scene->focus = scene->share_messages ? HIT_SHARE_SEARCH : HIT_SHARE_COPY;
+
+    if (!scene->share_messages) {
+        return;
+    }
+
     app_chat_prefetch();
 
-    if (view->friends.connected && !view->friends.count && view->friends.state != FRIENDS_LOADING) {
+    if (!view->friends.count && view->friends.state != FRIENDS_LOADING) {
         app_friends_refresh();
     }
 }
@@ -61,13 +97,19 @@ void share_dialog_layout(Scene *scene, const View *view, float width, float heig
         return;
     }
 
-    panel_chat_sync(scene);
-    row_count = chat_recipients(view, panel_chat_state(), scene->share_query, true, rows, SHARE_DIALOG_ROWS);
+    scene->share_messages = messages_ready(view);
+    row_count = 0;
+
+    if (scene->share_messages) {
+        panel_chat_sync(scene);
+        row_count =
+            chat_recipients(view, panel_chat_state(), scene->share_query, true, rows, SHARE_DIALOG_ROWS);
+    }
 
     // NOTE: Size to the matches, keeping room for four rows so typing does not shrink it to nothing.
     unsigned shown_rows = row_count > 4 ? row_count : 4;
     float list_h = shown_rows * SHARE_ROW_HEIGHT;
-    float panel_h = SHARE_LIST_TOP + list_h + 16.0f;
+    float panel_h = scene->share_messages ? SHARE_LIST_TOP + list_h + 16.0f : SHARE_SEARCH_TOP + 36.0f;
 
     if (panel_h > height - 40.0f) {
         panel_h = height - 40.0f;
@@ -76,7 +118,15 @@ void share_dialog_layout(Scene *scene, const View *view, float width, float heig
     Rect panel = {width / 2 - 210, height / 2 - panel_h / 2, 420, panel_h};
     scene->share_panel = panel;
     scene->hits[HIT_SHARE_CLOSE] = (Hit){{panel.x + panel.w - 40, panel.y + 16, 26, 26}, true};
-    scene->hits[HIT_SHARE_SEARCH] = (Hit){{panel.x + 20, panel.y + 64, panel.w - 40, 36}, true};
+
+    Rect card = {panel.x + 20, panel.y + SHARE_CARD_TOP, panel.w - 40, SHARE_CARD_HEIGHT};
+    scene->hits[HIT_SHARE_COPY] = (Hit){{card.x + card.w - 92, card.y + 20, 80, 32}, true};
+    scene->hits[HIT_SHARE_SEARCH] =
+        (Hit){{panel.x + 20, panel.y + SHARE_SEARCH_TOP, panel.w - 40, 36}, scene->share_messages};
+
+    for (unsigned i = 0; i < SHARE_DIALOG_ROWS; ++i) {
+        scene->hits[HIT_SHARE_ROW_FIRST + i] = (Hit){0};
+    }
 
     for (unsigned i = 0; i < row_count; ++i) {
         Rect row = {panel.x + 12, panel.y + SHARE_LIST_TOP + i * SHARE_ROW_HEIGHT, panel.w - 24,
@@ -86,9 +136,9 @@ void share_dialog_layout(Scene *scene, const View *view, float width, float heig
 }
 
 HitId share_dialog_hit(const Scene *scene, float x, float y) {
-    static const HitId order[] = {HIT_SHARE_CLOSE, HIT_SHARE_SEARCH};
+    static const HitId order[] = {HIT_SHARE_CLOSE, HIT_SHARE_COPY, HIT_SHARE_SEARCH};
 
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < 3; ++i) {
         Hit hit = scene->hits[order[i]];
 
         if (hit.enabled && scene_contains(hit.rect, x, y)) {
@@ -113,6 +163,15 @@ bool share_dialog_activate(Scene *scene, HitId id) {
         return true;
     }
 
+    if (id == HIT_SHARE_COPY) {
+        if (share_item_link(&scene->share_item, scene->clipboard, sizeof(scene->clipboard))) {
+            scene->clipboard_pending = true;
+            scene->share_copied = true;
+        }
+
+        return true;
+    }
+
     if (id == HIT_SHARE_SEARCH) {
         scene->focus = HIT_SHARE_SEARCH;
         return true;
@@ -134,7 +193,11 @@ bool share_dialog_activate(Scene *scene, HitId id) {
     return true;
 }
 
-void share_dialog_pin(void) {
+void share_dialog_pin(const Scene *scene) {
+    if (scene->share_open) {
+        artwork_pin(scene->share_item.artwork);
+    }
+
     for (unsigned i = 0; i < row_count; ++i) {
         artwork_pin(rows[i].image);
     }
@@ -179,6 +242,77 @@ static void draw_row(Scene *scene, Canvas *canvas, unsigned index) {
                  hover > .5f ? DARK_BODY : DARK_TEXT);
 }
 
+// NOTE: Shortens with a trailing ellipsis so long titles and links never run under the Copy button.
+static void fit_text(Canvas *canvas, const char *value, float size, bool bold, float width, char *out,
+                     size_t capacity) {
+    copy_utf8(out, capacity, value);
+
+    float (*measure)(void *, const char *, float) =
+        bold && canvas->measure_bold ? canvas->measure_bold : canvas->measure;
+
+    if (!measure || measure(canvas->context, out, size) <= width) {
+        return;
+    }
+
+    size_t length = strlen(out);
+
+    while (length > 0) {
+        --length;
+
+        while (length > 0 && ((unsigned char)out[length] & 0xC0) == 0x80) {
+            --length;
+        }
+
+        char trimmed[CHAT_URI_CAPACITY + 64];
+        snprintf(trimmed, sizeof(trimmed), "%.*s\xE2\x80\xA6", (int)length, out);
+
+        if (measure(canvas->context, trimmed, size) <= width) {
+            copy_utf8(out, capacity, trimmed);
+            return;
+        }
+    }
+}
+
+static void draw_link_card(Scene *scene, Canvas *canvas, Rect panel) {
+    Rect card = {panel.x + 20, panel.y + SHARE_CARD_TOP, panel.w - 40, SHARE_CARD_HEIGHT};
+    canvas->box(canvas->context, card, 10, DARK_SHEET);
+
+    Icon fallback = scene->share_item.kind == ITEM_ARTIST     ? ICON_USER
+                    : scene->share_item.kind == ITEM_PLAYLIST ? ICON_PLAYLIST
+                                                              : ICON_ALBUM;
+    float radius = scene->share_item.kind == ITEM_ARTIST ? 24.0f : 4.0f;
+    canvas_cover(canvas, scene->share_item.artwork, (Rect){card.x + 12, card.y + 12, 48, 48}, radius,
+                 fallback);
+
+    Rect copy = scene->hits[HIT_SHARE_COPY].rect;
+    float text_x = card.x + 72;
+    float text_w = copy.x - text_x - 12;
+
+    char title[sizeof(scene->share_item.title)];
+    fit_text(canvas, scene->share_item.title, 13, true, text_w, title, sizeof(title));
+    scene_draw_text(canvas, title, (Rect){text_x, card.y + 15, text_w, 18}, 13, true, DARK_TEXT);
+
+    char link[CHAT_URI_CAPACITY + 64];
+    char shown[sizeof(link)];
+
+    if (share_item_link(&scene->share_item, link, sizeof(link))) {
+        fit_text(canvas, link + strlen("https://"), 11.5f, false, text_w, shown, sizeof(shown));
+        scene_draw_text(canvas, shown, (Rect){text_x, card.y + 37, text_w, 16}, 11.5f, false, DARK_MUTED);
+    }
+
+    float hover = scene->hover[HIT_SHARE_COPY];
+    bool focused = scene->focus == HIT_SHARE_COPY && scene->keyboard_focus;
+    canvas->box(canvas->context, copy, copy.h / 2,
+                color_mix(DARK_CONTROL, DARK_HOVER, focused ? 1.0f : hover));
+
+    const char *label = scene->share_copied ? "Copied" : "Copy";
+    Color tint = scene->share_copied ? DARK_ACCENT : DARK_TEXT;
+    canvas_icon(canvas, scene->share_copied ? ICON_CHECK : ICON_COPY, (Rect){copy.x + 11, copy.y + 8, 16, 16},
+                tint);
+    canvas->text(canvas->context, label, (Rect){copy.x + 32, copy.y, copy.w - 38, copy.h}, 12,
+                 TEXT_BOLD | TEXT_VCENTER, tint);
+}
+
 void share_dialog_draw(Scene *scene, Canvas *canvas) {
     if (!scene->share_open) {
         return;
@@ -189,14 +323,24 @@ void share_dialog_draw(Scene *scene, Canvas *canvas) {
     canvas->box(canvas->context, panel, 12, DARK_BORDER);
     canvas->box(canvas->context, (Rect){panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, 11, DARK_TILE);
 
-    scene_draw_text(canvas, "Share in Messages", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16,
-                    true, DARK_TEXT);
-    scene_draw_text(canvas, scene->share_item.title, (Rect){panel.x + 20, panel.y + 40, panel.w - 40, 18}, 12,
-                    false, DARK_MUTED);
+    scene_draw_text(canvas, "Share", (Rect){panel.x + 20, panel.y + 16, panel.w - 64, 24}, 16, true,
+                    DARK_TEXT);
 
     Rect close = scene->hits[HIT_SHARE_CLOSE].rect;
     canvas_icon(canvas, ICON_CLOSE, (Rect){close.x + 6, close.y + 6, 14, 14},
                 color_mix(DARK_MUTED, DARK_TEXT, scene->hover[HIT_SHARE_CLOSE]));
+
+    draw_link_card(scene, canvas, panel);
+
+    scene_draw_text(canvas, "Send in Messages",
+                    (Rect){panel.x + 20, panel.y + SHARE_SECTION_TOP, panel.w - 40, 20}, 13, true, DARK_TEXT);
+
+    if (!scene->share_messages) {
+        scene_draw_text(canvas, "Connect Spotify in Settings to share in Messages.",
+                        (Rect){panel.x + 20, panel.y + SHARE_SEARCH_TOP, panel.w - 40, 20}, 12, false,
+                        DARK_MUTED);
+        return;
+    }
 
     Rect input = scene->hits[HIT_SHARE_SEARCH].rect;
     bool focused = scene->focus == HIT_SHARE_SEARCH;

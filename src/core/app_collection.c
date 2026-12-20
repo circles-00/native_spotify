@@ -112,6 +112,17 @@ bool app_list_arrangeable(BrowseKind kind) {
            kind == BROWSE_SONG_RADIO;
 }
 
+// NOTE: Pages arrive one at a time, so a running sum would count up on screen. Show the total
+// only once every page is in; a list cut at LIST_LIMIT never reports one. Count scanned items
+// (next_offset), not stored rows, since local files are skipped and a filter hides rows.
+bool app_list_duration_ready(const ListView *list) {
+    if (!list || !list->loaded || list->more) {
+        return false;
+    }
+
+    return list->next_offset >= list->total && list->duration_known && list->duration_ms > 0;
+}
+
 bool content_list_arranged(void) {
     return app_list_arrangeable(app_state.view.list.request.kind) &&
            (app_state.view.list.sort != LIST_SORT_NONE || app_state.view.list.filter[0]);

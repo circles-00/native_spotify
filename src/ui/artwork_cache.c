@@ -12,59 +12,127 @@ static ArtworkStore store;
 static unsigned revision;
 static unsigned workers;
 
+typedef struct {
+    unsigned slot;
+    unsigned generation;
+    unsigned side;
+    char url[ARTWORK_IMAGE_URL_CAPACITY];
+    void *encoded;
+    size_t encoded_size;
+} ArtworkJob;
+
+static bool claim_job(ArtworkJob *job) {
+    unsigned slot = artwork_store_next(&store);
+
+    if (slot == ARTWORK_CACHE_LIMIT) {
+        return false;
+    }
+
+    ArtworkEntry *entry = &store.entries[slot];
+    entry->state = ART_LOADING;
+    job->slot = slot;
+    job->generation = revision;
+    job->side = entry->want_side;
+    job->encoded = NULL;
+    job->encoded_size = 0;
+    memcpy(job->url, entry->url, sizeof(job->url));
+
+    // NOTE: A private copy keeps the decode safe if a session reset clears the store meanwhile.
+    if (entry->encoded) {
+        job->encoded = malloc(entry->encoded_size);
+
+        if (job->encoded) {
+            memcpy(job->encoded, entry->encoded, entry->encoded_size);
+            job->encoded_size = entry->encoded_size;
+        }
+    }
+
+    return true;
+}
+
+static void install(ArtworkEntry *entry, const ArtworkJob *job, void **downloaded, Image *image) {
+    if (!image->pixels) {
+        entry->state = entry->image.pixels ? ART_READY : ART_FAILED;
+        return;
+    }
+
+    size_t incoming = (size_t)image->width * image->height * sizeof(uint32_t);
+
+    if (!artwork_store_reserve(&store, incoming)) {
+        entry->state = entry->image.pixels ? ART_READY : ART_FAILED;
+        return;
+    }
+
+    if (entry->image.pixels) {
+        free(entry->incoming.pixels);
+        entry->incoming = *image;
+        entry->incoming_side = job->side;
+    } else {
+        entry->image = *image;
+        entry->side = job->side;
+    }
+
+    *image = (Image){0};
+    entry->state = ART_READY;
+
+    if (*downloaded && !entry->encoded && artwork_store_reserve(&store, job->encoded_size)) {
+        entry->encoded = *downloaded;
+        entry->encoded_size = job->encoded_size;
+        *downloaded = NULL;
+    }
+}
+
 static void load_artwork(void *argument) {
     (void)argument;
 
     for (;;) {
+        ArtworkJob job;
         platform_lock();
-        unsigned slot = artwork_store_next(&store);
 
-        if (slot == ARTWORK_CACHE_LIMIT) {
+        if (!claim_job(&job)) {
             --workers;
             platform_unlock();
             return;
         }
 
-        store.entries[slot].state = ART_LOADING;
-        unsigned generation = revision;
-        char url[ARTWORK_IMAGE_URL_CAPACITY];
-        memcpy(url, store.entries[slot].url, sizeof(url));
         platform_unlock();
 
-        Image image = {0};
+        void *downloaded = NULL;
         unsigned retry_after = 0;
-        bool ok = artwork_fetch(url, &image, &retry_after);
+        bool ok = job.encoded != NULL;
+
+        if (!ok) {
+            ok = artwork_download(job.url, &downloaded, &job.encoded_size, &retry_after);
+            job.encoded = downloaded;
+        }
+
+        Image image = {0};
+        ok = ok && artwork_decode(job.encoded, job.encoded_size, job.side, &image);
+
+        if (job.encoded != downloaded) {
+            free(job.encoded);
+        }
 
         platform_lock();
+        ArtworkEntry *entry = &store.entries[job.slot];
 
-        if (generation == revision && store.entries[slot].state == ART_LOADING &&
-            !strcmp(store.entries[slot].url, url)) {
-            store.entries[slot].budget_failed = false;
-
-            if (ok && image.pixels) {
-                free(store.entries[slot].image.pixels);
-                store.entries[slot].image = (Image){0};
-                size_t incoming = (size_t)image.width * image.height * sizeof(uint32_t);
-
-                bool priority = store.entries[slot].priority_frame == store.frame;
-
-                if (artwork_store_evict_budget(&store, incoming, priority)) {
-                    store.entries[slot].image = image;
-                    store.entries[slot].state = ART_READY;
-                    image.pixels = NULL;
-                } else {
-                    store.entries[slot].state = ART_FAILED;
-                    store.entries[slot].budget_failed = !priority;
-                }
+        if (job.generation == revision && entry->state == ART_LOADING && !strcmp(entry->url, job.url)) {
+            if (ok) {
+                install(entry, &job, &downloaded, &image);
             } else {
-                store.entries[slot].state = ART_FAILED;
+                entry->state = entry->image.pixels ? ART_READY : ART_FAILED;
             }
 
-            uint64_t retry = retry_after > 30 ? (uint64_t)retry_after * 1000 : 30000;
-            store.entries[slot].retry_ms = platform_milliseconds() + retry;
+            entry->retry_ms = 0;
+
+            if (!ok || entry->state == ART_FAILED) {
+                uint64_t retry = retry_after > 30 ? (uint64_t)retry_after * 1000 : 30000;
+                entry->retry_ms = platform_milliseconds() + retry;
+            }
         }
 
         platform_unlock();
+        free(downloaded);
         free(image.pixels);
         ui_wake();
     }
@@ -84,6 +152,7 @@ void artwork_reset(unsigned session_revision) {
 void artwork_begin_frame(const char *const *priority_urls, unsigned count) {
     platform_lock();
     ++store.frame;
+    artwork_store_promote(&store);
 
     for (unsigned i = 0; i < count; ++i) {
         artwork_store_pin(&store, priority_urls[i]);
@@ -106,34 +175,30 @@ void artwork_pin(const char *url) {
     platform_unlock();
 }
 
-void artwork_prune(bool aggressive) {
-    uint64_t keep = aggressive ? 1 : 8;
-    size_t target = aggressive ? ARTWORK_IDLE_BYTES_LIMIT / 2 : ARTWORK_IDLE_BYTES_LIMIT;
-
+void artwork_leave_view(void) {
     platform_lock();
-    bool pruned = artwork_store_prune_stale(&store, keep, target);
+    bool dropped = artwork_store_drop_offscreen(&store);
     platform_unlock();
 
-    if (pruned) {
+    if (dropped) {
         platform_trim_memory();
     }
 }
 
-bool artwork_visit(const char *url, void (*paint)(void *, const Image *), void *context) {
+bool artwork_visit(const char *url, unsigned side, void (*paint)(void *, const Image *), void *context) {
     if (!artwork_image_url_valid(url)) {
         return false;
     }
 
     platform_lock();
-    ArtworkEntry *entry = artwork_store_request(&store, url, platform_milliseconds());
+    ArtworkEntry *entry = artwork_store_request(&store, url, side, platform_milliseconds());
 
     if (!entry) {
         platform_unlock();
         return false;
     }
 
-    bool ready = entry->state == ART_READY;
-    Image image = ready ? entry->image : (Image){0};
+    Image image = entry->image;
     bool start = workers < 2 && entry->state == ART_PENDING;
 
     if (start) {
@@ -142,7 +207,7 @@ bool artwork_visit(const char *url, void (*paint)(void *, const Image *), void *
 
     platform_unlock();
 
-    if (ready) {
+    if (image.pixels) {
         paint(context, &image);
     }
 
@@ -152,7 +217,7 @@ bool artwork_visit(const char *url, void (*paint)(void *, const Image *), void *
         platform_unlock();
     }
 
-    return ready;
+    return image.pixels != NULL;
 }
 
 uint32_t artwork_backdrop(uint32_t average) {
@@ -192,5 +257,5 @@ static void average_color(void *context, const Image *image) {
 }
 
 bool artwork_color(const char *url, uint32_t *color) {
-    return artwork_visit(url, average_color, color);
+    return artwork_visit(url, 0, average_color, color);
 }

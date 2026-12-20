@@ -69,6 +69,9 @@ import kotlinx.coroutines.launch
 internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (Item) -> Unit, openScreen: (String) -> Unit,
                               more: (Item) -> Unit, devices: () -> Unit) {
     val playback = core.playback
+    val jam = core.jam.takeIf { it.active && core.canJam }
+    val steer = core.jam.canSteer
+    var jamOpen by remember { mutableStateOf(false) }
     val position = livePosition(playback, step = 150)
     var scrub by remember(playback.uri, playback.deviceId, playback.changingTrack) { mutableStateOf<Float?>(null) }
     var releasedSeek by remember(playback.uri, playback.deviceId, playback.changingTrack) { mutableStateOf<Int?>(null) }
@@ -161,7 +164,19 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconControl(BuildConfig.ICON_CHEVRON_RIGHT, "Close Now Playing", 22.dp, Palette.text, rotation = 90f, onClick = back)
                     val source = playingFrom(core)
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (jam != null) {
+                        // In a Jam, the header names it and opens the invite and participants.
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button,
+                                onClickLabel = "Manage Jam") { jamOpen = true }.padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            JamFacePile(jam.members, Palette.body, size = 22.dp)
+                            Text(jam.title, Modifier.padding(start = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (source.isNotEmpty()) "PLAYING FROM" else "NOW PLAYING", fontSize = 11.sp, letterSpacing = 1.sp,
                             color = Palette.text.copy(alpha = 0.8f))
                         if (source.isNotEmpty()) {
@@ -192,9 +207,9 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                     }
 
                     if (track != null) {
-                        IconControl(if (playback.liked) BuildConfig.ICON_HEART else BuildConfig.ICON_HEART_OUTLINE,
-                            if (playback.liked) "Remove from Liked Songs" else "Save to Liked Songs", 24.dp,
-                            if (playback.liked) Palette.accent else Palette.text) { confirmation.toggleTrackLike(track) }
+                        LikeHeart(playback.liked, playback.likeUnknown, 24.dp, idleTint = Palette.text) {
+                            confirmation.toggleTrackLike(track)
+                        }
                     }
                 }
 
@@ -202,7 +217,7 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                 val duration = playback.durationMs.coerceAtLeast(1)
                 val shown = releasedSeek ?: position
                 key(playback.uri, playback.deviceId, playback.changingTrack) {
-                    ThinSlider(shown.toFloat() / duration, playback.canSeek, "Song position", { scrub = it }) {
+                    ThinSlider(shown.toFloat() / duration, steer && playback.canSeek, "Song position", { scrub = it }) {
                         val requested = (it * duration).toInt().coerceIn(0, duration - 1)
                         releasedSeek = requested
                         Core.seekLyric(playback.uri, requested)
@@ -217,14 +232,14 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     IconControl(BuildConfig.ICON_SHUFFLE, if (playback.shuffle) "Shuffle on" else "Shuffle off", 22.dp,
-                        if (playback.shuffle) Palette.accent else Palette.text, enabled = hasTrack, dot = playback.shuffle) {
+                        if (playback.shuffle) Palette.accent else Palette.text, enabled = steer && hasTrack, dot = playback.shuffle) {
                         Core.action(BuildConfig.ACTION_SHUFFLE)
                     }
-                    IconControl(BuildConfig.ICON_PREVIOUS, "Previous", 30.dp, Palette.text, enabled = hasTrack && playback.canPrevious) {
+                    IconControl(BuildConfig.ICON_PREVIOUS, "Previous", 30.dp, Palette.text, enabled = steer && hasTrack && playback.canPrevious) {
                         Core.action(BuildConfig.ACTION_PREVIOUS)
                     }
                     Box(Modifier.size(68.dp).clip(CircleShape).background(Palette.text)
-                        .clickable(enabled = !core.playbackPreparing, role = Role.Button) { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) }
+                        .clickable(enabled = steer && !core.playbackPreparing, role = Role.Button) { Core.action(BuildConfig.ACTION_TOGGLE_PLAYBACK) }
                         .semantics { contentDescription = when {
                             core.playbackPreparing -> "Preparing playback"
                             playback.changingTrack -> "Switching track"
@@ -242,7 +257,7 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                             DesktopIcon(if (playback.playing) BuildConfig.ICON_PAUSE else BuildConfig.ICON_PLAY, 28.dp, Palette.body)
                         }
                     }
-                    IconControl(BuildConfig.ICON_NEXT, "Next", 30.dp, Palette.text, enabled = hasTrack && playback.canNext) {
+                    IconControl(BuildConfig.ICON_NEXT, "Next", 30.dp, Palette.text, enabled = steer && hasTrack && playback.canNext) {
                         Core.action(BuildConfig.ACTION_NEXT)
                     }
                     val repeating = playback.repeat != BuildConfig.REPEAT_OFF
@@ -250,7 +265,7 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                         BuildConfig.REPEAT_TRACK -> "Repeat song"
                         BuildConfig.REPEAT_CONTEXT -> "Repeat all"
                         else -> "Repeat off"
-                    }, 22.dp, if (repeating) Palette.accent else Palette.text, enabled = hasTrack, dot = repeating,
+                    }, 22.dp, if (repeating) Palette.accent else Palette.text, enabled = steer && hasTrack, dot = repeating,
                         badge = if (playback.repeat == BuildConfig.REPEAT_TRACK) "1" else null) {
                         Core.action(BuildConfig.ACTION_REPEAT)
                     }
@@ -285,5 +300,9 @@ internal fun NowPlayingScreen(core: CoreState, back: () -> Unit, openArtist: (It
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    if (jamOpen && jam != null) {
+        JamSheet(core, dismiss = { jamOpen = false })
     }
 }

@@ -2,6 +2,7 @@
 #include "home_scene.h"
 #include "credits_dialog.h"
 #include "share_dialog.h"
+#include "create_dialog.h"
 #include "skeleton.h"
 #include "search_scene.h"
 
@@ -18,7 +19,7 @@ const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId i
     }
 
     if (id >= HIT_QUEUE_LIKE_FIRST && id <= HIT_QUEUE_LIKE_LAST) {
-        unsigned index = scene->panel_first + (unsigned)(id - HIT_QUEUE_LIKE_FIRST);
+        unsigned index = scene_queue_item(view, scene->panel_first + (unsigned)(id - HIT_QUEUE_LIKE_FIRST));
         return queue_row(&view->queue, index);
     }
 
@@ -28,6 +29,48 @@ const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId i
     }
 
     return id == HIT_TOP_LIKE ? search_scene_item(scene, view, HIT_SEARCH_TOP) : NULL;
+}
+
+bool scene_song_heart(const Scene *scene, const View *view, HitId id, SongHeart *heart) {
+    *heart = (SongHeart){0};
+
+    if (id == HIT_PLAYER_LIKE) {
+        heart->liked = view->playback_liked;
+        heart->unknown = view->playback_like_unknown;
+        return true;
+    }
+
+    if (id >= HIT_BUILDER_PREVIEW_LIKE_FIRST && id <= HIT_BUILDER_PREVIEW_LIKE_LAST) {
+        RecPreviewTrack tracks[REC_RESULT_LIMIT];
+        unsigned count = app_rec_preview_tracks(tracks, REC_RESULT_LIMIT);
+        unsigned index = (unsigned)(id - HIT_BUILDER_PREVIEW_LIKE_FIRST);
+
+        if (index >= count) {
+            return false;
+        }
+
+        heart->liked = tracks[index].liked;
+        heart->unknown = tracks[index].like_unknown;
+        return true;
+    }
+
+    bool listed = id == HIT_TOP_LIKE || (id >= HIT_ROW_LIKE_FIRST && id <= HIT_POPULAR_LIKE_LAST) ||
+                  (id >= HIT_QUEUE_LIKE_FIRST && id <= HIT_QUEUE_LIKE_LAST) ||
+                  (id >= HIT_HISTORY_LIKE_FIRST && id <= HIT_HISTORY_LIKE_LAST);
+    const CatalogItem *item = listed ? scene_like_item(scene, view, id) : NULL;
+
+    if (!item) {
+        return false;
+    }
+
+    heart->liked = item->liked;
+    heart->unknown = item->like_unknown;
+    return true;
+}
+
+bool scene_song_heart_unknown(const Scene *scene, const View *view, HitId id) {
+    SongHeart heart;
+    return scene_song_heart(scene, view, id, &heart) && heart.unknown;
 }
 
 void scene_layout_song_hearts(Scene *scene, const View *view) {
@@ -395,6 +438,7 @@ void scene_layout_popups(Scene *scene, const View *view, float width, float heig
     }
 
     share_dialog_layout(scene, view, width, height);
+    create_layout(scene, view);
 
     if (scene->menu.open) {
         for (unsigned i = 0; i < scene->menu.count && i < CONTEXT_MENU_LIMIT; ++i) {

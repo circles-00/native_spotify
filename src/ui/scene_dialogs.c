@@ -1,3 +1,4 @@
+#include "jam_ui.h"
 #include "scene_actions_internal.h"
 #include "builder_scene.h"
 #include "credits_dialog.h"
@@ -110,10 +111,11 @@ static bool item_at(const Scene *scene, const View *view, float x, float y, Cata
     }
 
     if (scene->panel == PANEL_QUEUE && !scene->panel_recent && scene_contains(scene->side_panel, x, y)) {
-        float top = scene->side_panel.y + QUEUE_LIST_TOP;
+        float top = scene->side_panel.y + scene_queue_top(scene);
 
         if (y >= top && y < scene->side_panel.y + scene->side_panel.h - QUEUE_LIST_BOTTOM) {
-            unsigned index = (unsigned)((y - top + scene->panel_scroll.offset) / QUEUE_ROW_HEIGHT);
+            unsigned index =
+                scene_queue_item(view, (unsigned)((y - top + scene->panel_scroll.offset) / QUEUE_ROW_HEIGHT));
 
             const CatalogItem *item = queue_row(&view->queue, index);
 
@@ -130,7 +132,7 @@ static bool item_at(const Scene *scene, const View *view, float x, float y, Cata
 void scene_context_press(Scene *scene, const View *view, float x, float y) {
     scene->menu = (ContextMenu){0};
 
-    if (scene->login_screen || scene->setup_popup) {
+    if (scene->create_mode != CREATE_CLOSED || scene->login_screen || scene->setup_popup) {
         return;
     }
 
@@ -146,8 +148,9 @@ void scene_context_press(Scene *scene, const View *view, float x, float y) {
         if (item.playable) {
             menu_add(&scene->menu, CTX_PLAY, "Play");
             bool queued = scene_queued(view, item.id);
-            menu_add(&scene->menu, queued ? CTX_DEQUEUE : CTX_QUEUE,
-                     queued ? "Remove from queue" : "Add to queue");
+            // During a Jam the song goes to the shared queue that everyone sees.
+            const char *add = jam_ui_visible(view) ? "Add to Jam queue" : "Add to queue";
+            menu_add(&scene->menu, queued ? CTX_DEQUEUE : CTX_QUEUE, queued ? "Remove from queue" : add);
         }
 
         if (item.kind == ITEM_TRACK && spotify_id_valid(item.id)) {
@@ -331,6 +334,9 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
                 app_playlist_remove(remove_id);
                 scene_open_section_query(scene, BROWSE_PROFILE_PLAYLISTS, "");
             }
+            break;
+        case CONFIRM_QUEUE_CLEAR:
+            app_clear_queue();
             break;
         case CONFIRM_HOME_MIX_REMOVE:
             app_remove_custom_mix_by_id(remove_id, remove_title);

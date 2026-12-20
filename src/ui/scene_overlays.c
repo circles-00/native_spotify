@@ -1,6 +1,7 @@
 #include "scene_draw_internal.h"
 #include "credits_dialog.h"
 #include "share_dialog.h"
+#include "create_dialog.h"
 #include "dark_palette.h"
 #include "scene_internal.h"
 #include "skeleton.h"
@@ -107,7 +108,7 @@ void scene_draw_search_history(const Scene *scene, const View *view, Canvas *can
         }
 
         if (active || scene->focus == like) {
-            scene_draw_song_heart(scene, canvas, like, item->liked);
+            scene_draw_song_heart(scene, canvas, like, (SongHeart){item->liked, item->like_unknown}, 18);
         }
     }
 
@@ -140,6 +141,13 @@ static void confirm_remove_dialog(const Scene *scene, Canvas *canvas) {
     const char *label_name = scene->confirm_remove_title[0] ? scene->confirm_remove_title : "This item";
 
     switch (scene->confirm_kind) {
+    case CONFIRM_QUEUE_CLEAR:
+        heading = "Clear queue?";
+        action_label = "Clear";
+        snprintf(body, sizeof(body), "%s",
+                 scene->jam_bar.h > 0 ? "Every song added to the Jam queue will be removed for everyone."
+                                      : "Every song added to your queue will be removed.");
+        break;
     case CONFIRM_HOME_MIX_REMOVE:
         heading = "Remove Mixtape?";
         snprintf(body, sizeof(body), "\"%s\" will be removed from your Home screen.", label_name);
@@ -423,4 +431,5 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
     add_song_dialog(scene, view, canvas);
     credits_dialog_draw(scene, view, canvas);
     share_dialog_draw(scene, canvas);
+    create_draw(scene, view, canvas);
 }

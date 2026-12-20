@@ -156,14 +156,16 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
         unsigned total = loaded ? view->list.total : 0;
         char duration[64] = {0};
 
-        if (loaded && view->list.duration_known && view->list.duration_ms > 0) {
+        if (loaded && app_list_duration_ready(&view->list)) {
             collection_duration_label(view->list.duration_ms, duration, sizeof(duration));
         }
+
+        const char *owner = scene->section == BROWSE_PLAYLIST_TRACKS ? view->list_owner : "";
 
         const char *progress = scene->section != BROWSE_ARTIST_LIKES || view->artist_likes_ready ? ""
                                : view->artist_likes_failed ? " · Incomplete; refresh to retry"
                                                            : " · Loading liked songs…";
-        snprintf(summary, sizeof(summary), "%u %s%s%s%s", total,
+        snprintf(summary, sizeof(summary), "%.64s%s%u %s%s%s%s", owner, owner[0] ? " · " : "", total,
                  scene->section == BROWSE_QUEUE ? "up next"
                  : total == 1                   ? "song"
                                                 : "songs",
@@ -285,7 +287,7 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
                        !strcmp(view->playback.uri + strlen(view->playback.uri) - 22, item->id);
 
         if (playing) {
-            scene_draw_equalizer(canvas, row.x + 15, row.y + 21);
+            scene_draw_equalizer(scene, canvas, row.x + 15, row.y + 22, 0, view->playback.playing);
         } else {
             char number[16];
             snprintf(number, sizeof(number), "%u", index + 1);
@@ -385,7 +387,7 @@ void scene_draw_list_hearts(const Scene *scene, const View *view, Canvas *canvas
         const CatalogItem *item = scene_like_item(scene, view, id);
 
         if (item) {
-            scene_draw_song_heart(scene, canvas, id, item->liked);
+            scene_draw_song_heart(scene, canvas, id, (SongHeart){item->liked, item->like_unknown}, 18);
         }
     }
 }

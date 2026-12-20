@@ -3,7 +3,14 @@ if(NOT DEFINED NATIVE_VERSION)
   file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" NATIVE_VERSION LIMIT_COUNT 1)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 endif()
-project(native_spotify VERSION ${NATIVE_VERSION} LANGUAGES C)
+
+# NOTE: Release builds may carry a prerelease suffix (0.34.0-beta.3). CMake
+# project versions must be numeric, so the project uses the core version.
+if(NOT NATIVE_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-(alpha|beta)\\.[0-9]+)?$")
+  message(FATAL_ERROR "NATIVE_VERSION must look like 1.2.3 or 1.2.3-beta.4, got '${NATIVE_VERSION}'")
+endif()
+set(NATIVE_VERSION_CORE "${CMAKE_MATCH_1}")
+project(native_spotify VERSION ${NATIVE_VERSION_CORE} LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -15,8 +22,12 @@ add_library(yyjson STATIC vendor/yyjson/yyjson.c)
 target_include_directories(yyjson PUBLIC vendor/yyjson)
 target_compile_definitions(yyjson PRIVATE YYJSON_DISABLE_UTILS=1)
 
+add_library(qrcodegen STATIC vendor/qrcodegen/qrcodegen.c)
+target_include_directories(qrcodegen PUBLIC vendor/qrcodegen)
+
 add_library(core STATIC
   src/core/core.c
+  src/core/qr.c
   src/core/catalog.c
   src/core/collection.c
   src/core/browse.c
@@ -60,6 +71,8 @@ add_library(core STATIC
   src/core/app_home.c
   src/core/app_library.c
   src/core/app_likes.c
+  src/core/app_liked_sync.c
+  src/core/liked_set.c
   src/core/app_mixes.c
   src/core/app_navigation.c
   src/core/app_playlists.c
@@ -74,6 +87,8 @@ add_library(core STATIC
   src/core/app_messages.c
   src/core/chat.c
   src/core/app_chat.c
+  src/core/app_jam.c
+  src/core/app_shared_queue.c
   src/core/app_chat_worker.c
   src/core/app_worker_updates.c
   src/core/app_worker_player.c
@@ -82,7 +97,7 @@ add_library(core STATIC
 include(cmake/Announcements.cmake)
 configure_announcements(core)
 target_include_directories(core PUBLIC src src/core src/platform)
-target_link_libraries(core PUBLIC yyjson)
+target_link_libraries(core PUBLIC yyjson qrcodegen)
 
 set(EMBEDDED_INTER_REGULAR "${CMAKE_CURRENT_BINARY_DIR}/inter_regular_ttf.c")
 set(EMBEDDED_INTER_BOLD "${CMAKE_CURRENT_BINARY_DIR}/inter_bold_ttf.c")
@@ -128,6 +143,9 @@ add_library(presentation STATIC
   src/ui/scene_keys.c
   src/ui/scene_widgets.c
   src/ui/scene_sidebar.c
+  src/ui/create_dialog.c
+  src/ui/jam_ui.c
+  src/ui/panel_jam.c
   src/ui/list_scene.c
   src/ui/scene_chrome.c
   src/ui/scene_auth.c
@@ -362,13 +380,40 @@ endif()
 install(TARGETS native_spotify RUNTIME DESTINATION .)
 install(FILES README.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES vendor/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE)
+install(FILES vendor/qrcodegen/LICENSE DESTINATION licenses RENAME qrcodegen-LICENSE)
 install(FILES vendor/wayland-protocols/LICENSE DESTINATION licenses RENAME wayland-protocols-LICENSE)
 install(FILES assets/Inter-LICENSE.txt DESTINATION licenses RENAME Inter-LICENSE.txt)
 install(DIRECTORY docs DESTINATION .)
+set(CPACK_PACKAGE_NAME "Native Spotify")
+set(CPACK_PACKAGE_VENDOR "Native Spotify contributors")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "Native Spotify")
 set(CPACK_GENERATOR ZIP)
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
 set(CPACK_PACKAGE_FILE_NAME "native-spotify-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+
+# NOTE: Windows also gets a per-machine NSIS installer with Start menu and
+# uninstall entries when makensis is available (it is on GitHub runners).
+if(WIN32)
+  find_program(NATIVE_MAKENSIS makensis)
+
+  if(NATIVE_MAKENSIS)
+    list(APPEND CPACK_GENERATOR NSIS)
+    set(CPACK_NSIS_DISPLAY_NAME "Native Spotify")
+    set(CPACK_NSIS_PACKAGE_NAME "Native Spotify")
+    set(CPACK_NSIS_MUI_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/native_spotify.ico")
+    set(CPACK_NSIS_MUI_UNIICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/native_spotify.ico")
+    set(CPACK_NSIS_INSTALLED_ICON_NAME "native_spotify.exe")
+    set(CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
+    set(CPACK_PACKAGE_EXECUTABLES "native_spotify;Native Spotify")
+    set(CPACK_CREATE_DESKTOP_LINKS "native_spotify")
+    set(CPACK_NSIS_MUI_FINISHPAGE_RUN "native_spotify.exe")
+    set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/circles-00/native_spotify")
+    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+  endif()
+endif()
+
 include(CPack)
 
 if(MSVC)
@@ -385,7 +430,7 @@ else()
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 
-    foreach(target core yyjson presentation native_spotify)
+    foreach(target core yyjson qrcodegen presentation native_spotify)
       target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endforeach()
 
@@ -396,6 +441,13 @@ endif()
 include(CTest)
 
 if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter)
+
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME release_version_tests
+             COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/release_version_tests.py")
+  endif()
+
   add_executable(announcement_tests tests/announcement_tests.c)
   target_link_libraries(announcement_tests PRIVATE core)
   add_test(NAME announcement_tests COMMAND announcement_tests)
@@ -408,6 +460,10 @@ if(BUILD_TESTING)
   add_executable(content_tests tests/content_tests.c)
   target_link_libraries(content_tests PRIVATE core)
   add_test(NAME content_tests COMMAND content_tests)
+
+  add_executable(liked_set_tests tests/liked_set_tests.c)
+  target_link_libraries(liked_set_tests PRIVATE core)
+  add_test(NAME liked_set_tests COMMAND liked_set_tests)
 
   add_executable(browse_tests tests/browse_tests.c)
   target_link_libraries(browse_tests PRIVATE core)

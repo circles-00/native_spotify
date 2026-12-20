@@ -8,6 +8,19 @@ import org.junit.Test
 
 class CoreSnapshotTest {
     @Test
+    fun jamRequiresConnectedBridgeAndDefaultsToInactive() {
+        assertFalse(parseSnapshot("{}").jam.active)
+        assertFalse(parseSnapshot("""{"friends":{"available":true}}""").canJam)
+
+        val state = parseSnapshot("""{"friends":{"available":true,"connected":true},
+            "jam":{"active":true,"owner":true,"link":"https://example.org/invite"}}""")
+        assertTrue(state.canJam)
+        assertTrue(state.jam.active)
+        assertTrue(state.jam.owner)
+        assertEquals("https://example.org/invite", state.jam.link)
+    }
+
+    @Test
     fun announcementIsOptionalAndPreservesRevision() {
         assertNull(parseSnapshot("{}").announcement)
 
@@ -53,6 +66,19 @@ class CoreSnapshotTest {
         assertEquals(5_000, playing.position(now = 99_000))
         assertEquals(1_000, paused.position(now = 12_000))
         assertEquals("4uLU6hMCjMI75M1A2tKUQC", playing.item()?.id)
+    }
+
+    @Test
+    fun repeatTrackWrapsOnlyWhileAdvancing() {
+        val playback = PlaybackInfo(
+            playing = true, repeat = BuildConfig.REPEAT_TRACK, positionMs = 4_900,
+            durationMs = 5_000, receivedAt = 10_000,
+        )
+
+        assertEquals(0, playback.position(now = 10_100))
+        assertEquals(150, playback.position(now = 20_250))
+        assertEquals(4_900, playback.copy(seeking = true).position(now = 10_250))
+        assertEquals(5_000, playback.copy(repeat = BuildConfig.REPEAT_CONTEXT).position(now = 10_250))
     }
 
     @Test

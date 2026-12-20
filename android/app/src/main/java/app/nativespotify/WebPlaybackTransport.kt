@@ -413,9 +413,18 @@ internal fun webPlaybackJson(
     val duration = state.optInt("duration", track.optInt("duration_ms", 0)).coerceAtLeast(0)
     val basePos = state.optLong("position", 0L).coerceAtLeast(0L)
     val elapsed = if (playing && receivedAtMs > 0L) (now - receivedAtMs).coerceAtLeast(0L) else 0L
-    val progress = (basePos + elapsed)
-        .coerceIn(0L, if (duration > 0) duration.toLong() else Int.MAX_VALUE.toLong())
-        .toInt()
+
+    val repeatState = when (state.optInt("repeat_mode", 0)) {
+        1 -> "context"
+        2 -> "track"
+        else -> "off"
+    }
+
+    val progress = if (playing && repeatState == "track" && duration > 0) {
+        ((basePos + elapsed) % duration).toInt()
+    } else {
+        (basePos + elapsed).coerceAtMost(if (duration > 0) duration.toLong() else Int.MAX_VALUE.toLong()).toInt()
+    }
 
     val album = track.optJSONObject("album")
     val images = album?.optJSONArray("images") ?: JSONArray()
@@ -448,18 +457,12 @@ internal fun webPlaybackJson(
         )
         .put("artists", artists)
 
-    val repeatState = when (state.optInt("repeat_mode", 0)) {
-        1 -> "context"
-        2 -> "track"
-        else -> "off"
-    }
-
     val disallows = state.optJSONObject("disallows")
     val volume = state.optInt("volume", 100).coerceIn(0, 100)
     val contextUri = state.optString("context_uri")
     val anchor = JSONObject()
-        .put("position_ms", progress)
-        .put("timestamp_ms", now)
+        .put("position_ms", basePos)
+        .put("timestamp_ms", receivedAtMs)
         .put("speed", if (playing) 1.0 else 0.0)
 
     return JSONObject()

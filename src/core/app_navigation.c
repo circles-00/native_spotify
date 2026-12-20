@@ -32,6 +32,10 @@ bool app_begin_browse(Job job) {
     unsigned revision = app_state.view.list.revision + 1;
     app_state.view.list =
         (ListView){.request = job.browse, .selected = -1, .revision = revision, .loading = true};
+    app_state.view.list_owner[0] = 0;
+
+    const CatalogItem *source =
+        job.item.kind == ITEM_PLAYLIST && !strcmp(job.item.id, job.browse.id) ? &job.item : NULL;
 
     if (job.browse.kind == BROWSE_PLAYLIST_TRACKS && app_state.playlists) {
         for (unsigned i = 0; i < app_state.view.playlists.count; ++i) {
@@ -40,13 +44,24 @@ bool app_begin_browse(Job job) {
 
                 if (!job.browse.artwork[0]) {
                     copy_utf8(job.browse.artwork, sizeof(job.browse.artwork), app_state.playlists[i].artwork);
-                    app_state.view.list.request = job.browse;
+                }
+
+                if (!source || !source->owner_id[0]) {
+                    source = &app_state.playlists[i];
                 }
 
                 break;
             }
         }
     }
+
+    if (job.browse.kind == BROWSE_PLAYLIST_TRACKS && source) {
+        const ProfileInfo *me = &app_state.view.profile;
+        browse_playlist_owner(source->owner_id, source->detail, me->loaded ? me->id : "", me->name,
+                              app_state.view.list_owner, sizeof(app_state.view.list_owner));
+    }
+
+    app_state.view.list.request = job.browse;
 
     if (job.browse.kind == BROWSE_SONG_RADIO) {
         app_state.radio_seed = job.item;
@@ -57,23 +72,47 @@ bool app_begin_browse(Job job) {
     app_state.view.search_album_count = 0;
     app_state.view.search_playlist_count = 0;
     app_state.view.status[0] = 0;
-    app_state.view.details = (CollectionInfo){0};
-    content_publish_artist_likes();
     bool details = job.browse.kind == BROWSE_ALBUM_TRACKS || job.browse.kind == BROWSE_ARTIST_ALBUMS;
-    app_state.view.details.item.kind = job.browse.kind == BROWSE_ARTIST_ALBUMS ? ITEM_ARTIST : ITEM_ALBUM;
-    snprintf(app_state.view.details.item.id, sizeof(app_state.view.details.item.id), "%s", job.browse.id);
-    copy_utf8(app_state.view.details.item.title, sizeof(app_state.view.details.item.title), job.browse.title);
-    copy_utf8(app_state.view.details.item.artwork, sizeof(app_state.view.details.item.artwork),
-              job.browse.artwork);
+    ItemKind detail_kind = job.browse.kind == BROWSE_ARTIST_ALBUMS ? ITEM_ARTIST : ITEM_ALBUM;
+    const CollectionInfo *shown = &app_state.view.details;
 
+    // NOTE: Reopening the page already shown (a discography filter, going back) keeps its header,
+    // so the avatar and its numbers do not blank out while the details load again.
+    bool same_item =
+        details && shown->loaded && shown->item.kind == detail_kind && !strcmp(shown->item.id, job.browse.id);
+
+    if (!same_item) {
+        app_state.view.details = (CollectionInfo){0};
+        app_state.view.details.item.kind = detail_kind;
+        snprintf(app_state.view.details.item.id, sizeof(app_state.view.details.item.id), "%s", job.browse.id);
+        copy_utf8(app_state.view.details.item.title, sizeof(app_state.view.details.item.title),
+                  job.browse.title);
+        copy_utf8(app_state.view.details.item.artwork, sizeof(app_state.view.details.item.artwork),
+                  job.browse.artwork);
+    }
+
+    content_publish_artist_likes();
+
+    // NOTE: Show a cached header right away even when it is old; only a fresh one skips the refetch.
     for (unsigned i = 0; details && i < DETAIL_CACHE_LIMIT; ++i) {
-        if (app_state.detail_cache[i].info.loaded &&
-            app_state.detail_cache[i].info.item.kind == app_state.view.details.item.kind &&
-            !strcmp(app_state.detail_cache[i].info.item.id, job.browse.id) &&
-            platform_milliseconds() - app_state.detail_cache[i].fetched_ms < 300000) {
-            app_state.view.details = app_state.detail_cache[i].info;
+        const DetailCacheEntry *entry = &app_state.detail_cache[i];
+
+        bool match = entry->info.loaded && entry->info.item.kind == detail_kind &&
+                     !strcmp(entry->info.item.id, job.browse.id);
+
+        if (!match) {
+            continue;
+        }
+
+        if (!same_item) {
+            app_state.view.details = entry->info;
+        }
+
+        if (platform_milliseconds() - entry->fetched_ms < 300000) {
             details = false;
         }
+
+        break;
     }
 
     bool full_list = job.browse.kind == BROWSE_PLAYLIST_TRACKS || job.browse.kind == BROWSE_SAVED_TRACKS;

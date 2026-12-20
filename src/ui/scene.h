@@ -2,8 +2,10 @@
 #define NATIVE_SCENE_H
 
 #include "app.h"
+#include <stdint.h>
 #include "app_chat.h"
 #include "canvas.h"
+#include "qr.h"
 #include "scroll.h"
 
 #define ROW_SLOTS (HIT_ROW_LAST - HIT_ROW_FIRST + 1)
@@ -50,6 +52,7 @@ typedef enum {
     HIT_CLIENT_ID,
     HIT_DEV_DASHBOARD,
     HIT_DEV_GUIDE,
+    HIT_COPY_REDIRECT,
     HIT_TRACKS,
     HIT_ALBUMS,
     HIT_PLAYLISTS,
@@ -102,6 +105,18 @@ typedef enum {
     HIT_LYRICS,
     HIT_PANEL_CLOSE,
     HIT_PANEL_QUEUE,
+    HIT_PANEL_JAM,
+    HIT_JAM_BAR,
+    HIT_JAM_INVITE,
+    HIT_JAM_END,
+    HIT_JAM_INVITE_CLOSE,
+    HIT_JAM_COPY,
+    HIT_JAM_PLAYBACK_TOGGLE,
+    HIT_JAM_VOLUME_TOGGLE,
+    HIT_JAM_BACK,
+    HIT_JAM_REMOVE_ALL,
+    HIT_JAM_REMOVE_FIRST,
+    HIT_JAM_REMOVE_LAST = HIT_JAM_REMOVE_FIRST + 11,
     HIT_PANEL_RECENT_TAB,
     HIT_PANEL_QUEUE_TAB,
     HIT_PANEL_RECENT_FIRST,
@@ -211,6 +226,7 @@ typedef enum {
     HIT_ADD_SONG_ROW_FIRST,
     HIT_ADD_SONG_ROW_LAST = HIT_ADD_SONG_ROW_FIRST + 6,
     HIT_SHARE_CLOSE,
+    HIT_SHARE_COPY,
     HIT_SHARE_SEARCH,
     HIT_SHARE_ROW_FIRST,
     HIT_SHARE_ROW_LAST = HIT_SHARE_ROW_FIRST + SHARE_DIALOG_ROWS - 1,
@@ -228,6 +244,13 @@ typedef enum {
     HIT_LIBRARY_RESIZE,
     HIT_PANEL_RESIZE,
     HIT_MIX_BUILDER,
+    HIT_CREATE,
+    HIT_CREATE_PLAYLIST,
+    HIT_CREATE_JAM,
+    HIT_CREATE_NAME,
+    HIT_CREATE_PRIMARY,
+    HIT_CREATE_SECONDARY,
+    HIT_CREATE_CLOSE,
     HIT_BUILDER_SEARCH,
     HIT_BUILDER_SEARCH_CLEAR,
     HIT_BUILDER_TAB_SONGS,
@@ -328,6 +351,11 @@ typedef enum {
     CTX_SHARE
 } ContextAction;
 
+typedef enum { CREATE_CLOSED, CREATE_MENU, CREATE_PLAYLIST, CREATE_JAM, CREATE_CONFIRM } CreateMode;
+
+// What the Jam confirmation dialog (CREATE_CONFIRM) will do.
+typedef enum { JAM_CONFIRM_EXIT, JAM_CONFIRM_REMOVE, JAM_CONFIRM_REMOVE_ALL } JamConfirm;
+
 typedef enum {
     CONFIRM_NONE,
     CONFIRM_PLAYLIST_REMOVE,
@@ -335,7 +363,8 @@ typedef enum {
     CONFIRM_PLAYLIST_TRACK_REMOVE,
     CONFIRM_MIX_TRACK_REMOVE,
     CONFIRM_DISCONNECT,
-    CONFIRM_FRIENDS_DISCONNECT
+    CONFIRM_FRIENDS_DISCONNECT,
+    CONFIRM_QUEUE_CLEAR
 } ConfirmKind;
 
 typedef struct {
@@ -415,7 +444,7 @@ typedef struct {
     Scroll panel_scroll;
     unsigned friend_measure_rev;
     unsigned friend_measure_first;
-    bool friends_eq_active;
+    bool eq_active;
     float eq_phase;
     float friend_user_w[FRIENDS_VISIBLE_SLOTS];
     float friend_track_w[FRIENDS_VISIBLE_SLOTS];
@@ -442,6 +471,31 @@ typedef struct {
     Rect share_panel;
     char share_query[SEARCH_CAPACITY];
     InputState share_input;
+    bool share_copied;
+    bool share_messages;
+    CreateMode create_mode;
+    Rect create_panel;
+    char create_name[SEARCH_CAPACITY];
+    InputState create_input;
+    bool invite_copied;
+    bool redirect_copied;
+    JamPeople jam_people;
+    QrCode jam_qr;
+    unsigned jam_qr_revision;
+    bool jam_was_active;
+    // Knob positions (0 off, 1 on) of the volume and playback switches, eased toward their state.
+    float jam_knob[2];
+    float jam_knob_target[2];
+    bool jam_knob_known;
+    bool jam_invite_open;
+    bool jam_people_open;
+    float queue_jam_h;
+    Rect jam_bar;
+    JamConfirm jam_confirm;
+    unsigned jam_confirm_member;
+    unsigned jam_confirm_revision;
+    char clipboard[SEARCH_CAPACITY];
+    bool clipboard_pending;
     float main_origin;
     float main_row_height;
     unsigned main_columns;
@@ -540,6 +594,34 @@ typedef struct {
     char playing_on_measured_device[256];
 } Scene;
 
+// Queue rows: songs queued by the app or by people come first, then a
+// "Next up" heading row, then the playing context, as in Spotify.
+#define QUEUE_HEADING UINT32_MAX
+
+static inline unsigned scene_queue_split(const View *view) {
+    unsigned split = view->queue.queued + view->queue.added;
+    return split && split < view->queue.total ? split : 0;
+}
+
+static inline unsigned scene_queue_slots(const View *view) {
+    return view->queue.total + (scene_queue_split(view) ? 1 : 0);
+}
+
+static inline unsigned scene_queue_item(const View *view, unsigned slot) {
+    unsigned split = scene_queue_split(view);
+
+    if (!split || slot < split) {
+        return slot;
+    }
+
+    return slot == split ? QUEUE_HEADING : slot - 1;
+}
+
+// The queue list starts lower while a Jam shows its controls above it.
+static inline float scene_queue_top(const Scene *scene) {
+    return QUEUE_LIST_TOP + scene->queue_jam_h;
+}
+
 Rect scene_song_art(const Scene *scene, HitId id);
 bool scene_queued(const View *view, const char *id);
 
@@ -563,11 +645,13 @@ bool scene_resize_hit(HitId id);
 float scene_library_max(float width);
 float scene_panel_max(float width, float rail);
 HitId scene_hit(const Scene *scene, float x, float y);
+HitId scene_scrollbar_zone(const Scene *scene, float x, float y);
 void scene_hover(Scene *scene, HitId hit, uint64_t now);
 bool scene_tick(Scene *scene, uint64_t now);
 void scene_activate(Scene *scene, const View *view, HitId hit);
 void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now);
 void scene_context_press(Scene *scene, const View *view, float x, float y);
+bool scene_is_text_input(HitId id);
 void scene_motion(Scene *scene, float x);
 void scene_pointer_motion(Scene *scene, float x, float y);
 void scene_scrollbars(Scene *scene, Canvas *canvas);
@@ -585,6 +669,20 @@ void scene_search(Scene *scene);
 void scene_scroll(Scene *scene, const View *view, int direction);
 void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, bool page);
 const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId id);
+
+// The state of one song's like button. Unknown means no answer has arrived yet: the heart is drawn
+// dimmed, ignores clicks, and shows the not-allowed cursor.
+typedef struct {
+    bool liked;
+    bool unknown;
+} SongHeart;
+
+// The like state behind any like button hit (rows, popular, queue, search, player, mix preview).
+// Returns false for a hit that is not a like button.
+bool scene_song_heart(const Scene *scene, const View *view, HitId id, SongHeart *heart);
+bool scene_song_heart_unknown(const Scene *scene, const View *view, HitId id);
+// The one like button every song list and the player bar draw, centered in its hit.
+void scene_draw_song_heart(const Scene *scene, Canvas *canvas, HitId id, SongHeart heart, float size);
 const CatalogItem *scene_home_item(const View *view, unsigned index);
 const CatalogItem *scene_home_quick_item(const View *view, unsigned index);
 bool scene_home_made_for_you(const View *view);

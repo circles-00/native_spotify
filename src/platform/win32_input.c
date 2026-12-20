@@ -68,10 +68,11 @@ static void apply_cursor(void) {
         return;
     }
 
-    LPCWSTR resource = cursor == UI_CURSOR_IBEAM    ? IDC_IBEAM
-                       : cursor == UI_CURSOR_HAND   ? IDC_HAND
-                       : cursor == UI_CURSOR_RESIZE ? IDC_SIZEWE
-                                                    : IDC_ARROW;
+    LPCWSTR resource = cursor == UI_CURSOR_IBEAM         ? IDC_IBEAM
+                       : cursor == UI_CURSOR_HAND        ? IDC_HAND
+                       : cursor == UI_CURSOR_RESIZE      ? IDC_SIZEWE
+                       : cursor == UI_CURSOR_NOT_ALLOWED ? IDC_NO
+                                                         : IDC_ARROW;
     SetCursor(LoadCursorW(NULL, resource));
 }
 
@@ -110,6 +111,15 @@ static void copy_search(HWND hwnd, const char *utf8) {
     }
 
     CloseClipboard();
+}
+
+static void copy_pending(HWND hwnd) {
+    WindowState *main_window = win32_window_state();
+    char pending[SEARCH_CAPACITY];
+
+    if (ui_controller_take_clipboard(&main_window->controller, pending, sizeof(pending))) {
+        copy_search(hwnd, pending);
+    }
 }
 
 static void paste_search(HWND hwnd) {
@@ -342,6 +352,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
 
         ui_controller_release(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)),
                               win32_logical(GET_Y_LPARAM(lparam)), GetTickCount64());
+        copy_pending(hwnd);
         ReleaseCapture();
         refresh_layout();
         return 0;
@@ -435,6 +446,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
 
         if (win32_mapped_key(wparam, &mapped)) {
             ui_controller_key_mods(&main_window->controller, mapped, shift, ctrl, GetTickCount64());
+            copy_pending(hwnd);
             refresh_layout();
         }
 

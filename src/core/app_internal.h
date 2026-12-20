@@ -4,6 +4,7 @@
 #include "app.h"
 #include "api.h"
 #include "browse_cache.h"
+#include "liked_set.h"
 #include "platform.h"
 #include "yyjson.h"
 
@@ -47,6 +48,12 @@ typedef struct {
     char id[23];
     bool liked;
     bool known;
+    // A check for this song is in flight.
+    bool pending;
+    // The answer came from the user's own like or unlike in this app, not from a server check.
+    bool local;
+    // When the answer was recorded, in platform milliseconds.
+    uint64_t at_ms;
 } LikeStatus;
 
 #define LIKE_STATUS_CAPACITY 256
@@ -164,6 +171,17 @@ typedef struct {
     char handoff_id[23];
     bool handoff_inflight;
     StaleHandoff stale_handoffs[UP_NEXT_STALE_LIMIT];
+    LikedSet liked;
+    LikedSet liked_build;
+    uint64_t liked_base_ms;
+    uint64_t liked_build_ms;
+    uint64_t liked_sync_ms;
+    uint64_t liked_retry_ms;
+    unsigned liked_offset;
+    unsigned liked_delta_pages;
+    unsigned liked_delta_count;
+    bool liked_loaded;
+    bool liked_syncing;
     LikeStatus like_status[LIKE_STATUS_CAPACITY];
     unsigned like_status_next;
     bool like_status_inflight;
@@ -206,13 +224,23 @@ void app_arrange_list_locked(void);
 bool app_collection_store_radio(const BrowseRequest *request, const SongRadio *radio);
 void app_store_library(const BrowseRequest *request, const BrowsePage *page);
 bool app_begin_browse(Job job);
-bool app_song_liked(const char *id);
+bool app_song_liked(const char *id, const char *isrc);
+bool app_song_like_known(const char *id, const char *isrc);
+void app_resolve_song_like_locked(CatalogItem *item, bool in_liked_songs);
 void app_remember_like_locked(const char *id, bool liked);
 void app_request_like_status(const View *view);
 void app_finish_like_status(const Job *job, const bool *liked);
 void app_finish_playlist_add(const Job *job, const char *error);
 void app_finish_song_like(const Job *job, const char *error);
 void app_scan_likes(void);
+bool app_liked_ready_locked(void);
+void app_request_liked_sync(void);
+void app_run_liked_sync(Spotify *spotify, const Job *job);
+void app_finish_liked_sync(const Job *job, bool ok);
+void app_liked_apply_locked(const char *id, const char *isrc, bool liked);
+char *app_liked_text_locked(void);
+void app_liked_save(char *text);
+void app_liked_reset_locked(void);
 void app_record_playlist_used_locked(const char *id);
 void app_sort_playlists_locked(CatalogItem *items, unsigned count);
 void app_save_playback_locked(bool force);
@@ -226,6 +254,7 @@ unsigned app_queue_total_locked(const Queue *spotify);
 const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index);
 const CatalogItem *app_queue_next_locked(void);
 void app_capture_play_order_locked(const Job *job);
+void app_capture_play_order_items_locked(const CatalogItem *items, unsigned count);
 void app_follow_play_order_locked(bool append);
 bool app_up_next_skip(Spotify *spotify, const Playback *target, unsigned session);
 bool app_skip_command(Spotify *spotify, const Playback *target, const char *command, unsigned session);
@@ -244,6 +273,18 @@ void app_run_player(Spotify *spotify, const Job *job);
 Lane app_lane_for(Action action);
 bool app_player_command(Action action);
 bool app_submit(Job job);
+bool app_jam_allows_locked(Action action);
+void app_jam_clear_locked(void);
+bool app_jam_due_locked(uint64_t now, uint64_t *deadline, bool *paint);
+bool app_jam_apply_locked(const char *json, JamAction action);
+unsigned app_up_next_release_locked(CatalogItem *out, unsigned limit);
+void app_up_next_restore_front_locked(const CatalogItem *items, unsigned count);
+void app_run_jam(const Job *job);
+void app_run_clear_shared_queue(const Job *job);
+void app_queue_reconcile(Queue *queue);
+bool app_queue_keep_stale_locked(const Queue *fetched, uint64_t now);
+bool app_shared_queue_due_locked(uint64_t now, uint64_t *deadline);
+void app_queue_note_change_locked(void);
 void app_chat_clear_locked(void);
 bool app_chat_poll_locked(uint64_t now, uint64_t *deadline, Job *job);
 bool app_command_pending(void);

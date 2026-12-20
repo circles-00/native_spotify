@@ -33,6 +33,8 @@ static uint32_t cursor_shape_enum(WlCursorKind kind) {
         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE;
     case WL_CURSOR_MOVE:
         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE;
+    case WL_CURSOR_NOT_ALLOWED:
+        return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED;
     default:
         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     }
@@ -66,6 +68,8 @@ static const char *cursor_fallback_name(WlCursorKind kind, unsigned alt) {
         return alt == 0 ? "e-resize" : "right_side";
     case WL_CURSOR_MOVE:
         return alt == 0 ? "move" : "fleur";
+    case WL_CURSOR_NOT_ALLOWED:
+        return alt == 0 ? "not-allowed" : "crossed_circle";
     default:
         return alt == 0 ? "default" : "left_ptr";
     }
@@ -168,6 +172,8 @@ static WlCursorKind map_ui_cursor(UiCursor cursor) {
         return WL_CURSOR_POINTER;
     case UI_CURSOR_RESIZE:
         return WL_CURSOR_EW_RESIZE;
+    case UI_CURSOR_NOT_ALLOWED:
+        return WL_CURSOR_NOT_ALLOWED;
     default:
         return WL_CURSOR_DEFAULT;
     }
@@ -330,6 +336,13 @@ static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t s
             float y = 0.0f;
             linux_wl_surface_to_scene(app, ptr->x, ptr->y, &x, &y);
             ui_controller_release(&app->controller, x, y, linux_milliseconds());
+
+            char pending[SEARCH_CAPACITY];
+
+            if (ui_controller_take_clipboard(&app->controller, pending, sizeof(pending))) {
+                linux_wl_copy_text(app, pending);
+            }
+
             app->dirty = true;
         }
     } else if (button == WL_BTN_RIGHT && pressed) {

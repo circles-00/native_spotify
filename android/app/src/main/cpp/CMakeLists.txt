@@ -55,6 +55,8 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/app_home.c
     ${repo}/src/core/app_library.c
     ${repo}/src/core/app_likes.c
+    ${repo}/src/core/app_liked_sync.c
+    ${repo}/src/core/liked_set.c
     ${repo}/src/core/app_mixes.c
     ${repo}/src/core/app_navigation.c
     ${repo}/src/core/app_playlists.c
@@ -69,6 +71,10 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/app_messages.c
     ${repo}/src/core/chat.c
     ${repo}/src/core/app_chat.c
+    ${repo}/src/core/app_jam.c
+    ${repo}/src/core/app_shared_queue.c
+    ${repo}/src/core/qr.c
+    ${repo}/vendor/qrcodegen/qrcodegen.c
     ${repo}/src/core/app_chat_worker.c
     ${repo}/src/core/app_worker_updates.c
     ${repo}/src/core/app_worker_player.c
@@ -83,7 +89,7 @@ add_library(native_spotify_android SHARED
 include(${repo}/cmake/Announcements.cmake)
 configure_announcements(native_spotify_android)
 target_include_directories(native_spotify_android PRIVATE
-    ${repo}/src ${repo}/src/core ${repo}/src/ui ${repo}/src/platform ${repo}/vendor/yyjson)
+    ${repo}/src ${repo}/src/core ${repo}/src/ui ${repo}/src/platform ${repo}/vendor/yyjson ${repo}/vendor/qrcodegen)
 target_compile_definitions(native_spotify_android PRIVATE YYJSON_DISABLE_UTILS=1)
 target_compile_options(native_spotify_android PRIVATE -ffunction-sections -fdata-sections -Wall -Wextra)
 target_link_options(native_spotify_android PRIVATE -Wl,--gc-sections)

@@ -79,6 +79,8 @@ internal object NativeCore {
     external fun messagesSubmit(session: Int, request: ByteArray): Int
     external fun messagesTake(ticket: Int): ByteArray?
     external fun friendsVisible(visible: Boolean)
+    external fun jam(action: Int)
+    external fun jamRemove(member: Int, revision: Int)
     external fun friendsLogin()
     external fun friendsCancelLogin()
     external fun friendsRefresh()
@@ -112,6 +114,7 @@ internal data class Item(
     val playable: Boolean, val durationMs: Int, val explicit: Boolean, val liked: Boolean, val trackNumber: Int,
     val discNumber: Int, val artistId: String, val albumId: String, val albumTitle: String,
     val releaseDate: String, val albumType: String, val ownerId: String, val json: String,
+    val likeUnknown: Boolean = false,
 ) {
     val uri: String get() = "spotify:${kindName(kind)}:$id"
 
@@ -131,6 +134,7 @@ internal data class ListState(
     val sort: Int = 0, val descending: Boolean = false, val filter: String = "", val loaded: Boolean = false,
     val more: Boolean = false, val loading: Boolean = false, val revision: Int = 0, val arrangeable: Boolean = false,
     val rows: List<Item> = emptyList(),
+    val owner: String = "",
 ) {
     fun row(index: Int): Item? = rows.getOrNull(index - first)
 }
@@ -154,9 +158,16 @@ internal data class PlaybackInfo(
     val receivedAt: Long = 0, val deviceId: String = "", val volume: Int = -1, val canVolume: Boolean = false,
     val changingTrack: Boolean = false,
     val seeking: Boolean = false,
+    val likeUnknown: Boolean = false,
 ) {
     fun position(now: Long = clock()): Int {
-        val moved = if (playing && !changingTrack && !seeking) (now - receivedAt).coerceAtLeast(0) else 0
+        val advancing = playing && !changingTrack && !seeking
+        val moved = if (advancing) (now - receivedAt).coerceAtLeast(0) else 0
+
+        if (advancing && repeat == BuildConfig.REPEAT_TRACK && durationMs > 0) {
+            return ((positionMs + moved) % durationMs).toInt()
+        }
+
         return (positionMs + moved).coerceIn(0, durationMs.toLong().coerceAtLeast(0)).toInt()
     }
 
@@ -164,7 +175,8 @@ internal data class PlaybackInfo(
         val id = uri.removePrefix("spotify:track:").takeIf { uri.startsWith("spotify:track:") } ?: return null
         return itemFromJson(JSONObject().put("kind", BuildConfig.ITEM_TRACK).put("id", id).put("title", title)
             .put("detail", artist).put("artistId", artistId).put("albumId", albumId).put("albumTitle", album)
-            .put("artwork", artwork).put("playable", true).put("liked", liked).put("durationMs", durationMs).toString())
+            .put("artwork", artwork).put("playable", true).put("liked", liked).put("likeUnknown", likeUnknown)
+            .put("durationMs", durationMs).toString())
     }
 }
 
@@ -177,7 +189,10 @@ internal data class DevicesInfo(val engineId: String = "", val remoteSelected: B
                                 val items: List<DeviceInfo> = emptyList())
 
 internal data class QueueInfo(val first: Int = 0, val total: Int = 0, val queued: Int = 0, val current: Item? = null,
-                              val items: List<Item> = emptyList())
+                              val items: List<Item> = emptyList(), val added: Int = 0) {
+    // Songs queued in the app or by people come first, then the playing context ("Next up").
+    val upcoming get() = queued + added
+}
 
 internal data class LyricWord(val startMs: Int, val endMs: Int, val text: String)
 internal data class LyricLine(
@@ -341,6 +356,7 @@ internal data class CoreState(
     val searchPlaylists: List<Item> = emptyList(), val history: List<Item> = emptyList(),
     val artistLikedCount: Int = 0, val artistLikesReady: Boolean = false, val artistLikesFailed: Boolean = false,
     val playback: PlaybackInfo = PlaybackInfo(), val queue: QueueInfo = QueueInfo(), val lyrics: LyricsInfo = LyricsInfo(),
+    val jam: JamInfo = JamInfo(),
     val friends: FriendsInfo = FriendsInfo(),
     val credits: TrackCreditsInfo = TrackCreditsInfo(),
     val engine: Int = 0, val engineMessage: String = "", val setupRevision: Int = 0,
@@ -359,6 +375,7 @@ private fun JSONObject.item() = Item(
     optString("artwork"), optBoolean("playable"), optInt("durationMs"), optBoolean("explicit"), optBoolean("liked"),
     optInt("trackNumber"), optInt("discNumber"), optString("artistId"), optString("albumId"), optString("albumTitle"),
     optString("releaseDate"), optString("albumType"), optString("ownerId"), toString(),
+    likeUnknown = optBoolean("likeUnknown"),
 )
 
 private fun JSONObject.items(key: String) = optJSONArray(key).objects().map { it.item() }
@@ -368,6 +385,7 @@ private fun JSONObject.list(): ListState = ListState(
     optString("artwork"), optInt("first"), optInt("count"), optInt("total"), optLong("durationMs"), optInt("sort"),
     optBoolean("descending"), optString("filter"), optBoolean("loaded"), optBoolean("more"), optBoolean("loading"),
     optInt("revision"), optBoolean("arrangeable"), items("rows"),
+    owner = optString("owner"),
 )
 
 private fun JSONObject.page() = Page(optInt("total"), optBoolean("loaded"), items("items"))
@@ -380,6 +398,7 @@ private fun JSONObject.playback(now: Long) = PlaybackInfo(
     optInt("revision"), now, optString("deviceId"), optInt("volume", -1), optBoolean("canVolume"),
     optBoolean("changingTrack"),
     optBoolean("seeking"),
+    likeUnknown = optBoolean("likeUnknown"),
 )
 
 private fun JSONObject.devices(): DevicesInfo {
@@ -548,7 +567,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         artistLikesFailed = root.optBoolean("artistLikesFailed"),
         playback = root.optJSONObject("playback")?.playback(now) ?: PlaybackInfo(),
         queue = QueueInfo(queue.optInt("first"), queue.optInt("total"), queue.optInt("queued"),
-            queue.items("current").firstOrNull(), queue.items("items")),
+            queue.items("current").firstOrNull(), queue.items("items"), queue.optInt("added")),
         lyrics = LyricsInfo(
             state = lyrics.optInt("state"),
             uri = lyrics.optString("uri"),
@@ -568,6 +587,7 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
             },
             wordSynced = lyrics.optBoolean("wordSynced"),
         ),
+        jam = root.optJSONObject("jam")?.jam() ?: JamInfo(),
         friends = root.optJSONObject("friends")?.friends() ?: FriendsInfo(),
         credits = root.optJSONObject("credits")?.credits() ?: TrackCreditsInfo(),
         engine = root.optInt("engine"),
@@ -710,6 +730,8 @@ internal object Core {
     fun queueVisible(visible: Boolean) = send { NativeCore.queueVisible(visible) }
     fun lyricsVisible(visible: Boolean) = send { NativeCore.lyricsVisible(visible) }
     fun friendsVisible(visible: Boolean) = send { NativeCore.friendsVisible(visible) }
+    fun jam(action: Int) = send { NativeCore.jam(action) }
+    fun jamRemove(member: Int, revision: Int) = send { NativeCore.jamRemove(member, revision) }
     fun friendsLogin() = send { NativeCore.friendsLogin() }
     fun friendsCancelLogin() = send { NativeCore.friendsCancelLogin() }
     fun friendsRefresh() = send { NativeCore.friendsRefresh() }

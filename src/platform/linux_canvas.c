@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <fontconfig/fontconfig.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -283,9 +284,18 @@ static void paint_image(void *context, const Image *image) {
     linux_canvas_paint_image(target->backend, image, target->rect, target->radius);
 }
 
+static unsigned device_side(LinuxCanvas *backend, Rect rect) {
+    double width = rect.w;
+    double height = rect.h;
+    cairo_user_to_device_distance(backend->paint, &width, &height);
+
+    double side = fabs(width) > fabs(height) ? fabs(width) : fabs(height);
+    return (unsigned)ceil(side);
+}
+
 static bool image(void *context, const char *url, Rect rect, float radius) {
     ImagePaint target = {context, rect, radius};
-    return artwork_visit(url, paint_image, &target);
+    return artwork_visit(url, device_side(context, rect), paint_image, &target);
 }
 
 static void clip(void *context, Rect rect, float radius) {

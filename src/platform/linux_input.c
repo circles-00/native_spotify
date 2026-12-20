@@ -49,6 +49,11 @@ void linux_apply_cursor(NativeWindow *window) {
         return;
     }
 
+    if (cursor == UI_CURSOR_NOT_ALLOWED) {
+        XDefineCursor(window->display, window->handle, window->not_allowed);
+        return;
+    }
+
     XUndefineCursor(window->display, window->handle);
 }
 
@@ -64,6 +69,14 @@ static void copy_text(NativeWindow *window, Time when, const char *utf8) {
     window->clipboard_size = length;
     XSetSelectionOwner(window->display, window->clipboard, window->handle, when);
     XFlush(window->display);
+}
+
+void linux_copy_pending(NativeWindow *window, Time when) {
+    char pending[SEARCH_CAPACITY];
+
+    if (ui_controller_take_clipboard(&window->controller, pending, sizeof(pending))) {
+        copy_text(window, when, pending);
+    }
 }
 
 void linux_respond_selection(NativeWindow *window, const XSelectionRequestEvent *request) {

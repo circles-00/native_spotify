@@ -246,6 +246,46 @@ bool chat_parse_inbox(const char *json, size_t size, ChatConversation *out, unsi
     return ok;
 }
 
+// NOTE: The inbox response also lists the people the user follows. A missing or malformed list
+// yields zero people without failing the inbox.
+unsigned chat_parse_people(const char *json, size_t size, ChatPerson *out, unsigned limit) {
+    yyjson_val *root;
+    yyjson_doc *doc = read_root(json, size, &root, NULL, 0);
+
+    if (!doc) {
+        return 0;
+    }
+
+    yyjson_val *rows = yyjson_obj_get(root, "following");
+    size_t index, total;
+    yyjson_val *row;
+    unsigned count = 0;
+
+    yyjson_arr_foreach(rows, index, total, row) {
+        if (count >= limit) {
+            break;
+        }
+
+        const char *user = json_str(row, "user");
+
+        if (!browse_user_id_valid(user)) {
+            continue;
+        }
+
+        ChatPerson *person = &out[count];
+        *person = (ChatPerson){0};
+        copy_utf8(person->user, sizeof(person->user), user);
+
+        const char *name = json_str(row, "name");
+        copy_utf8(person->name, sizeof(person->name), name[0] ? name : user);
+        copy_utf8(person->image, sizeof(person->image), json_str(row, "image"));
+        ++count;
+    }
+
+    yyjson_doc_free(doc);
+    return count;
+}
+
 bool chat_parse_history(const char *json, size_t size, ChatMessage *out, unsigned *count, char *error,
                         size_t error_capacity) {
     *count = 0;

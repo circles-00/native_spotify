@@ -206,7 +206,11 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
         app_action(ACTION_TOGGLE_PLAYBACK);
         return;
     case HIT_QUEUE_CLEAR:
-        app_clear_queue();
+        // Clearing removes songs other people may have added, so it asks first, as Spotify does.
+        scene->confirm_remove_open = true;
+        scene->confirm_kind = CONFIRM_QUEUE_CLEAR;
+        scene->confirm_remove_id[0] = 0;
+        scene->confirm_remove_title[0] = 0;
         return;
     case HIT_PANEL_PREVIOUS:
         app_action(ACTION_PREVIOUS);
@@ -239,6 +243,11 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
         return;
     case HIT_DEV_GUIDE:
         app_open_setup_guide();
+        return;
+    case HIT_COPY_REDIRECT:
+        snprintf(scene->clipboard, sizeof(scene->clipboard), "%s", REDIRECT_URI);
+        scene->clipboard_pending = true;
+        scene->redirect_copied = true;
         return;
     case HIT_REFRESH:
         scene->refreshing = true;

@@ -185,6 +185,7 @@ bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count,
     }
 
     char url[64 + LIKE_CHECK_LIMIT * 48] = "https://api.spotify.com/v1/me/library/contains?uris=";
+    char fallback[64 + LIKE_CHECK_LIMIT * 26] = "https://api.spotify.com/v1/me/tracks/contains?ids=";
 
     for (unsigned i = 0; i < count; ++i) {
         if (!spotify_id_valid(ids[i])) {
@@ -194,11 +195,22 @@ bool spotify_songs_liked(Spotify *spotify, const char ids[][23], unsigned count,
         char entry[48];
         snprintf(entry, sizeof(entry), "%sspotify%%3Atrack%%3A%s", i ? "%2C" : "", ids[i]);
         strcat(url, entry);
+
+        snprintf(entry, sizeof(entry), "%s%s", i ? "," : "", ids[i]);
+        strcat(fallback, entry);
     }
 
     HttpResponse response = {0};
+    bool fetched = api_request_url(spotify, url, &response);
 
-    if (!api_request_url(spotify, url, &response)) {
+    // Like the single-song check, fall back to the older endpoint when the library one is refused.
+    if (!fetched && (spotify->last_status == 404 || spotify->last_status == 405)) {
+        api_response_free(&response);
+        response = (HttpResponse){0};
+        fetched = api_request_url(spotify, fallback, &response);
+    }
+
+    if (!fetched) {
         return false;
     }
 

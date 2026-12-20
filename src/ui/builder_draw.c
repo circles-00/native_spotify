@@ -467,10 +467,7 @@ void builder_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
               playing ? DARK_ACCENT : DARK_TEXT);
         label(canvas, track->detail, (Rect){text_x, row.y + 27.0f, text_w, 16.0f}, 12, false, DARK_MUTED);
 
-        Rect heart = scene->hits[lid].rect;
-        canvas_icon(canvas, track->liked ? ICON_HEART : ICON_HEART_OUTLINE,
-                    (Rect){heart.x + 5.0f, heart.y + 5.0f, 16.0f, 16.0f},
-                    track->liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[lid]));
+        scene_draw_song_heart(scene, canvas, lid, (SongHeart){track->liked, track->like_unknown}, 16.0f);
 
         Rect rem_r = scene->hits[xid].rect;
 

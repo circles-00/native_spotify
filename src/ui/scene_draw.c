@@ -1,3 +1,4 @@
+#include "jam_ui.h"
 #include "scene_draw_internal.h"
 #include "dark_palette.h"
 #include "scene_internal.h"
@@ -69,7 +70,7 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
     }
 
     if (scene->share_open) {
-        share_dialog_pin();
+        share_dialog_pin(scene);
     }
 
     if (!scene->home) {
@@ -244,7 +245,9 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     canvas->unclip(canvas->context);
     scene_draw_player(scene, view, canvas);
-    scene_draw_song_heart(scene, canvas, HIT_PLAYER_LIKE, view->playback_liked);
+    jam_ui_draw_bar(scene, view, canvas);
+    scene_draw_song_heart(scene, canvas, HIT_PLAYER_LIKE,
+                          (SongHeart){view->playback_liked, view->playback_like_unknown}, 18);
     panel_scene_draw(scene, view, canvas);
     scene_draw_resize_edge(scene, canvas, HIT_LIBRARY_RESIZE, scene->sidebar.x + scene->sidebar.w);
     scene_draw_resize_edge(scene, canvas, HIT_PANEL_RESIZE, scene->side_panel.x);

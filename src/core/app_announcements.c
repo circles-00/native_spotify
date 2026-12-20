@@ -26,7 +26,7 @@ static AnnouncementTarget build_target(void) {
     const char *architecture = "other";
 #endif
 
-    return (AnnouncementTarget){platform, architecture, NATIVE_VERSION};
+    return (AnnouncementTarget){platform, architecture, NATIVE_VERSION_CORE};
 }
 
 static void select_locked(void) {

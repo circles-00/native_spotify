@@ -5,11 +5,10 @@
 
 void scene_draw_text(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color);
 void scene_draw_line(Canvas *canvas, float x, float y, float width, Color color);
-void scene_draw_equalizer(Canvas *canvas, float x, float y);
+void scene_draw_equalizer(Scene *scene, Canvas *canvas, float x, float y, unsigned seed, bool moving);
 void scene_draw_pill(const Scene *scene, Canvas *canvas, HitId id, const char *label, bool selected);
 void scene_draw_button(const Scene *scene, Canvas *canvas, HitId id, const char *label, Icon icon,
                        bool filled, Color base_bg, float icon_size, bool muted_rest);
-void scene_draw_song_heart(const Scene *scene, Canvas *canvas, HitId id, bool liked);
 void scene_draw_resize_edge(const Scene *scene, Canvas *canvas, HitId id, float x);
 void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_content(Scene *scene, const View *view, Canvas *canvas);

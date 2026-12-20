@@ -239,3 +239,22 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_engineExited(JNIEnv *en
     (void)self;
     android_engine_exited(id, code);
 }
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_jam(JNIEnv *env, jobject self, jint action) {
+    (void)env;
+    (void)self;
+
+    if (action >= JAM_START && action <= JAM_REMOVE_ALL) {
+        app_jam((JamAction)action);
+    }
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_jamRemove(JNIEnv *env, jobject self, jint member,
+                                                                   jint revision) {
+    (void)env;
+    (void)self;
+
+    if (member >= 0 && revision >= 0) {
+        app_jam_remove((unsigned)member, (unsigned)revision);
+    }
+}

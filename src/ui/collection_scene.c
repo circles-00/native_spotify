@@ -1,6 +1,7 @@
 #include "collection_scene.h"
 #include "artwork_cache.h"
 #include "dark_palette.h"
+#include "scene_draw_internal.h"
 #include "skeleton.h"
 
 #include <stdio.h>
@@ -8,12 +9,6 @@
 
 static void label(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
     canvas->text(canvas->context, value, rect, size, bold ? TEXT_BOLD : 0, color);
-}
-
-static void equalizer(Canvas *canvas, float x, float y) {
-    canvas->box(canvas->context, (Rect){x, y + 6, 2.5f, 8}, 1, DARK_ACCENT);
-    canvas->box(canvas->context, (Rect){x + 4.5f, y + 1, 2.5f, 13}, 1, DARK_ACCENT);
-    canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, DARK_ACCENT);
 }
 
 static void format_commas(uint64_t value, char *out, size_t capacity) {
@@ -179,7 +174,7 @@ static void track(Scene *scene, const View *view, Canvas *canvas, HitId id, cons
                    !strcmp(view->playback.uri + strlen(view->playback.uri) - 22, item->id);
 
     if (playing) {
-        equalizer(canvas, rect.x + 15, rect.y + 17);
+        scene_draw_equalizer(scene, canvas, rect.x + 15, rect.y + 18, 0, view->playback.playing);
     } else {
         char number[24];
         snprintf(number, sizeof(number), "%u",

@@ -66,7 +66,10 @@ typedef enum {
     ACTION_MESSAGES,
     ACTION_CHAT,
     ACTION_ANNOUNCEMENTS,
-    ACTION_SAVE_DISMISSALS
+    ACTION_SAVE_DISMISSALS,
+    ACTION_LIKED_SYNC,
+    ACTION_JAM,
+    ACTION_QUEUE_CLEAR_SHARED
 } Action;
 
 #define LIST_WINDOW 64
@@ -162,6 +165,7 @@ typedef struct {
     bool playable;
     bool explicit_content;
     bool liked;
+    bool like_unknown;
 } RecPreviewTrack;
 
 typedef struct {
@@ -182,10 +186,61 @@ typedef struct {
     char save_notice[128];
 } RecPreview;
 
+typedef enum {
+    JAM_START,
+    JAM_REFRESH,
+    JAM_EXIT,
+    JAM_QUEUE_ONLY,
+    JAM_ALLOW_PLAYBACK,
+    JAM_ALLOW_VOLUME,
+    JAM_BLOCK_VOLUME,
+    JAM_REMOVE_GUEST,
+    JAM_REMOVE_ALL,
+    JAM_POLL
+} JamAction;
+
+#define JAM_MEMBER_LIMIT 32
+
+typedef struct {
+    char name[96];
+    char image[ARTWORK_URL_CAPACITY];
+    bool host;
+} JamMember;
+
+typedef struct {
+    JamMember members[JAM_MEMBER_LIMIT];
+    unsigned count;
+    // One-based member index for each shown queue row (View.queue.items).
+    // Zero means Spotify supplied no attribution that matches the row.
+    unsigned char added_by[QUEUE_LIMIT];
+} JamPeople;
+
+typedef struct {
+    unsigned revision;
+    bool active;
+    bool has_link;
+    bool queue_only;
+    bool volume_available;
+    bool volume_allowed;
+    uint64_t timestamp;
+    char error[128];
+    bool owner;
+    bool busy;
+    // Only a guest control is changing; the rest of the Jam stays usable on screen.
+    bool updating;
+} Jam;
+
+bool jam_can_control(const Jam *jam, Action action);
+bool app_jam(JamAction action);
+// Removes one guest, by index in JamPeople.members, from the Jam shown at revision.
+bool app_jam_remove(unsigned member, unsigned revision);
+bool app_jam_invite(unsigned revision, char *out, size_t capacity);
+
 typedef struct {
     Playback playback;
     Lyrics lyrics;
     Friends friends;
+    Jam jam;
     TrackCredits credits;
     CollectionInfo details;
     ProfileInfo profile;
@@ -194,6 +249,8 @@ typedef struct {
         char artwork[ARTWORK_URL_CAPACITY];
     } viewed_profile;
     ListView list;
+    // The open playlist owner's display name, shown as "by whom" in its header.
+    char list_owner[64];
     ListView playlists;
     CatalogItem search_artists[5];
     CatalogItem search_albums[5];
@@ -238,6 +295,7 @@ typedef struct {
     bool artist_likes_ready;
     bool artist_likes_failed;
     bool playback_liked;
+    bool playback_like_unknown;
     EngineState engine;
     char engine_message[256];
     char engine_device_id[DEVICE_ID_CAPACITY];
@@ -283,6 +341,7 @@ void app_queue_viewport(unsigned first);
 bool app_play_upcoming(const CatalogItem *item);
 bool app_play_list(void);
 bool app_list_arrangeable(BrowseKind kind);
+bool app_list_duration_ready(const ListView *list);
 bool app_list_sort(ListSort sort, bool descending);
 bool app_list_filter(const char *text);
 int app_tick(bool visible);
@@ -357,6 +416,7 @@ int app_zoom_percent(void);
 void app_set_zoom_percent(int percent);
 void app_dismiss_status(const View *shown);
 void app_dismiss_announcement(const char *key);
+void app_jam_people(const View *view, JamPeople *out);
 void app_snapshot_into(View *out);
 View app_snapshot(void);
 

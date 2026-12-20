@@ -418,6 +418,14 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         deadline = app_state.next_friends_ms;
     }
 
+    bool poll_jam = app_jam_due_locked(now, &deadline, &paint);
+
+    // Spotify pushed a queue change, or an empty answer needs a second look.
+    if (app_shared_queue_due_locked(now, &deadline)) {
+        panel_queue = panel_queue || app_state.queue_visible;
+        queue = queue || (app_state.view.list.loaded && app_state.view.list.request.kind == BROWSE_QUEUE &&
+                          !app_state.view.list.loading);
+    }
     bool refresh_announcements = app_poll_announcements_locked(now, &deadline, &paint);
 
     Job chat_job;
@@ -449,6 +457,10 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         platform_lock();
         app_state.announcements.refresh_ms = now + 60000;
         platform_unlock();
+    }
+
+    if (poll_jam) {
+        app_jam(JAM_POLL);
     }
 
     if (fetch_chat) {

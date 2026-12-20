@@ -62,3 +62,8 @@
   settings, stored files, or network access change.
 - Do not weaken a warning, delete a test, or suppress a check just to make the
   build green without explaining why the rule does not apply.
+
+# Repository Search
+- Use CodeGraph as the primary tool for exploring, searching, and understanding the repository.
+- Prefer CodeGraph for locating symbols, tracing dependencies, identifying references, and understanding relationships between files.
+- Fall back to direct file inspection or text-based search only when CodeGraph is unavailable or provides insufficient results.

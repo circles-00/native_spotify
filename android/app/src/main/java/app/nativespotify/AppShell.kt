@@ -74,6 +74,7 @@ internal fun ComponentActivity.Shell(
     var selectedFriendIndex by remember { mutableStateOf<Int?>(null) }
     var confirmFriendsDisconnect by remember { mutableStateOf(false) }
     var createOpen by remember { mutableStateOf(false) }
+    var jamOpen by remember { mutableStateOf(false) }
     var devicesOpen by remember { mutableStateOf(false) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var playerSubScreen by rememberSaveable { mutableStateOf("") }
@@ -335,17 +336,12 @@ internal fun ComponentActivity.Shell(
 
     val playback = core.playback
 
-    if (createOpen) {
-        CreateSheet(
-            dismiss = { createOpen = false },
-            onMixtape = { navigate("Mixtape") },
-            onIdentify = { navigate("Identify") },
-            onRefreshMixes = {
-                Core.regenerateHome()
-                selectTab("Home")
-            },
-        )
-    }
+    CreateDialogs(core, createOpen, dismiss = { createOpen = false }, jamOpen = jamOpen, setJamOpen = { jamOpen = it },
+        onAddSongs = {
+            playerOpen = false
+            setStack("Search", emptyList())
+            tab = "Search"
+        })
 
     if (devicesOpen) {
         DeviceSheet(core, engineStatus.step == EngineStep.Ready, openSetup = {
@@ -404,6 +400,7 @@ internal fun ComponentActivity.Shell(
                         playerOpen = true
                     },
                     openDevices = { devicesOpen = true },
+                    openJam = { jamOpen = true },
                 )
                 BottomTabs(tab, ::selectTab, onCreate = { createOpen = true })
             }
@@ -507,7 +504,7 @@ internal fun ComponentActivity.Shell(
                                 playLink = ::playLink)
                             "Library" -> LibraryScreen(page, librarySection, { librarySection = it },
                                 openLiked = { push(Destination("Collection", "browse:${BuildConfig.BROWSE_SAVED_TRACKS}")) },
-                                actions, ::openItem)
+                                actions, ::openItem, onCreate = { createOpen = true })
                             else -> HomeScreen(
                                 core = page,
                                 list = homeList,

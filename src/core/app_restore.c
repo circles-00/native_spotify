@@ -288,6 +288,8 @@ void app_load_saved_playback_locked(void) {
                 app_state.view.playback = pb;
                 app_state.view.playback_received_ms = platform_milliseconds();
                 ++app_state.view.playback_revision;
+                // Queues saved before repeats were trimmed can still hold one song over and over.
+                queue_trim_repeats(&restored_q);
                 app_state.view.queue = restored_q;
                 app_state.restored_pending = true;
                 app_state.restored_controls_synced = false;

@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// A server answer for a single song is checked again after this long.
+#define LIKE_STATUS_TTL_MS (15u * 60u * 1000u)
+
 static unsigned like_index(const char *id) {
     for (unsigned i = 0; i < app_state.likes_count; ++i) {
         if (!strcmp(app_state.likes[i].id, id)) {
@@ -25,17 +28,45 @@ static LikeStatus *like_status(const char *id) {
     return NULL;
 }
 
-bool app_song_liked(const char *id) {
+// The user's own like or unlike since the liked set was built wins. Then the liked set answers, by
+// track ID or by another release of the same recording (ISRC). Until the set is complete, the artist
+// likes scan and the per-song checks fill in.
+bool app_song_liked(const char *id, const char *isrc) {
+    const LikeStatus *status = like_status(id);
+
+    if (status && status->local && status->at_ms >= app_state.liked_base_ms) {
+        return status->liked;
+    }
+
+    if (liked_set_has_id(&app_state.liked, id) || liked_set_has_isrc(&app_state.liked, isrc)) {
+        return true;
+    }
+
+    if (app_liked_ready_locked()) {
+        return false;
+    }
+
     if (like_index(id) < app_state.likes_count) {
         return true;
     }
 
-    if (app_state.likes_ready) {
-        return false;
+    return status && status->known && status->liked;
+}
+
+// Whether app_song_liked has an answer, rather than defaulting to "not liked" for lack of one.
+bool app_song_like_known(const char *id, const char *isrc) {
+    if (app_liked_ready_locked()) {
+        return true;
     }
 
     const LikeStatus *status = like_status(id);
-    return status && status->known && status->liked;
+    bool checked = status && (status->known || status->local);
+
+    if (checked || like_index(id) < app_state.likes_count) {
+        return true;
+    }
+
+    return liked_set_has_id(&app_state.liked, id) || liked_set_has_isrc(&app_state.liked, isrc);
 }
 
 static LikeStatus *remember_status(const char *id) {
@@ -56,24 +87,47 @@ void app_remember_like_locked(const char *id, bool liked) {
     LikeStatus *status = remember_status(id);
     status->known = true;
     status->liked = liked;
+    status->pending = false;
+    status->local = true;
+    status->at_ms = platform_milliseconds();
 }
 
-static void request_like(Job *job, const CatalogItem *item) {
-    if (job->track_count >= LIKE_CHECK_LIMIT || item->kind != ITEM_TRACK || !spotify_id_valid(item->id) ||
-        like_index(item->id) < app_state.likes_count || like_status(item->id)) {
+static bool like_status_current(const LikeStatus *status, uint64_t now) {
+    if (status->pending || status->local) {
+        return true;
+    }
+
+    return status->known && now - status->at_ms < LIKE_STATUS_TTL_MS;
+}
+
+static void request_like(Job *job, const CatalogItem *item, uint64_t now) {
+    if (job->track_count >= LIKE_CHECK_LIMIT || item->kind != ITEM_TRACK || !spotify_id_valid(item->id)) {
+        return;
+    }
+
+    bool in_set =
+        liked_set_has_id(&app_state.liked, item->id) || liked_set_has_isrc(&app_state.liked, item->isrc);
+    const LikeStatus *known = like_status(item->id);
+
+    if (in_set || like_index(item->id) < app_state.likes_count ||
+        (known && like_status_current(known, now))) {
         return;
     }
 
     memcpy(job->track_ids[job->track_count++], item->id, sizeof(item->id));
 
-    remember_status(item->id);
+    // A stale answer stays shown until the new one arrives.
+    LikeStatus *status = remember_status(item->id);
+    status->pending = true;
 }
 
 void app_request_like_status(const View *view) {
     platform_lock();
 
-    if (!app_state.view.authenticated || app_state.likes_ready || app_state.like_status_inflight ||
-        platform_milliseconds() < app_state.like_status_retry_ms) {
+    uint64_t now = platform_milliseconds();
+
+    if (!app_state.view.authenticated || app_liked_ready_locked() || app_state.like_status_inflight ||
+        now < app_state.like_status_retry_ms) {
         platform_unlock();
         return;
     }
@@ -83,7 +137,8 @@ void app_request_like_status(const View *view) {
     if (!strncmp(view->playback.uri, "spotify:track:", 14)) {
         CatalogItem playing = {.kind = ITEM_TRACK};
         copy_utf8(playing.id, sizeof(playing.id), view->playback.uri + 14);
-        request_like(&job, &playing);
+        copy_utf8(playing.isrc, sizeof(playing.isrc), view->playback.isrc);
+        request_like(&job, &playing, now);
     }
 
     if (view->list.request.kind != BROWSE_SAVED_TRACKS) {
@@ -91,20 +146,20 @@ void app_request_like_status(const View *view) {
             app_state.viewport_first > view->list.first ? app_state.viewport_first - view->list.first : 0;
 
         for (unsigned i = visible; i < view->list.rows_count; ++i) {
-            request_like(&job, &view->list.rows[i]);
+            request_like(&job, &view->list.rows[i], now);
         }
     }
 
     for (unsigned i = 0; i < view->queue.count; ++i) {
-        request_like(&job, &view->queue.items[i]);
+        request_like(&job, &view->queue.items[i], now);
     }
 
     for (unsigned i = 0; i < view->details.popular_count; ++i) {
-        request_like(&job, &view->details.popular[i]);
+        request_like(&job, &view->details.popular[i], now);
     }
 
     for (unsigned i = 0; i < view->search_history_count; ++i) {
-        request_like(&job, &view->search_history[i]);
+        request_like(&job, &view->search_history[i], now);
     }
 
     app_state.like_status_inflight = job.track_count > 0;
@@ -125,21 +180,31 @@ void app_finish_like_status(const Job *job, const bool *liked) {
 
     app_state.like_status_inflight = false;
 
+    uint64_t now = platform_milliseconds();
+
     for (unsigned i = 0; i < job->track_count; ++i) {
         LikeStatus *status = like_status(job->track_ids[i]);
 
-        if (!status || status->known) {
+        // The user's own like or unlike, recorded meanwhile, already cleared pending and wins.
+        if (!status || !status->pending) {
             continue;
         }
+
+        status->pending = false;
 
         if (liked) {
             status->known = true;
             status->liked = liked[i];
+            status->local = false;
+            status->at_ms = now;
             continue;
         }
 
-        *status = (LikeStatus){0};
-        app_state.like_status_retry_ms = platform_milliseconds() + 15000;
+        if (!status->known) {
+            *status = (LikeStatus){0};
+        }
+
+        app_state.like_status_retry_ms = now + 15000;
     }
 
     platform_unlock();
@@ -365,19 +430,57 @@ void app_finish_song_like(const Job *job, const char *error) {
     platform_unlock();
 }
 
+#define LIKE_RELEASE_LIMIT 8
+
+// Unliking a song also unlikes the other releases of its recording that made its heart show as liked.
+static bool unlike_releases(Spotify *spotify, const char *id, char releases[][23], unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
+        if (!strcmp(releases[i], id)) {
+            continue;
+        }
+
+        if (!spotify_save_song(spotify, releases[i], false)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 void content_handle_toggle_like(Spotify *spotify, const Job *job) {
     const char *id = job->item.id;
     bool desired = job->value != 0;
+    char isrc[sizeof(job->item.isrc)];
+    char releases[LIKE_RELEASE_LIMIT][23];
+    unsigned release_count = 0;
+
     platform_lock();
-    bool liked = app_song_liked(id);
-    bool known = liked || app_state.likes_ready;
+    copy_utf8(isrc, sizeof(isrc), job->item.isrc);
+
+    // The player bar's heart carries only the track ID; the playback state has its ISRC.
+    const char *playing = app_state.view.playback.uri;
+
+    if (!isrc[0] && !strncmp(playing, "spotify:track:", 14) && !strcmp(playing + 14, id)) {
+        copy_utf8(isrc, sizeof(isrc), app_state.view.playback.isrc);
+    }
+
+    bool liked = app_song_liked(id, isrc);
+    bool known = liked || app_liked_ready_locked();
+
+    if (!desired) {
+        release_count = liked_set_ids_for_isrc(&app_state.liked, isrc, releases, LIKE_RELEASE_LIMIT);
+    }
+
     platform_unlock();
 
     if (!known) {
         spotify_song_liked(spotify, id, &liked);
     }
 
-    if (!spotify_save_song(spotify, id, desired)) {
+    bool updated =
+        spotify_save_song(spotify, id, desired) && unlike_releases(spotify, id, releases, release_count);
+
+    if (!updated) {
         app_finish_song_like(job,
                              spotify->message[0] ? spotify->message : "Could not update this song's like.");
         return;
@@ -395,6 +498,14 @@ void content_handle_toggle_like(Spotify *spotify, const Job *job) {
     }
 
     app_remember_like_locked(id, desired);
+    app_liked_apply_locked(id, isrc, desired);
+
+    for (unsigned i = 0; i < release_count; ++i) {
+        app_remember_like_locked(releases[i], false);
+        app_liked_apply_locked(releases[i], isrc, false);
+    }
+
+    char *liked_text = app_liked_text_locked();
     unsigned index = like_index(id);
 
     if (!desired && index < app_state.likes_count) {
@@ -479,4 +590,6 @@ void content_handle_toggle_like(Spotify *spotify, const Job *job) {
     content_publish_artist_likes();
     finish_song_like_locked(job, metadata ? NULL : "Song liked, but Spotify could not load its details.");
     platform_unlock();
+
+    app_liked_save(liked_text);
 }

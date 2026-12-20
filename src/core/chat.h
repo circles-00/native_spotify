@@ -15,6 +15,7 @@
 #define CHAT_ID_CAPACITY 256
 #define CHAT_URI_CAPACITY 64
 #define CHAT_PREVIEW_BATCH 8
+#define CHAT_PEOPLE_LIMIT 200
 
 typedef enum { CHAT_IDLE, CHAT_LOADING, CHAT_READY, CHAT_FAILED } ChatState;
 
@@ -54,6 +55,13 @@ typedef struct {
     int request;
 } ChatConversation;
 
+// NOTE: Someone the user follows, offered as a Share and New message recipient.
+typedef struct {
+    char user[128];
+    char name[128];
+    char image[ARTWORK_IMAGE_URL_CAPACITY];
+} ChatPerson;
+
 typedef struct {
     unsigned revision;
     ChatState inbox_state;
@@ -70,10 +78,13 @@ typedef struct {
     char pending[CHAT_DRAFT_CAPACITY];
     char restore_draft[CHAT_DRAFT_CAPACITY];
     unsigned restore_revision;
+    unsigned people_count;
+    ChatPerson people[CHAT_PEOPLE_LIMIT];
 } Chat;
 
 bool chat_parse_inbox(const char *json, size_t size, ChatConversation *out, unsigned *count, char *error,
                       size_t error_capacity);
+unsigned chat_parse_people(const char *json, size_t size, ChatPerson *out, unsigned limit);
 bool chat_parse_history(const char *json, size_t size, ChatMessage *out, unsigned *count, char *error,
                         size_t error_capacity);
 bool chat_parse_status(const char *json, size_t size, char *error, size_t error_capacity);

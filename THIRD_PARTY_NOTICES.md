@@ -6,6 +6,7 @@ Native Spotify is licensed under the [MIT License](LICENSE). It bundles or links
 
 - **Inter**: SIL Open Font License 1.1 (`assets/Inter-LICENSE.txt`).
 - **yyjson**: MIT License (`vendor/yyjson/LICENSE`).
+- **QR Code generator library (C)** by Project Nayuki, v1.8.0: MIT License (`vendor/qrcodegen/LICENSE`). Draws the Jam invite QR code on desktop and Android; added because no existing dependency encodes QR codes and the shared C core keeps both platforms identical.
 - **wayland-protocols**: MIT License (`vendor/wayland-protocols/LICENSE`). Protocol XML definitions used on Linux with `wayland-scanner` to generate client bindings for native Wayland (`xdg-shell`, `viewporter`, `xdg-decoration`, `fractional-scale`, `cursor-shape`, `tablet-v2`, `xdg-activation`, `xdg-toplevel-icon`).
 
 ## Linux system libraries (Wayland)
@@ -21,6 +22,7 @@ When built with `HAVE_SPOTIFY_BRIDGE=1`, Native Spotify statically links a Rust 
 
 - **librespot** (`librespot-core`, `librespot-protocol`): MIT License, Copyright (c) 2015-2025 librespot contributors (<https://github.com/librespot-org/librespot>).
 - **tokio**: MIT License.
+- **flate2**: MIT OR Apache-2.0 License. Used for compressed Spotify Dealer queue updates.
 - **reqwest**: MIT OR Apache-2.0 License.
 - **rustls** / **webpki-roots**: Apache-2.0 OR ISC OR MIT / MPL-2.0 License.
 - **serde** / **serde_json**: MIT OR Apache-2.0 License.

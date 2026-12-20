@@ -114,9 +114,65 @@ static void test_image(const char *hex, bool exact) {
     CHECK(!image.pixels);
 }
 
+static void test_cover_detail(void) {
+    // A 300 px square PNG with alternating one-pixel black and white columns.
+    static const unsigned char stripes[] = {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00,
+        0x00, 0x01, 0x2c, 0x00, 0x00, 0x01, 0x2c, 0x01, 0x00, 0x00, 0x00, 0x00, 0x51, 0x06, 0xb3, 0xd8, 0x00,
+        0x00, 0x00, 0x3d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0xed, 0xca, 0x31, 0x01, 0x00, 0x00, 0x0c, 0x02,
+        0x20, 0x4b, 0xda, 0xbf, 0x8a, 0x15, 0xb6, 0x1f, 0x6e, 0xd2, 0x93, 0x68, 0x9a, 0xa6, 0x69, 0x9a, 0xa6,
+        0x69, 0x9a, 0xa6, 0x69, 0x9a, 0xa6, 0x69, 0x9a, 0xa6, 0x69, 0x9a, 0xa6, 0x69, 0x9a, 0xa6, 0x69, 0x9a,
+        0xa6, 0x69, 0x9a, 0xa6, 0x69, 0x9a, 0xa6, 0x69, 0x9a, 0xa6, 0x69, 0xff, 0x36, 0xb7, 0x10, 0xc9, 0xfb,
+        0x19, 0x67, 0x0b, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    };
+
+    Image image;
+    CHECK(platform_image_decode(stripes, sizeof(stripes), &image));
+    CHECK(image.width == 300 && image.height == 300 && image.pixels);
+
+    for (unsigned x = 0; x < image.width; ++x) {
+        CHECK((image.pixels[x] & 255u) == (x % 2) * 255u);
+    }
+
+    free(image.pixels);
+}
+
+static void test_scale_to_drawn_size(void) {
+    Image image = {4, 2, malloc(8 * sizeof(uint32_t))};
+    CHECK(image.pixels != NULL);
+
+    for (unsigned i = 0; i < 8; ++i) {
+        image.pixels[i] = (i % 2) ? 0x00ffffff : 0x00000000;
+    }
+
+    CHECK(artwork_image_scale(&image, 4));
+    CHECK(image.width == 4 && image.height == 2);
+
+    CHECK(artwork_image_scale(&image, 1));
+    CHECK(image.width == 2 && image.height == 1);
+    CHECK(image.pixels[0] == 0x007f7f7f && image.pixels[1] == 0x007f7f7f);
+    free(image.pixels);
+
+    Image square = {300, 300, calloc(300 * 300, sizeof(uint32_t))};
+    CHECK(square.pixels != NULL);
+    CHECK(artwork_image_scale(&square, 64));
+    CHECK(square.width == 64 && square.height == 64);
+    free(square.pixels);
+
+    Image empty = {0};
+    CHECK(!artwork_image_scale(&empty, 64));
+
+    void *body = (void *)1;
+    size_t size = 7;
+    CHECK(!artwork_download("http://i.scdn.co/image/abc", &body, &size, NULL));
+    CHECK(body == NULL && size == 0);
+}
+
 int main(void) {
     CHECK(platform_init());
     test_url_selection();
+    test_cover_detail();
+    test_scale_to_drawn_size();
     CHECK(image_dimensions_valid(1, 1));
     CHECK(image_dimensions_valid(2048, 2048));
     CHECK(!image_dimensions_valid(0, 1));

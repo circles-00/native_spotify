@@ -195,6 +195,14 @@ bool linux_dispatch_main_key(UiController *controller, uint32_t sym, bool ctrl, 
 
     if (linux_keysym_mapped(sym, &mapped) && (sym != SYM_SPACE || !editing)) {
         ui_controller_key_mods(controller, mapped, shift, ctrl, now);
+
+        char pending[SEARCH_CAPACITY];
+
+        if (ui_controller_take_clipboard(controller, pending, sizeof(pending)) && callbacks &&
+            callbacks->copy) {
+            callbacks->copy(callback_ctx, pending);
+        }
+
         return true;
     }
 

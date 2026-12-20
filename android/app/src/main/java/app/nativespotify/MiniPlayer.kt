@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.CircularProgressIndicator
@@ -97,6 +95,7 @@ internal fun MiniPlayer(
     playing: Boolean,
     preparing: Boolean,
     liked: Boolean,
+    likeUnknown: Boolean,
     canLike: Boolean,
     progress: Float,
     changingTrack: Boolean,
@@ -279,21 +278,7 @@ internal fun MiniPlayer(
             }
 
             if (canLike) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = if (liked) "Unlike" else "Like", onClick = toggleLike)
-                        .semantics { contentDescription = if (liked) "Remove from Liked Songs" else "Save to Liked Songs" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = null,
-                        tint = if (liked) Palette.accent else Palette.text,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                LikeHeart(liked, likeUnknown, 24.dp, idleTint = Palette.text, touchSize = 44.dp, onToggle = toggleLike)
             }
 
             Box(
@@ -345,9 +330,15 @@ internal fun MiniPlayerBar(
     core: CoreState,
     openPlayer: () -> Unit,
     openDevices: () -> Unit,
+    openJam: () -> Unit = {},
 ) {
     val confirmation = rememberActionConfirmation()
     val playback = core.playback
+
+    // Spotify shows the Jam just above the mini player.
+    if (core.jam.active && core.canJam) {
+        JamBanner(core.jam, onClick = openJam, modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 4.dp))
+    }
 
     if (playback.uri.isNotEmpty()) {
         val position = livePosition(playback, step = 1_000)
@@ -356,12 +347,17 @@ internal fun MiniPlayerBar(
         MiniPlayer(
             uri = playback.uri,
             title = playback.title,
-            subtitle = if (remote) deviceName(core, device) else miniSubtitle(core),
+            subtitle = when {
+                core.jam.active && core.canJam -> core.jam.title
+                remote -> deviceName(core, device)
+                else -> miniSubtitle(core)
+            },
             image = playback.artwork,
             nextTrack = core.queue.items.firstOrNull(),
             playing = playback.playing,
             preparing = core.playbackPreparing,
             liked = playback.liked,
+            likeUnknown = playback.likeUnknown,
             canLike = playback.item() != null,
             progress = if (playback.durationMs > 0) position.toFloat() / playback.durationMs else 0f,
             changingTrack = playback.changingTrack,

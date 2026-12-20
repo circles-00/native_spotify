@@ -72,11 +72,32 @@ class ShazamTest {
 
     @Test
     fun limitRequestsAndKeepFullCaptureForLastAttempt() {
-        assertEquals(3, shazamCheckpoints.size)
+        assertEquals(listOf(1_150, 4_150, 7_150, 13_200), shazamCheckpoints.map { it.minMs })
+        assertEquals(8_000, shazamCheckpoints[2].windowMs)
         assertTrue(shazamCheckpoints[1].windowMs in 8_000..11_000)
         assertEquals(SHAZAM_LISTEN_MS, shazamCheckpoints.last().minMs)
         assertEquals(0, shazamCheckpoints.last().windowMs)
         assertEquals(0, shazamCheckpoints.first().windowMs)
+    }
+
+    @Test
+    fun delayedExtraCheckLeavesRoomForTheFullRecording() {
+        val extra = shazamCheckpoints[2]
+        assertEquals(8_000, extra.exportWindowMs(10_200, finished = false))
+        assertNull(extra.exportWindowMs(10_201, finished = false))
+        assertEquals(0, extra.exportWindowMs(SHAZAM_LISTEN_MS, finished = true))
+    }
+
+    @Test
+    fun earlierChecksStillWaitThreeSecondsFromEachMiss() {
+        val timing = ShazamTiming()
+        timing.record(ShazamApiOutcome(), 1_400L)
+        assertEquals(250L, timing.waitMs(shazamCheckpoints[1].minMs.toLong()))
+        assertEquals(0L, timing.waitMs(4_400L))
+
+        timing.record(ShazamApiOutcome(retryMs = 500), 4_600L)
+        assertEquals(450L, timing.waitMs(shazamCheckpoints[2].minMs.toLong()))
+        assertEquals(0L, timing.waitMs(7_600L))
     }
 
     @Test

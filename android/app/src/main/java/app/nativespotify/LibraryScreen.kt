@@ -44,7 +44,7 @@ internal const val LIBRARY_ARTISTS = "artists"
 
 @Composable
 internal fun LibraryScreen(core: CoreState, section: String, setSection: (String) -> Unit, openLiked: () -> Unit,
-                           actions: SongActions, open: (Item) -> Unit) {
+                           actions: SongActions, open: (Item) -> Unit, onCreate: () -> Unit) {
     val state = rememberLazyListState()
     val options = listOf("Playlists" to 0, "Albums" to 1, "Artists" to 2)
     val selected = when (section) {
@@ -57,19 +57,6 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted
     var libraryQuery by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var createOpen by remember { mutableStateOf(false) }
-
-    if (createOpen) {
-        CreatePlaylistDialog(
-            title = "Create playlist",
-            confirmLabel = "Create",
-            onConfirm = { name ->
-                Core.playlistCreate(name)
-                createOpen = false
-            },
-            onDismiss = { createOpen = false },
-        )
-    }
 
     LaunchedEffect(section) {
         if (section != LIBRARY_PLAYLISTS) {
@@ -118,12 +105,12 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
             if (section == LIBRARY_PLAYLISTS) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { createOpen = true },
+                        onClick = onCreate,
                         modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             Icons.Filled.Add,
-                            contentDescription = "Create playlist",
+                            contentDescription = "Create",
                             tint = Palette.text,
                             modifier = Modifier.size(22.dp),
                         )

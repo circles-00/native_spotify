@@ -349,13 +349,154 @@ static void test_commands_and_sync(void) {
     CHECK(player_volume_due(1000, 1200) == 1200);
 }
 
+static void test_automatic_transition(void) {
+    Playback track;
+    CHECK(playback_parse(PLAYER_FIXTURE, &track));
+    snprintf(track.uri, sizeof(track.uri), "spotify:track:outgoing");
+    track.position_ms = track.duration_ms - 350;
+
+    PlayerSync sync = {0};
+    player_sync_received(&sync, 1000, true, true, 0);
+    player_sync_schedule_end(&sync, &track, 1000);
+    CHECK(sync.next_ms == 1350);
+
+    Playback incoming = track;
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 1349));
+    CHECK(player_transition_waiting(&track, 1000, &incoming, 1350));
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 3350));
+
+    incoming = (Playback){0};
+    CHECK(player_transition_waiting(&track, 1000, &incoming, 1400));
+
+    incoming = track;
+    incoming.playing = false;
+    incoming.position_ms = incoming.duration_ms;
+    CHECK(player_transition_waiting(&track, 1000, &incoming, 1300));
+    CHECK(player_transition_waiting(&track, 1000, &incoming, 1400));
+
+    incoming = track;
+    incoming.position_ms = 40;
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 1400));
+
+    snprintf(incoming.uri, sizeof(incoming.uri), "spotify:track:next");
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 1400));
+    player_sync_expect_track(&sync, &track, track.device_id, "", false, 1400);
+    CHECK(!player_sync_waiting(&sync, &incoming, 1450));
+    CHECK(player_sync_waiting(&sync, &track, 1500));
+
+    sync.next_ms = 1100;
+    player_sync_schedule_end(&sync, &track, 1000);
+    CHECK(sync.next_ms == 1100);
+
+    sync.next_ms = 6000;
+    track.playing = false;
+    player_sync_schedule_end(&sync, &track, 1000);
+    CHECK(sync.next_ms == 6000);
+
+    track.playing = true;
+    track.position_known = false;
+    player_sync_schedule_end(&sync, &track, 1000);
+    CHECK(sync.next_ms == 6000);
+}
+
+static void test_independent_controls(void) {
+    PlayerSync sync = {0};
+    Playback incoming = {.has_device = true, .device_id = "speaker", .playing = true, .position_ms = 120};
+
+    player_sync_expect_playing(&sync, "speaker", false, 1000);
+    player_sync_requested(&sync, 1100);
+    player_sync_expect_option(&sync, "speaker", true, 1, 1100);
+    player_sync_expect_option(&sync, "speaker", false, REPEAT_TRACK, 1200);
+    CHECK(player_sync_waiting(&sync, &incoming, 1300));
+    CHECK(player_sync_waiting(&sync, &(Playback){0}, 1300));
+
+    incoming.playing = false;
+    CHECK(!player_sync_waiting(&sync, &incoming, 1400));
+    CHECK(player_sync_reconcile_options(&sync, &incoming, 1400));
+    CHECK(incoming.shuffle && incoming.repeat == REPEAT_TRACK && incoming.position_ms == 120);
+    CHECK(!player_sync_reconcile_options(&sync, &incoming, 1500));
+
+    player_sync_expect_option(&sync, "speaker", false, REPEAT_OFF, 1600);
+    CHECK(player_sync_reconcile_options(&sync, &incoming, 1700));
+    CHECK(incoming.shuffle && incoming.repeat == REPEAT_OFF);
+
+    incoming.shuffle = false;
+    incoming.repeat = REPEAT_CONTEXT;
+    CHECK(player_sync_reconcile_options(&sync, &incoming, 3300));
+    CHECK(!incoming.shuffle && incoming.repeat == REPEAT_OFF);
+
+    incoming.repeat = REPEAT_CONTEXT;
+    CHECK(!player_sync_reconcile_options(&sync, &incoming, 3800));
+    CHECK(incoming.repeat == REPEAT_CONTEXT);
+
+    player_sync_expect_option(&sync, "speaker", true, 1, 4000);
+    snprintf(incoming.device_id, sizeof(incoming.device_id), "headphones");
+    CHECK(!player_sync_reconcile_options(&sync, &incoming, 4100));
+    CHECK(!incoming.shuffle && !sync.shuffle_until_ms);
+}
+
+static void test_repeat_position(void) {
+    Playback track;
+    CHECK(playback_parse(PLAYER_FIXTURE, &track));
+    snprintf(track.uri, sizeof(track.uri), "spotify:track:repeat");
+    track.position_ms = track.duration_ms - 200;
+    track.repeat = REPEAT_TRACK;
+
+    CHECK(player_position(&track, 199) == track.duration_ms - 1);
+    CHECK(player_position(&track, 200) == 0);
+    CHECK(player_position(&track, 200 + 2 * track.duration_ms + 75) == 75);
+
+    track.playing = false;
+    CHECK(player_position(&track, 400) == track.position_ms);
+    track.playing = true;
+    track.repeat = REPEAT_CONTEXT;
+    CHECK(player_position(&track, 400) == track.duration_ms);
+
+    track.repeat = REPEAT_TRACK;
+    PlayerSeek seek = {0};
+    player_seek_requested(&seek, 1, 1000);
+    player_seek_completed(&seek, 1, 1050, true);
+
+    Playback incoming = track;
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 1100));
+    CHECK(player_transition_waiting(&track, 1000, &incoming, 1400));
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 3200));
+    incoming.playing = false;
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 1400));
+    incoming = track;
+
+    CHECK(player_seek_reconcile(&seek, &track, 1000, &incoming, 1400));
+    CHECK(seek.pending && incoming.position_ms == 200);
+
+    incoming.position_ms = 290;
+    CHECK(!player_transition_waiting(&track, 1000, &incoming, 1500));
+    CHECK(player_seek_reconcile(&seek, &track, 1000, &incoming, 1500));
+    CHECK(!seek.pending && incoming.position_ms == 300);
+
+    player_seek_requested(&seek, 2, 2000);
+    seek.local = true;
+    seek.dispatched_ms = 2000;
+    seek.target_ms = track.position_ms;
+    seek.previous_anchor_ms = 10;
+    player_seek_completed(&seek, 2, 2050, true);
+
+    incoming.position_ms = 100;
+    incoming.anchor_position_ms = 0;
+    incoming.anchor_timestamp_ms = 10;
+    CHECK(player_seek_reconcile_local(&seek, &track, &incoming, 2300) == SEEK_WAITING);
+
+    incoming.anchor_timestamp_ms = 11;
+    CHECK(player_seek_reconcile_local(&seek, &track, &incoming, 2300) == SEEK_READY);
+    CHECK(!seek.pending);
+}
+
 static void test_local_seek_confirmation(void) {
     Playback expected;
     CHECK(playback_parse(PLAYER_FIXTURE, &expected));
     PlayerSeek seek = {0};
     player_seek_requested(&seek, 1, 1000);
     seek.local = true;
-    seek.dispatched = true;
+    seek.dispatched_ms = 1000;
     seek.target_ms = 90000;
     seek.previous_anchor_ms = 100;
     player_seek_completed(&seek, 1, 1020, true);
@@ -388,7 +529,7 @@ static void test_local_seek_confirmation(void) {
     incoming.anchor_timestamp_ms = 103;
     incoming.position_ms = incoming.anchor_position_ms = 34000;
     CHECK(player_seek_reconcile_local(&seek, &expected, &incoming, 2100) == SEEK_WAITING);
-    seek.dispatched = true;
+    seek.dispatched_ms = 2200;
     CHECK(player_seek_reconcile_local(&seek, &expected, &incoming, 2300) == SEEK_READY);
     CHECK(!seek.pending && !incoming.playing && incoming.position_ms == 34000);
 
@@ -399,7 +540,7 @@ static void test_local_seek_confirmation(void) {
 
     player_seek_requested(&seek, 4, 4000);
     seek.local = true;
-    seek.dispatched = true;
+    seek.dispatched_ms = 4000;
     seek.target_ms = 180000;
     player_seek_completed(&seek, 4, 4020, true);
     incoming = expected;
@@ -489,12 +630,74 @@ static void test_playback_options(void) {
     CHECK(playback.shuffle && playback.repeat == REPEAT_TRACK);
 }
 
+static Queue *padded_queue(void) {
+    static Queue queue;
+    const char *ids[] = {"halsey", "elastic", "elastic", "elastic", "elastic", "elastic"};
+
+    queue = (Queue){.has_current = true, .count = 6, .received = 6};
+    snprintf(queue.current.id, sizeof(queue.current.id), "elastic");
+
+    for (unsigned i = 0; i < 6; ++i) {
+        snprintf(queue.items[i].id, sizeof(queue.items[i].id), "%s", ids[i]);
+    }
+
+    return &queue;
+}
+
+static void test_queue_sections(void) {
+    // Connect: one song a person added, then the context once; the rest is padding.
+    Queue *queue = padded_queue();
+    CHECK(queue_apply_connect(queue, "{\"playing\":\"spotify:track:elastic\",\"next\":["
+                                     "{\"uri\":\"spotify:track:halsey\",\"queued\":true},"
+                                     "{\"uri\":\"spotify:track:elastic\",\"queued\":false}]}"));
+    CHECK(queue->count == 2 && queue->added == 1);
+
+    // A different song playing means the Connect list is about another queue.
+    queue = padded_queue();
+    CHECK(!queue_apply_connect(queue, "{\"playing\":\"spotify:track:other\",\"next\":[]}"));
+    CHECK(queue->count == 6 && queue->added == 0);
+
+    // Without Connect, the repeating tail is dropped.
+    queue = padded_queue();
+    queue_trim_repeats(queue);
+    CHECK(queue->count == 2 && !strcmp(queue->items[1].id, "elastic"));
+
+    // Even when the playing song carries another ID (relinked), the same song shows once.
+    queue = padded_queue();
+    snprintf(queue->current.id, sizeof(queue->current.id), "relinked");
+    queue_trim_repeats(queue);
+    CHECK(queue->count == 2);
+
+    // A song someone queued twice stays twice.
+    queue = padded_queue();
+    queue->added = 5;
+    queue_trim_repeats(queue);
+    CHECK(queue->count == 6);
+
+    // Only the repeating end is trimmed: one song twice at the end shows once.
+    queue = padded_queue();
+    snprintf(queue->items[3].id, sizeof(queue->items[3].id), "other");
+    queue_trim_repeats(queue);
+    CHECK(queue->count == 5 && !strcmp(queue->items[3].id, "other"));
+
+    // A list that does not end in repeats is left alone.
+    queue = padded_queue();
+    snprintf(queue->items[5].id, sizeof(queue->items[5].id), "last");
+    snprintf(queue->items[3].id, sizeof(queue->items[3].id), "other");
+    queue_trim_repeats(queue);
+    CHECK(queue->count == 6);
+}
+
 int main(void) {
+    test_queue_sections();
     test_devices();
     test_queue();
     test_playback_controls();
     test_no_session_requests();
     test_commands_and_sync();
+    test_automatic_transition();
+    test_independent_controls();
+    test_repeat_position();
     test_seek_confirmation();
     test_local_seek_confirmation();
     test_playback_options();

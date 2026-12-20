@@ -98,6 +98,53 @@ bool client_id_valid(const char *client_id) {
     return true;
 }
 
+bool client_id_hint(const char *text, char *out, size_t capacity) {
+    if (!out || capacity == 0) {
+        return false;
+    }
+
+    out[0] = 0;
+
+    if (!text) {
+        return false;
+    }
+
+    // NOTE: Matches app_set_client_id, which trims surrounding whitespace.
+    while (*text && isspace((unsigned char)*text)) {
+        ++text;
+    }
+
+    size_t length = strlen(text);
+
+    while (length > 0 && isspace((unsigned char)text[length - 1])) {
+        --length;
+    }
+
+    if (length == 0) {
+        return false;
+    }
+
+    for (size_t i = 0; i < length; ++i) {
+        if (!isxdigit((unsigned char)text[i])) {
+            snprintf(out, capacity,
+                     "A Client ID only has letters a to f and digits. Copy it from your app's page.");
+            return true;
+        }
+    }
+
+    if (length < 32) {
+        snprintf(out, capacity, "%zu of 32 characters", length);
+        return true;
+    }
+
+    if (length > 32) {
+        snprintf(out, capacity, "Too long: a Client ID has exactly 32 characters.");
+        return true;
+    }
+
+    return false;
+}
+
 bool authorization_url(const char *client_id, const Pkce *pkce, char *out, size_t capacity) {
     char redirect[128];
     char scope[512];
@@ -376,6 +423,9 @@ bool playback_parse(const char *json, Playback *playback) {
         copy_utf8(playback->album, sizeof(playback->album), album ? album : "");
         copy_utf8(playback->album_id, sizeof(playback->album_id),
                   album_id && strlen(album_id) == 22 ? album_id : "");
+        const char *isrc = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(item, "external_ids"), "isrc"));
+        copy_utf8(playback->isrc, sizeof(playback->isrc),
+                  isrc && strlen(isrc) < sizeof(playback->isrc) ? isrc : "");
         copy_utf8(playback->device, sizeof(playback->device), device ? device : "No active device");
 
         yyjson_val *source = yyjson_obj_get(root, "device");

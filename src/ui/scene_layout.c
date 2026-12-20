@@ -1,6 +1,7 @@
 #include "scene_layout_internal.h"
 #include "collection_scene.h"
 #include "home_scene.h"
+#include "jam_ui.h"
 #include "panel_scene.h"
 #include "platform.h"
 #include "search_scene.h"
@@ -72,6 +73,7 @@ static void layout_header(Scene *scene, const View *view) {
     if (playing_on.w > 0) {
         max_right = playing_on.x - 12.0f;
     }
+
 
     float available = max_right - min_left;
     float search_w = 380.0f;
@@ -181,6 +183,14 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->add_song_due = 0;
         scene->credits_open = false;
         scene->share_open = false;
+        if (scene->create_mode != CREATE_CLOSED) {
+            scene->focus = HIT_NONE;
+            scene->create_mode = CREATE_CLOSED;
+            scene->create_name[0] = 0;
+            scene->create_input = (InputState){0};
+            scene->invite_copied = false;
+        }
+
         scene->credits_scroll = (Scroll){0};
         scene->home_scroll = 0;
         scene->home_page = 0;
@@ -201,7 +211,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->lyrics_fullscreen = false;
         scene->player_bar_reveal = 1.0f;
         scene->player_bar_hide_at = 0;
-        scene->friends_eq_active = false;
+        scene->eq_active = false;
         scene->lyric_animating = false;
         scene->panel_recent = false;
         scene->search_due = 0;
@@ -244,7 +254,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     scene->width = width;
     scene->height = height;
     scene->lyrics_hide_bar_enabled = view->settings.lyrics_hide_player_bar;
-    scene->friends_eq_active = false;
+    scene->eq_active = false;
     scene->lyric_animating = false;
 
     if (!scene->lyrics_fullscreen) {
@@ -260,6 +270,12 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     float rail = library_width(scene, width);
     float panel = panel_width(scene, width, rail);
     float library_top = scene->library_collapsed ? 154 : 228;
+
+    // While in a Jam a bar under the player names it, as Spotify's Connect bar does.
+    float jam_bar = jam_ui_visible(view) && !scene->lyrics_fullscreen ? JAM_BAR_HEIGHT : 0.0f;
+    scene->jam_bar = (Rect){0, height - jam_bar, width, jam_bar};
+    height -= jam_bar;
+
     scene->sidebar = (Rect){0, 0, rail, height - 78};
     scene->library_rows = (Rect){0, library_top, rail, height - 85 - library_top};
     scene->header = (Rect){0, 0, width, 54};
@@ -369,10 +385,17 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         scene->login_panel = (Rect){width / 2 - 260, height / 2 - 268, 520, 536};
         Rect panel = scene->login_panel;
 
+        if (!was_login) {
+            scene->redirect_copied = false;
+        }
+
         if (!was_login || (scene->focus != HIT_CLIENT_ID && scene->focus != HIT_ACCOUNT &&
-                           scene->focus != HIT_DEV_DASHBOARD && scene->focus != HIT_DEV_GUIDE)) {
+                           scene->focus != HIT_DEV_DASHBOARD && scene->focus != HIT_DEV_GUIDE &&
+                           scene->focus != HIT_COPY_REDIRECT)) {
             scene->focus = client_id_valid(scene->client_id) ? HIT_ACCOUNT : HIT_CLIENT_ID;
         }
+
+        scene_set_hit(scene, HIT_COPY_REDIRECT, (Rect){panel.x + panel.w - 120, panel.y + 196, 80, 26}, true);
 
         scene_set_hit(scene, HIT_DEV_DASHBOARD, (Rect){panel.x + 40, panel.y + 230, 212, 34}, true);
         scene_set_hit(scene, HIT_DEV_GUIDE, (Rect){panel.x + 268, panel.y + 230, 212, 34}, true);
@@ -381,6 +404,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         return;
     }
 
+    jam_ui_refresh(scene, view);
     layout_header(scene, view);
 
     if (scene->announcement.w > 0 && view->announcement.dismissible) {
@@ -390,7 +414,10 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     }
 
     bool expanded = !scene->library_collapsed;
-    scene_set_hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, rail - 22, 34}, true);
+    float create_width = rail >= 208 ? 88 : 76;
+    scene_set_hit(scene, HIT_CREATE, (Rect){rail - create_width - 10, 11, create_width, 32}, expanded);
+    scene_set_hit(scene, HIT_MIX_BUILDER, (Rect){11, 10, expanded ? rail - create_width - 24 : rail - 22, 34},
+                  true);
     scene_set_hit(scene, HIT_LIBRARY_COLLAPSE, (Rect){11, 56, expanded ? rail - 80 : rail - 22, 30}, true);
     scene_set_hit(scene, HIT_LIBRARY_SEARCH_TOGGLE, (Rect){rail - 66, 59, 27, 24}, expanded);
 
@@ -426,6 +453,7 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
                   (Rect){rail, scene->header.h, 6, scene->player.y - scene->header.h}, true);
     float py = scene->player.y;
     scene_set_hit(scene, HIT_QUEUE, (Rect){width - 227, py + 24, 26, 28}, true);
+    scene_set_hit(scene, HIT_JAM_BAR, scene->jam_bar, scene->jam_bar.h > 0);
     scene_set_hit(scene, HIT_DEVICES, (Rect){width - 195, py + 24, 26, 28}, true);
     scene_set_hit(scene, HIT_LYRICS, (Rect){width - 259, py + 24, 26, 28}, true);
 
@@ -493,22 +521,27 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     scene_set_hit(scene, HIT_SCROLL_MAIN, main_thumb, main_thumb.h > 0);
 
     float seek_w = width >= 1200 ? 400 : width >= 1000 ? 352 : 260;
+
+    // Jam guests may be limited to adding songs, or to leaving the volume alone.
+    bool steer = jam_can_control(&view->jam, ACTION_NEXT);
+    bool loud = jam_can_control(&view->jam, ACTION_VOLUME);
     scene_set_hit(scene, HIT_REFRESH, (Rect){rail - 35, 59, 27, 24}, !scene->library_collapsed);
     scene_set_hit(scene, HIT_PREVIOUS, (Rect){width / 2 - 52, py + 18, 28, 28},
-                  playback_can_command(&view->playback, "previous"));
-    scene_set_hit(scene, HIT_PLAY, (Rect){width / 2 - 16, py + 16, 32, 32}, !view->playback_preparing);
+                  steer && playback_can_command(&view->playback, "previous"));
+    scene_set_hit(scene, HIT_PLAY, (Rect){width / 2 - 16, py + 16, 32, 32},
+                  steer && !view->playback_preparing);
     scene_set_hit(scene, HIT_SHUFFLE, (Rect){width / 2 - 87, py + 18, 28, 28},
-                  view->playback.has_device && !view->playback.restricted);
+                  steer && view->playback.has_device && !view->playback.restricted);
     scene_set_hit(scene, HIT_REPEAT, (Rect){width / 2 + 60, py + 18, 28, 28},
-                  view->playback.has_device && !view->playback.restricted);
+                  steer && view->playback.has_device && !view->playback.restricted);
     scene_set_hit(scene, HIT_NEXT, (Rect){width / 2 + 22, py + 18, 28, 28},
-                  playback_can_command(&view->playback, "next"));
+                  steer && playback_can_command(&view->playback, "next"));
     scene_set_hit(scene, HIT_SEEK, (Rect){(width - seek_w) / 2, py + 52, seek_w, 14},
-                  playback_can_seek(&view->playback));
+                  steer && playback_can_seek(&view->playback));
     scene_set_hit(scene, HIT_MUTE, (Rect){width - 162, py + 24, 26, 28},
-                  playback_can_volume(&view->playback));
+                  loud && playback_can_volume(&view->playback));
     scene_set_hit(scene, HIT_VOLUME, (Rect){width - 128, py + 30, 82, 16},
-                  playback_can_volume(&view->playback));
+                  loud && playback_can_volume(&view->playback));
 
     scene_set_hit(scene, HIT_MINI_PLAYER, (Rect){width - 38, py + 24, 26, 28}, true);
 

@@ -30,8 +30,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -133,11 +131,7 @@ internal fun SongRow(item: Item?, actions: SongActions, select: (Item) -> Unit) 
                 Text(item.detail, fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = { Core.toggleLike(item) }) {
-            Icon(if (item.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (item.liked) "Remove ${item.title} from Liked Songs" else "Save ${item.title} to Liked Songs",
-                tint = if (item.liked) Palette.accent else Palette.muted, modifier = Modifier.size(20.dp))
-        }
+        LikeHeart(item.liked, item.likeUnknown, 20.dp) { Core.toggleLike(item) }
         if (item.durationMs > 0) {
             Text(duration(item.durationMs), fontSize = 13.sp, color = Palette.muted)
         }

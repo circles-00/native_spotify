@@ -231,6 +231,8 @@ int linux_x11_run(bool smoke_test) {
     window->hand = XCreateFontCursor(window->display, XC_hand2);
     window->caret = XCreateFontCursor(window->display, XC_xterm);
     window->resize = XCreateFontCursor(window->display, XC_sb_h_double_arrow);
+    // Cursor themes draw the X11 "circle" cursor as the not-allowed sign.
+    window->not_allowed = XCreateFontCursor(window->display, XC_circle);
 
     static const char blank_bits[1] = {0};
     Pixmap blank = XCreateBitmapFromData(window->display, window->handle, blank_bits, 1, 1);
@@ -353,6 +355,7 @@ int linux_x11_run(bool smoke_test) {
                     float scale = linux_view_scale(window);
                     ui_controller_release(&window->controller, event.xbutton.x / scale,
                                           event.xbutton.y / scale, linux_milliseconds());
+                    linux_copy_pending(window, event.xbutton.time);
                     XUngrabPointer(window->display, event.xbutton.time);
                     dirty = true;
                 }

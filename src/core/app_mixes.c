@@ -322,7 +322,7 @@ bool app_open_custom_mix(unsigned index) {
         dst->duration_known = src->duration_ms > 0;
         dst->playable = src->playable;
         dst->explicit_content = src->explicit_content;
-        dst->liked = src->liked || app_song_liked(src->id);
+        dst->liked = src->liked || app_song_liked(src->id, "");
     }
 
     ++app_state.browse_seq;

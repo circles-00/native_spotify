@@ -2,6 +2,7 @@
 #include "builder_scene.h"
 #include "credits_dialog.h"
 #include "share_dialog.h"
+#include "create_dialog.h"
 #include "lyrics_scene.h"
 
 static Rect scrollbar_track(const Scene *scene, HitId id) {
@@ -15,8 +16,8 @@ static Rect scrollbar_track(const Scene *scene, HitId id) {
         }
 
         Rect panel = scene->side_panel;
-        return (Rect){panel.x + panel.w - 5, panel.y + QUEUE_LIST_TOP, 4,
-                      panel.h - QUEUE_LIST_TOP - QUEUE_LIST_BOTTOM};
+        return (Rect){panel.x + panel.w - 5, panel.y + scene_queue_top(scene), 4,
+                      panel.h - scene_queue_top(scene) - QUEUE_LIST_BOTTOM};
     }
 
     float top = scene->content.y + (!scene->home && scene->section == BROWSE_SEARCH ? 68 : 8);
@@ -30,15 +31,33 @@ static Scroll *scrollbar_state(Scene *scene, HitId id) {
                                     : &scene->main_scroll;
 }
 
-static bool is_text_input(HitId id) {
+HitId scene_scrollbar_zone(const Scene *scene, float x, float y) {
+    HitId tracks[] = {HIT_SCROLL_MAIN, HIT_SCROLL_LIBRARY, HIT_SCROLL_PANEL};
+
+    for (unsigned i = 0; i < 3; ++i) {
+        HitId id = tracks[i];
+        Rect track = scrollbar_track(scene, id);
+        bool hidden = id == HIT_SCROLL_MAIN && scene->panel != PANEL_NONE &&
+                      scene->content.x + scene->content.w > scene->side_panel.x;
+
+        if (!hidden && scene->hits[id].enabled && x >= track.x - 6 && x <= track.x + track.w + 4 &&
+            y >= track.y && y <= track.y + track.h) {
+            return id;
+        }
+    }
+
+    return HIT_NONE;
+}
+
+bool scene_is_text_input(HitId id) {
     return id == HIT_SEARCH || id == HIT_LIST_FILTER || id == HIT_LIBRARY_FILTER ||
-           id == HIT_PLAYLIST_RENAME || id == HIT_CLIENT_ID || id == HIT_BUILDER_SEARCH ||
+           id == HIT_CREATE_NAME || id == HIT_PLAYLIST_RENAME || id == HIT_CLIENT_ID || id == HIT_BUILDER_SEARCH ||
            id == HIT_ADD_SONG_SEARCH || id == HIT_CHAT_INPUT || id == HIT_CHAT_RECIPIENT_SEARCH ||
            id == HIT_SHARE_SEARCH;
 }
 
 void scene_motion(Scene *scene, float x) {
-    if (is_text_input(scene->dragging)) {
+    if (scene_is_text_input(scene->dragging)) {
         scene->input_click_x = x;
         scene->input_drag_pending = true;
         return;
@@ -159,6 +178,11 @@ void scene_pointer_motion(Scene *scene, float x, float y) {
 void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now) {
     (void)view;
 
+    if (scene->create_mode != CREATE_CLOSED && !scene_contains(scene->create_panel, x, y)) {
+        create_close(scene);
+        return;
+    }
+
     if (scene->menu.open && !scene_contains(scene->menu.rect, x, y)) {
         scene->menu.open = false;
         return;
@@ -187,19 +211,12 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
         return;
     }
 
-    if (!scene->add_song_open && !scene->credits_open &&
+    if (scene->create_mode == CREATE_CLOSED && !scene->add_song_open && !scene->credits_open &&
         (target < HIT_SCROLL_MAIN || target > HIT_SCROLL_PANEL) && !scene_resize_hit(target)) {
-        HitId tracks[] = {HIT_SCROLL_MAIN, HIT_SCROLL_LIBRARY, HIT_SCROLL_PANEL};
+        HitId bar = scene_scrollbar_zone(scene, x, y);
 
-        for (unsigned i = 0; i < 3; ++i) {
-            HitId id = tracks[i];
-            Rect track = scrollbar_track(scene, id);
-
-            if (scene->hits[id].enabled && x >= track.x - 6 && x <= track.x + track.w + 4 && y >= track.y &&
-                y <= track.y + track.h) {
-                target = id;
-                break;
-            }
+        if (bar != HIT_NONE) {
+            target = bar;
         }
     }
 
@@ -212,7 +229,7 @@ void scene_press(Scene *scene, const View *view, float x, float y, uint64_t now)
     scene->click_ms = now;
     scene->focus = target;
 
-    if (is_text_input(target)) {
+    if (scene_is_text_input(target)) {
         if (scene->double_click) {
             scene_select_input_all(scene);
             scene->input_click_pending = false;
@@ -278,7 +295,7 @@ void scene_release(Scene *scene, const View *view, float x, float y) {
         scene_save_layout(scene);
     }
 
-    if ((scene->dragging == HIT_NONE || is_text_input(scene->dragging)) &&
+    if ((scene->dragging == HIT_NONE || scene_is_text_input(scene->dragging)) &&
         scene->pressed == scene_hit(scene, x, y)) {
         scene_activate(scene, view, scene->pressed);
 
@@ -303,7 +320,8 @@ void scene_release(Scene *scene, const View *view, float x, float y) {
         }
 
         if (art && scene->pressed >= HIT_QUEUE_ROW_FIRST && scene->pressed <= HIT_QUEUE_ROW_LAST) {
-            unsigned index = scene->panel_first + (unsigned)(scene->pressed - HIT_QUEUE_ROW_FIRST);
+            unsigned index =
+                scene_queue_item(view, scene->panel_first + (unsigned)(scene->pressed - HIT_QUEUE_ROW_FIRST));
 
             const CatalogItem *item = queue_row(&view->queue, index);
 

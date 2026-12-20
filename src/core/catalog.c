@@ -76,6 +76,12 @@ bool catalog_item_parse(yyjson_val *value, ItemKind kind, CatalogItem *item) {
     }
     copy_utf8(item->album_title, sizeof(item->album_title), album_title ? album_title : "");
 
+    const char *isrc = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(value, "external_ids"), "isrc"));
+
+    if (kind == ITEM_TRACK && isrc && strlen(isrc) < sizeof(item->isrc)) {
+        copy_utf8(item->isrc, sizeof(item->isrc), isrc);
+    }
+
     const char *date = yyjson_get_str(yyjson_obj_get(value, "release_date"));
     const char *album_type = yyjson_get_str(yyjson_obj_get(value, "album_type"));
     copy_utf8(item->release_date, sizeof(item->release_date), date ? date : "");

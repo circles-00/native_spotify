@@ -158,7 +158,7 @@ Rect scene_song_art(const Scene *scene, HitId id) {
         unsigned slot = (unsigned)(id - HIT_QUEUE_ROW_FIRST);
         float sub = scene->panel_scroll.offset - scene->panel_first * QUEUE_ROW_HEIGHT;
         return (Rect){scene->side_panel.x + 19,
-                      scene->side_panel.y + QUEUE_LIST_TOP + slot * QUEUE_ROW_HEIGHT + 5 - sub, 32, 32};
+                      scene->side_panel.y + scene_queue_top(scene) + slot * QUEUE_ROW_HEIGHT + 5 - sub, 32, 32};
     }
 
     if (id >= HIT_HISTORY_FIRST && id <= HIT_HISTORY_LAST) {
@@ -201,6 +201,10 @@ static HitId hit_range(const Scene *scene, int first, int last, float x, float y
 }
 
 HitId scene_hit(const Scene *scene, float x, float y) {
+    if (scene->create_mode != CREATE_CLOSED) {
+        return hit_range(scene, HIT_CREATE_PLAYLIST, HIT_CREATE_CLOSE, x, y);
+    }
+
     if (scene->credits_open) {
         return credits_dialog_hit(scene, x, y);
     }
@@ -258,11 +262,24 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         return HIT_NONE;
     }
 
+    // NOTE: Hover uses the same widened grab zone as a press, so the thin thumb is easy to reach.
+    HitId bar = scene->setup_popup ? HIT_NONE : scene_scrollbar_zone(scene, x, y);
+    bool resizing =
+        hit_contains(scene, HIT_LIBRARY_RESIZE, x, y) || hit_contains(scene, HIT_PANEL_RESIZE, x, y);
+    bool bar_overlaid = bar == HIT_SCROLL_PANEL && scene->lyrics_fullscreen &&
+                        scene->lyrics_hide_bar_enabled && scene->player_bar_reveal >= 0.05f &&
+                        scene_contains(scene->lyrics_controls, x, y);
+
+    if (bar != HIT_NONE && !resizing && !bar_overlaid) {
+        return bar;
+    }
+
     for (int i = HIT_HISTORY_FIRST - 1; i > 0; i -= 1) {
         bool home_result = (i >= HIT_HOME_QUICK_FIRST && i <= HIT_HOME_ALL_LAST) ||
                            (i >= HIT_CARD_FIRST && i <= HIT_CARD_LAST);
 
-        if (((scene->home && home_result) || i == HIT_CATEGORY_GRID || i == HIT_CATEGORY_LIST) && !scene_contains(scene->content, x, y)) {
+        if (((scene->home && home_result) || i == HIT_CATEGORY_GRID || i == HIT_CATEGORY_LIST) &&
+            !scene_contains(scene->content, x, y)) {
             continue;
         }
 
@@ -276,7 +293,8 @@ HitId scene_hit(const Scene *scene, float x, float y) {
 
         if (scene->panel != PANEL_NONE && !scene->setup_popup && !over_player_overlay &&
             scene_contains(scene->side_panel, x, y) && i != HIT_DISMISS_STATUS && i != HIT_PANEL_CLOSE &&
-            i != HIT_PANEL_QUEUE && i != HIT_PANEL_PREVIOUS && i != HIT_PANEL_PLAY && i != HIT_PANEL_NEXT &&
+            i != HIT_PANEL_QUEUE && (i < HIT_PANEL_JAM || i > HIT_JAM_REMOVE_LAST) &&
+            i != HIT_PANEL_PREVIOUS && i != HIT_PANEL_PLAY && i != HIT_PANEL_NEXT &&
             i != HIT_SCROLL_PANEL && i != HIT_TRANSFER && i != HIT_QUEUE_CLEAR && i != HIT_PANEL_RESIZE &&
             (i < HIT_DEVICE_FIRST || i > HIT_DEVICE_LAST) &&
             (i < HIT_QUEUE_ROW_FIRST || i > HIT_QUEUE_LIKE_LAST) &&

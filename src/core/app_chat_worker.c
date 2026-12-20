@@ -61,11 +61,18 @@ static void run_inbox(const Job *job) {
     char request[64];
     char error[160] = "Spotify Messages is unavailable.";
     unsigned count = 0;
+    unsigned people_count = 0;
     ChatConversation *rows = calloc(CHAT_LIMIT, sizeof(*rows));
-    char *response = rows && chat_request("inbox", NULL, NULL, false, request, sizeof(request))
+    ChatPerson *people = calloc(CHAT_PEOPLE_LIMIT, sizeof(*people));
+    char *response = rows && people && chat_request("inbox", NULL, NULL, false, request, sizeof(request))
                          ? chat_transport(request)
                          : NULL;
     bool ok = response && chat_parse_inbox(response, strlen(response), rows, &count, error, sizeof(error));
+
+    if (ok) {
+        people_count = chat_parse_people(response, strlen(response), people, CHAT_PEOPLE_LIMIT);
+    }
+
     chat_release(response);
 
     platform_lock();
@@ -74,6 +81,13 @@ static void run_inbox(const Job *job) {
     if (current && ok) {
         memcpy(app_chat.chats, rows, count * sizeof(*rows));
         app_chat.count = count;
+
+        // NOTE: Keep the last known list when this refresh could not load it.
+        if (people_count) {
+            memcpy(app_chat.people, people, people_count * sizeof(*people));
+            app_chat.people_count = people_count;
+        }
+
         app_chat.inbox_state = CHAT_READY;
         app_chat.error[0] = 0;
     } else if (current) {
@@ -88,6 +102,7 @@ static void run_inbox(const Job *job) {
         free(rows);
     }
 
+    free(people);
     app_wake();
 }
 

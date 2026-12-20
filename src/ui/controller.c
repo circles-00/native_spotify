@@ -3,6 +3,7 @@
 #include "scene_internal.h"
 #include "ui.h"
 #include <stdlib.h>
+#include <string.h>
 
 static bool needs_resnapshot(const Scene *scene, const View *view) {
     return scene->first_row < view->list.first ||
@@ -14,17 +15,22 @@ static bool needs_resnapshot(const Scene *scene, const View *view) {
 }
 
 static bool queue_needs_resnapshot(const Scene *scene, const View *view) {
-    if (scene->panel != PANEL_QUEUE || scene->panel_recent || scene->panel_first >= view->queue.total) {
+    unsigned slots = scene_queue_slots(view);
+
+    if (scene->panel != PANEL_QUEUE || scene->panel_recent || scene->panel_first >= slots) {
         return false;
     }
 
     unsigned last = scene->panel_first + QUEUE_VISIBLE_SLOTS - 1;
 
-    if (last >= view->queue.total) {
-        last = view->queue.total - 1;
+    if (last >= slots) {
+        last = slots - 1;
     }
 
-    return !queue_row(&view->queue, scene->panel_first) || !queue_row(&view->queue, last);
+    unsigned first = scene_queue_item(view, scene->panel_first);
+    unsigned final = scene_queue_item(view, last);
+    return (first != QUEUE_HEADING && !queue_row(&view->queue, first)) ||
+           (final != QUEUE_HEADING && !queue_row(&view->queue, final));
 }
 
 static View *controller_snapshot(UiController *controller) {
@@ -44,8 +50,7 @@ void ui_controller_init(UiController *controller, uint64_t now) {
     scene_init(&controller->scene);
     controller->pointer_inside = false;
     controller->snapshot = NULL;
-    controller->list_revision = 0;
-    controller->last_home = controller->scene.home;
+    controller->artwork_scope = 0;
     controller->scene.last_ms = now;
     controller->zoom_percent = app_zoom_percent();
 }
@@ -87,9 +92,8 @@ bool ui_controller_is_editing(const UiController *controller) {
         return controller->scene.focus == HIT_CLIENT_ID;
     }
 
-    return controller->scene.focus == HIT_SEARCH || controller->scene.focus == HIT_LIST_FILTER ||
-           controller->scene.focus == HIT_LIBRARY_FILTER || controller->scene.focus == HIT_PLAYLIST_RENAME ||
-           controller->scene.focus == HIT_BUILDER_SEARCH || controller->scene.focus == HIT_ADD_SONG_SEARCH;
+    // NOTE: The client ID field only accepts text on the login screen.
+    return controller->scene.focus != HIT_CLIENT_ID && scene_is_text_input(controller->scene.focus);
 }
 
 UiCursor ui_controller_cursor(const UiController *controller) {
@@ -106,11 +110,12 @@ UiCursor ui_controller_cursor(const UiController *controller) {
         return UI_CURSOR_RESIZE;
     }
 
-    if (controller->scene.hot == HIT_SEARCH || controller->scene.hot == HIT_LIST_FILTER ||
-        controller->scene.hot == HIT_LIBRARY_FILTER || controller->scene.hot == HIT_PLAYLIST_RENAME ||
-        controller->scene.hot == HIT_CLIENT_ID || controller->scene.hot == HIT_BUILDER_SEARCH ||
-        controller->scene.hot == HIT_ADD_SONG_SEARCH) {
+    if (scene_is_text_input(controller->scene.hot)) {
         return UI_CURSOR_IBEAM;
+    }
+
+    if (controller->snapshot && scene_song_heart_unknown(scene, controller->snapshot, scene->hot)) {
+        return UI_CURSOR_NOT_ALLOWED;
     }
 
     if (controller->scene.hot != HIT_NONE) {
@@ -137,6 +142,34 @@ static void refresh_hover(UiController *controller) {
         HitId target = scene_hit(scene, controller->pointer_x, controller->pointer_y);
         scene_hover(scene, target, scene->last_ms);
     }
+}
+
+static uint64_t hash_bytes(uint64_t hash, const void *data, size_t size) {
+    const unsigned char *bytes = data;
+
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= bytes[i];
+        hash *= 1099511628211ull;
+    }
+
+    return hash;
+}
+
+uint64_t ui_controller_artwork_scope(const Scene *scene, const View *view) {
+    const BrowseRequest *request = &view->list.request;
+    uint64_t hash = 14695981039346656037ull;
+    unsigned page[3] = {scene->home, (unsigned)scene->section, (unsigned)request->kind};
+
+    hash = hash_bytes(hash, page, sizeof(page));
+
+    if (scene->home) {
+        return hash;
+    }
+
+    hash = hash_bytes(hash, request->id, strlen(request->id));
+    hash = hash_bytes(hash, "/", 1);
+    hash = hash_bytes(hash, request->query, strlen(request->query));
+    return hash;
 }
 
 void ui_controller_layout(UiController *controller, float width, float height) {
@@ -179,11 +212,13 @@ void ui_controller_draw(UiController *controller, float width, float height, Can
 
     refresh_hover(controller);
     scene_draw(&controller->scene, view, canvas);
-    bool view_changed =
-        controller->list_revision != view->list.revision || controller->last_home != controller->scene.home;
-    controller->list_revision = view->list.revision;
-    controller->last_home = controller->scene.home;
-    artwork_prune(view_changed);
+    uint64_t scope = ui_controller_artwork_scope(&controller->scene, view);
+
+    // NOTE: Covers stay cached while the same page scrolls; leaving it frees the ones not on screen.
+    if (scope != controller->artwork_scope) {
+        controller->artwork_scope = scope;
+        artwork_leave_view();
+    }
 }
 
 bool ui_controller_tick(UiController *controller, uint64_t now) {
@@ -341,6 +376,10 @@ UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool
 
     Scene *scene = &controller->scene;
 
+    if (scene->create_mode != CREATE_CLOSED && (!ctrl || key == 'l')) {
+        return UI_SHORTCUT_NONE;
+    }
+
     if (!ctrl) {
         if (key == 'f' && !ui_controller_is_editing(controller) && !scene->login_screen &&
             !scene->intro_screen && !scene->setup_popup && !scene->menu.open && !scene->confirm_remove_open &&
@@ -385,6 +424,13 @@ UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool
 
         if (key == 'x') {
             return UI_SHORTCUT_CUT_SEARCH;
+        }
+
+        if (key == 'u' && scene->focus == HIT_CREATE_NAME) {
+            scene->create_name[0] = 0;
+            scene->create_input = (InputState){0};
+            scene->select_all = false;
+            return UI_SHORTCUT_HANDLED;
         }
 
         if (key == 'u' && scene->focus == HIT_CLIENT_ID) {
@@ -443,6 +489,18 @@ bool ui_controller_copy(UiController *controller, char *out, size_t capacity, bo
     }
 
     return scene_copy(&controller->scene, out, capacity, cut);
+}
+
+bool ui_controller_take_clipboard(UiController *controller, char *out, size_t capacity) {
+    Scene *scene = &controller->scene;
+
+    if (!scene->clipboard_pending) {
+        return false;
+    }
+
+    scene->clipboard_pending = false;
+    copy_utf8(out, capacity, scene->clipboard);
+    return out[0] != 0;
 }
 
 bool ui_controller_key_mods(UiController *controller, SceneKey key, bool shift, bool ctrl, uint64_t now) {

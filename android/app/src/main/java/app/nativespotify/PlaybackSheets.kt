@@ -197,6 +197,8 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
     val queue = core.queue
     val playback = core.playback
     val state = rememberLazyListState()
+    val jam = core.jam.takeIf { it.active && core.canJam }
+    var jamOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         Core.queueVisible(true)
@@ -206,7 +208,9 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
     LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         val source = playingFrom(core)
 
-        if (source.isNotEmpty()) {
+        if (jam != null) {
+            item { JamBanner(jam, onClick = { jamOpen = true }, modifier = Modifier.padding(top = 8.dp)) }
+        } else if (source.isNotEmpty()) {
             item {
                 Row {
                     Text("Playing from ", fontSize = 13.sp, color = Palette.muted)
@@ -233,12 +237,13 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
 
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { QueueHeading(if (queue.queued > 0) "Next in queue" else "Next up") }
+                Box(Modifier.weight(1f)) { QueueHeading(if (queue.upcoming > 0) "Next in queue" else "Next up") }
 
-                if (queue.queued > 0) {
+                if (queue.upcoming > 0) {
                     TextButton(
                         onClick = {
-                            confirmation.ask("Clear the queue?", "Clear queue") {
+                            val title = if (jam != null) "Clear the Jam queue for everyone?" else "Clear the queue?"
+                            confirmation.ask(title, "Clear queue") {
                                 Core.clearQueue()
                             }
                         },
@@ -257,12 +262,23 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
             val absolute = queue.first + index
             val queued = absolute < queue.queued
 
+            // The playing context starts after the queued songs, under its own heading.
+            if (absolute == queue.upcoming && queue.upcoming > 0) {
+                QueueHeading("Next up")
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(2.dp))
                     .background(if (queued) Palette.accent else Color.Transparent))
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
                     SongRow(item, actions) { if (queued) Core.playQueued(it) else Core.playUpcoming(it) }
+                }
+
+                jam?.queuedByAt(index)?.let { member ->
+                    Box(Modifier.padding(horizontal = 8.dp).semantics { contentDescription = "Queued by ${member.name}" }) {
+                        JamAvatar(member, 22.dp)
+                    }
                 }
 
                 if (queued) {
@@ -274,6 +290,10 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
                 }
             }
         }
+    }
+
+    if (jamOpen && jam != null) {
+        JamSheet(core, dismiss = { jamOpen = false })
     }
 }
 

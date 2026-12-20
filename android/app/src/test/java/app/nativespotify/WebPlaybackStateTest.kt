@@ -85,6 +85,19 @@ class WebPlaybackStateTest {
     }
 
     @Test
+    fun repeatTrackWrapsBetweenSdkEvents() {
+        val state = WebPlaybackState()
+        state.accept(sampleState(paused = false, position = 59_900, duration = 60_000, repeatMode = 2), now = 1_000L)
+
+        val snapshot = requireNotNull(state.snapshot("device-abc", now = 1_250L))
+        assertEquals(150, snapshot.getInt("progress_ms"))
+
+        val anchor = snapshot.getJSONObject("soloist_position")
+        assertEquals(59_900, anchor.getInt("position_ms"))
+        assertEquals(1_000L, anchor.getLong("timestamp_ms"))
+    }
+
+    @Test
     fun pausedTrackDoesNotAdvancePosition() {
         val state = WebPlaybackState()
         state.accept(sampleState(paused = true, position = 15_000, repeatMode = 1), now = 1_000L)

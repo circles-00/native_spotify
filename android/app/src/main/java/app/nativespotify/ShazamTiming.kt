@@ -6,16 +6,33 @@ import java.time.format.DateTimeFormatter
 internal const val SHAZAM_LISTEN_MS = 13_200
 internal const val SHAZAM_LAST_SEND_MS = 18_000L
 
+private const val MISS_DELAY_MS = 3_000
+
 internal data class ShazamCheckpoint(
     val minMs: Int,
     val forceMs: Int,
     val minPeaks: Int,
     val windowMs: Int,
-)
+    private val latestMs: Int = SHAZAM_LISTEN_MS,
+) {
+    // After backoff, use the full recording if finished or skip a late intermediate check.
+    fun exportWindowMs(sampleMs: Int, finished: Boolean): Int? = when {
+        finished -> 0
+        sampleMs > latestMs -> null
+        else -> windowMs
+    }
+}
 
 internal val shazamCheckpoints = listOf(
     ShazamCheckpoint(minMs = 1_150, forceMs = 1_350, minPeaks = 10, windowMs = 0),
-    ShazamCheckpoint(minMs = 5_200, forceMs = 5_400, minPeaks = 1, windowMs = 8_000),
+    ShazamCheckpoint(minMs = 4_150, forceMs = 4_350, minPeaks = 1, windowMs = 8_000),
+    ShazamCheckpoint(
+        minMs = 7_150,
+        forceMs = 7_350,
+        minPeaks = 1,
+        windowMs = 8_000,
+        latestMs = SHAZAM_LISTEN_MS - MISS_DELAY_MS,
+    ),
     ShazamCheckpoint(minMs = SHAZAM_LISTEN_MS, forceMs = SHAZAM_LISTEN_MS, minPeaks = 1, windowMs = 0),
 )
 
@@ -60,7 +77,7 @@ internal class ShazamTiming {
         val minimum = when {
             limited -> 30_000L
             outcome.match != null -> 0L
-            else -> 3_000L
+            else -> MISS_DELAY_MS.toLong()
         }
 
         val wait = maxOf(minimum, outcome.retryMs?.toLong() ?: 0L, outcome.retryAfterMs)

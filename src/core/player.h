@@ -30,6 +30,8 @@ typedef struct {
     unsigned count;
     unsigned received;
     unsigned queued;
+    // Songs people added through Spotify, shown right after the app's own queued songs.
+    unsigned added;
     unsigned first;
     unsigned total;
     bool has_current;
@@ -50,6 +52,11 @@ bool device_can_transfer(const Device *device);
 bool device_transfer_body(const Device *device, bool playing, char *out, size_t capacity);
 
 bool queue_parse(const char *json, Queue *queue);
+// Uses the Spotify Connect queue (bridge JSON) to mark songs people added and
+// drop the Web API's padding. Returns false when it does not describe this queue.
+bool queue_apply_connect(Queue *queue, const char *json);
+// Without Connect data: drops the Web API's repeats of a short repeating context.
+void queue_trim_repeats(Queue *queue);
 const CatalogItem *queue_row(const Queue *queue, unsigned index);
 bool queue_page(const Queue *queue, unsigned offset, BrowsePage *page);
 
@@ -67,6 +74,11 @@ typedef struct {
     uint64_t transport_until_ms;
     char transport_device[DEVICE_ID_CAPACITY];
     bool transport_playing;
+    char options_device[DEVICE_ID_CAPACITY];
+    uint64_t shuffle_until_ms;
+    uint64_t repeat_until_ms;
+    bool shuffle;
+    RepeatMode repeat;
     uint64_t volume_until_ms;
     char volume_device[DEVICE_ID_CAPACITY];
     int volume_percent;
@@ -80,9 +92,15 @@ typedef struct {
 
 void player_sync_requested(PlayerSync *sync, uint64_t now_ms);
 void player_sync_expect_playing(PlayerSync *sync, const char *device_id, bool playing, uint64_t now_ms);
+void player_sync_expect_option(PlayerSync *sync, const char *device, bool shuffle, unsigned value,
+                               uint64_t now_ms);
+bool player_sync_reconcile_options(PlayerSync *sync, Playback *incoming, uint64_t now_ms);
+void player_sync_schedule_end(PlayerSync *sync, const Playback *track, uint64_t now_ms);
 void player_sync_expect_volume(PlayerSync *sync, const char *device_id, int volume_percent, uint64_t now_ms);
 void player_sync_reconcile_volume(PlayerSync *sync, Playback *incoming, uint64_t now_ms);
 uint64_t player_volume_due(uint64_t last_dispatch_ms, uint64_t now_ms);
+bool player_transition_waiting(const Playback *expected, uint64_t received_ms, const Playback *incoming,
+                               uint64_t now_ms);
 bool player_sync_waiting(PlayerSync *sync, const Playback *incoming, uint64_t now_ms);
 void player_sync_expect_track(PlayerSync *sync, const Playback *previous, const char *device,
                               const char *expected_uri, bool allow_restart, uint64_t now_ms);
@@ -99,7 +117,7 @@ typedef struct {
     unsigned sequence;
     uint64_t deadline_ms;
     bool local;
-    bool dispatched;
+    uint64_t dispatched_ms;
     unsigned target_ms;
     uint64_t previous_anchor_ms;
 } PlayerSeek;

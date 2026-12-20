@@ -1,3 +1,4 @@
+#include "jam_ui.h"
 #include "scene_layout_internal.h"
 #include "dark_palette.h"
 #include "builder_scene.h"
@@ -219,7 +220,7 @@ bool scene_tick(Scene *scene, uint64_t now) {
 
     bool eq_moving = false;
 
-    if (scene->friends_eq_active) {
+    if (scene->eq_active) {
         scene->eq_phase += (float)elapsed / 1000.0f;
 
         if (scene->eq_phase > 1000.0f) {
@@ -230,12 +231,13 @@ bool scene_tick(Scene *scene, uint64_t now) {
     }
 
     bool lyric_moving = scene->lyric_animating;
+    bool jam_moving = jam_ui_tick(scene, elapsed);
 
     bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
                   scene->add_song_due != 0 || scene->builder_loading || refresh_moving ||
                   home_refresh_moving || play_moving || bar_moving || volume_moving || eq_moving ||
                   lyric_moving || main_moving || library_moving || panel_moving || history_moving ||
-                  credits_moving;
+                  credits_moving || jam_moving;
 
     if (library_moving) {
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);

@@ -638,7 +638,26 @@ static void test_artist_matching(void) {
     CHECK(!browse_track_by_artist(&album, "R.E.M.", NULL));
 }
 
+static void test_playlist_owner(void) {
+    char owner[64];
+    browse_playlist_owner("ana", "Ana", "me", "Me", owner, sizeof(owner));
+    CHECK(!strcmp(owner, "Ana"));
+
+    browse_playlist_owner("spotify", "Fresh picks every Monday", "me", "Me", owner, sizeof(owner));
+    CHECK(!strcmp(owner, "Spotify"));
+
+    browse_playlist_owner("me", "12 songs", "me", "Me", owner, sizeof(owner));
+    CHECK(!strcmp(owner, "Me"));
+
+    browse_playlist_owner("soundlab", "Artist A, Artist B", "me", "Me", owner, sizeof(owner));
+    CHECK(!owner[0]);
+
+    browse_playlist_owner("", "A description", "me", "Me", owner, sizeof(owner));
+    CHECK(!owner[0]);
+}
+
 int main(void) {
+    test_playlist_owner();
     test_urls();
     test_parsing();
     test_navigation();

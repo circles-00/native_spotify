@@ -1,6 +1,8 @@
 #include "scene_draw_internal.h"
 #include "dark_palette.h"
 #include "scene_internal.h"
+#include "platform.h"
+#include <math.h>
 #include <string.h>
 
 void scene_draw_text(Canvas *canvas, const char *value, Rect rect, float size, bool bold, Color color) {
@@ -12,10 +14,46 @@ void scene_draw_line(Canvas *canvas, float x, float y, float width, Color color)
     canvas->box(canvas->context, (Rect){x, y, width, 1}, 0, color);
 }
 
-void scene_draw_equalizer(Canvas *canvas, float x, float y) {
-    canvas->box(canvas->context, (Rect){x, y + 6, 2.5f, 8}, 1, DARK_ACCENT);
-    canvas->box(canvas->context, (Rect){x + 4.5f, y + 1, 2.5f, 13}, 1, DARK_ACCENT);
-    canvas->box(canvas->context, (Rect){x + 9, y + 4, 2.5f, 10}, 1, DARK_ACCENT);
+static float equalizer_bar(float phase, float f1, float f2, float offset) {
+    float wave = 0.5f + 0.32f * sinf(phase * f1 + offset) + 0.18f * sinf(phase * f2 + offset * 1.7f);
+
+    if (wave < 0.0f) {
+        wave = 0.0f;
+    }
+
+    if (wave > 1.0f) {
+        wave = 1.0f;
+    }
+
+    return 3.0f + 10.0f * wave;
+}
+
+void scene_draw_equalizer(Scene *scene, Canvas *canvas, float x, float y, unsigned seed, bool moving) {
+    float h0 = 8.0f;
+    float h1 = 13.0f;
+    float h2 = 10.0f;
+
+    if (moving) {
+        float base = (float)(seed % 17) * 0.91f;
+        h0 = equalizer_bar(scene->eq_phase, 5.2f, 9.7f, base + 0.4f);
+        h1 = equalizer_bar(scene->eq_phase, 6.4f, 11.1f, base + 2.3f);
+        h2 = equalizer_bar(scene->eq_phase, 4.7f, 8.9f, base + 4.1f);
+
+        // NOTE: Bars only keep the frame clock running while they are on screen and playing.
+        scene->eq_active = true;
+
+        if (!scene->animating) {
+            scene->last_ms = platform_milliseconds();
+        }
+
+        scene->animating = true;
+    }
+
+    float bottom = y + 13.0f;
+
+    canvas->box(canvas->context, (Rect){x, bottom - h0, 2.5f, h0}, 1.0f, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){x + 4.5f, bottom - h1, 2.5f, h1}, 1.0f, DARK_ACCENT);
+    canvas->box(canvas->context, (Rect){x + 9.0f, bottom - h2, 2.5f, h2}, 1.0f, DARK_ACCENT);
 }
 
 void scene_draw_pill(const Scene *scene, Canvas *canvas, HitId id, const char *label, bool selected) {
@@ -138,6 +176,7 @@ void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *
     InputState *state = id == HIT_CLIENT_ID               ? &scene->client_id_input
                         : id == HIT_LIST_FILTER           ? &scene->filter_input
                         : id == HIT_LIBRARY_FILTER        ? &scene->library_filter_input
+                        : id == HIT_CREATE_NAME           ? &scene->create_input
                         : id == HIT_PLAYLIST_RENAME       ? &scene->playlist_rename_input
                         : id == HIT_BUILDER_SEARCH        ? &scene->builder_search_input
                         : id == HIT_ADD_SONG_SEARCH       ? &scene->add_song_input
@@ -258,14 +297,21 @@ void scene_draw_input_text(Scene *scene, Canvas *canvas, Rect rect, const char *
     }
 }
 
-void scene_draw_song_heart(const Scene *scene, Canvas *canvas, HitId id, bool liked) {
+void scene_draw_song_heart(const Scene *scene, Canvas *canvas, HitId id, SongHeart heart, float size) {
     Rect rect = scene->hits[id].rect;
 
     if (!scene->hits[id].enabled) {
         return;
     }
 
-    canvas_icon(canvas, liked ? ICON_HEART : ICON_HEART_OUTLINE,
-                (Rect){rect.x + (rect.w - 18) / 2, rect.y + (rect.h - 18) / 2, 18, 18},
-                liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]));
+    Rect icon = {rect.x + (rect.w - size) / 2, rect.y + (rect.h - size) / 2, size, size};
+
+    // Until the answer arrives the outline stays dimmed and does not react to hover.
+    if (heart.unknown) {
+        canvas_icon(canvas, ICON_HEART_OUTLINE, icon, DARK_DISABLED);
+        return;
+    }
+
+    canvas_icon(canvas, heart.liked ? ICON_HEART : ICON_HEART_OUTLINE, icon,
+                heart.liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]));
 }

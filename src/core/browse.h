@@ -47,7 +47,11 @@ typedef struct {
     char artist_id[23];
     char guest_artist_ids[8][23];
     bool liked;
+    // Set while the app has no answer yet for whether this song is liked; its heart shows as unknown.
+    bool like_unknown;
     char album_id[23];
+    // The recording's ISRC when Spotify reported one; it matches other releases of the same song.
+    char isrc[13];
     char album_title[256];
     char release_date[11];
     char album_type[16];
@@ -114,6 +118,11 @@ bool browse_user_id_valid(const char *id);
 bool item_context_body(const CatalogItem *item, const BrowseRequest *context, char *out, size_t capacity);
 bool item_can_play(const CatalogItem *item);
 bool item_browse_request(const CatalogItem *item, BrowseRequest *request);
+// Names a playlist's owner: "Spotify" for its own playlists, the signed-in user's name for theirs,
+// and otherwise the Web API owner name that playlist items carry as their detail. Leaves out
+// empty when the owner is unknown, so a description is never shown as an owner.
+void browse_playlist_owner(const char *owner_id, const char *detail, const char *my_id, const char *my_name,
+                           char *out, size_t capacity);
 
 void browser_reset(Browser *browser);
 void browser_commit(Browser *browser, const BrowseRequest *request, const BrowsePage *page);

@@ -263,7 +263,7 @@ bool item_context_body(const CatalogItem *item, const BrowseRequest *context, ch
 // about 340 KB to 70 KB and roughly halves Spotify's response time. Keep in sync with the parser.
 #define PLAYLIST_TRACK_FIELDS                                                                                \
     "id,name,type,is_local,is_playable,restrictions,explicit,popularity,duration_ms,track_number,"           \
-    "disc_number,artists(id,name),album(id,name,images,release_date,album_type)"
+    "disc_number,external_ids(isrc),artists(id,name),album(id,name,images,release_date,album_type)"
 #define PLAYLIST_ITEM_FIELDS                                                                                 \
     "&fields=total,next,offset,limit,items(item(" PLAYLIST_TRACK_FIELDS "),track(" PLAYLIST_TRACK_FIELDS ")" \
     ")"

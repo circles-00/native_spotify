@@ -229,6 +229,29 @@ void canvas_icon(Canvas *canvas, Icon icon, Rect rect, Color color) {
         path(canvas, rect, (Point[]){{3, 11}, {21, 3}, {13.5f, 21}, {11, 13}}, 4, true, true, color);
         return;
 
+    case ICON_COPY:
+        path(canvas, rect,
+             (Point[]){{10.8f, 9},
+                       {18.7f, 9},
+                       {20.5f, 10.8f},
+                       {20.5f, 18.7f},
+                       {18.7f, 20.5f},
+                       {10.8f, 20.5f},
+                       {9, 18.7f},
+                       {9, 10.8f}},
+             8, true, false, color);
+        path(canvas, rect,
+             (Point[]){{6.5f, 15},
+                       {5.3f, 15},
+                       {3.5f, 13.2f},
+                       {3.5f, 5.3f},
+                       {5.3f, 3.5f},
+                       {13.2f, 3.5f},
+                       {15, 5.3f},
+                       {15, 6.5f}},
+             8, false, false, color);
+        return;
+
     case ICON_PLAYLIST:
         path(canvas, rect, (Point[]){{3, 5}, {21, 5}}, 2, false, false, color);
         path(canvas, rect, (Point[]){{3, 11}, {11, 11}}, 2, false, false, color);

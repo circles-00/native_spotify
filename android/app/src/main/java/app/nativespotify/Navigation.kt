@@ -30,11 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Bedtime
@@ -249,22 +246,16 @@ internal fun TrackActions(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { run(toggleLiked) }) {
-                    Icon(
-                        if (track.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (track.liked) "Remove from Liked Songs" else "Save to Liked Songs",
-                        tint = if (track.liked) Palette.accent else Palette.muted,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                LikeHeart(track.liked, track.likeUnknown, 24.dp) { run(toggleLiked) }
             }
 
             HorizontalDivider(color = Palette.border.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 4.dp))
 
             SpotifySheetRow(
-                icon = if (track.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                label = if (track.liked) "Remove from Liked Songs" else "Save to Liked Songs",
-                iconTint = if (track.liked) Palette.accent else Palette.muted,
+                icon = if (track.liked && !track.likeUnknown) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                label = likeLabel(track.liked, track.likeUnknown),
+                iconTint = likeTint(track.liked, track.likeUnknown),
+                enabled = !track.likeUnknown,
             ) { run(toggleLiked) }
             SpotifySheetRow(Icons.Outlined.AddCircleOutline, "Add to playlist") { run(addToPlaylist) }
             removeFromPlaylist?.let {
@@ -275,7 +266,7 @@ internal fun TrackActions(
                     textColor = Palette.error,
                 ) { run(it) }
             }
-            SpotifySheetRow(Icons.AutoMirrored.Outlined.QueueMusic, "Add to queue") { run(addToQueue) }
+            SpotifySheetRow(Icons.AutoMirrored.Outlined.QueueMusic, queueActionLabel()) { run(addToQueue) }
             SpotifySheetRow(Icons.Outlined.Radio, "Go to song radio") { run(startMix) }
             openAlbum?.let { SpotifySheetRow(Icons.Outlined.Album, "Go to album") { run(it) } }
             openArtist?.let { SpotifySheetRow(Icons.Outlined.PersonOutline, "Go to artist") { run(it) } }
@@ -339,9 +330,9 @@ private fun CreateOptionRow(
 @Composable
 internal fun CreateSheet(
     dismiss: () -> Unit,
-    onMixtape: () -> Unit,
-    onIdentify: () -> Unit,
-    onRefreshMixes: () -> Unit,
+    onPlaylist: () -> Unit,
+    onJam: (() -> Unit)?,
+    active: Boolean,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -361,29 +352,24 @@ internal fun CreateSheet(
     ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             CreateOptionRow(
-                icon = Icons.Filled.AutoAwesome,
+                icon = Icons.AutoMirrored.Outlined.QueueMusic,
                 iconTint = Palette.accent,
                 badgeBg = Palette.selected,
-                title = "Mixtape & Playlist",
-                subtitle = "Build a custom mixtape from seed songs and save it as a Spotify playlist",
-                onClick = { run(onMixtape) },
+                title = "Playlist",
+                subtitle = "Build a playlist with songs you love",
+                onClick = { run(onPlaylist) },
             )
-            CreateOptionRow(
-                icon = Icons.Filled.TrackChanges,
-                iconTint = Palette.text,
-                badgeBg = Palette.tile,
-                title = "Identify song",
-                subtitle = "Listen with your microphone to recognize music playing around you",
-                onClick = { run(onIdentify) },
-            )
-            CreateOptionRow(
-                icon = Icons.Filled.Refresh,
-                iconTint = Palette.text,
-                badgeBg = Palette.tile,
-                title = "Refresh Daily Mixes",
-                subtitle = "Regenerate your Home recommendations and suggested playlists",
-                onClick = { run(onRefreshMixes) },
-            )
+
+            if (onJam != null) {
+                CreateOptionRow(
+                    icon = Icons.Outlined.Radio,
+                    iconTint = Palette.text,
+                    badgeBg = Palette.tile,
+                    title = "Jam",
+                    subtitle = if (active) "Manage your Jam" else "Listen together and add to the queue",
+                    onClick = { run(onJam) },
+                )
+            }
         }
     }
 }

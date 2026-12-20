@@ -1,6 +1,8 @@
+#include "panel_jam.h"
 #include "scene_actions_internal.h"
 #include "credits_dialog.h"
 #include "share_dialog.h"
+#include "create_dialog.h"
 #include "search_scene.h"
 
 #include <string.h>
@@ -168,6 +170,20 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
 }
 
 void scene_activate(Scene *scene, const View *view, HitId id) {
+    if (panel_jam_activate(scene, view, id)) {
+        return;
+    }
+
+    if (id == HIT_CREATE || scene->create_mode != CREATE_CLOSED) {
+        create_activate(scene, view, id);
+        return;
+    }
+
+    // A like button whose state is not known yet ignores clicks and keys until the answer arrives.
+    if (scene_song_heart_unknown(scene, view, id)) {
+        return;
+    }
+
     if (id >= HIT_LYRIC_FIRST && id <= HIT_LYRIC_LAST) {
         unsigned index = (unsigned)(id - HIT_LYRIC_FIRST);
 

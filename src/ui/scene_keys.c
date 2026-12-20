@@ -2,9 +2,15 @@
 #include "collection_scene.h"
 #include "credits_dialog.h"
 #include "share_dialog.h"
+#include "create_dialog.h"
 #include "platform.h"
 
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl) {
+    if (key == KEY_ESCAPE && scene->create_mode != CREATE_CLOSED) {
+        create_close(scene);
+        return true;
+    }
+
     if (key == KEY_ESCAPE) {
         if (scene->credits_open) {
             credits_dialog_close(scene);
@@ -83,6 +89,10 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         for (unsigned i = 1; i < HIT_COUNT; ++i) {
             int next = ((int)scene->focus + (shift ? -(int)i : (int)i) + HIT_COUNT) % HIT_COUNT;
 
+            if (scene->create_mode != CREATE_CLOSED && (next < HIT_CREATE_PLAYLIST || next > HIT_CREATE_CLOSE)) {
+                continue;
+            }
+
             if (scene->credits_open && (next < HIT_CREDITS_CLOSE || next > HIT_CREDITS_ARTIST_LAST)) {
                 continue;
             }
@@ -116,6 +126,15 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
 
     if (scene_edit_key(scene, view, key, shift, ctrl)) {
         return true;
+    }
+
+    if (scene->create_mode != CREATE_CLOSED) {
+        if ((key == KEY_ENTER || key == KEY_SPACE) && scene->focus != HIT_CREATE_NAME) {
+            scene_activate(scene, view, scene->focus);
+            return true;
+        }
+
+        return false;
     }
 
     if (key == KEY_SPACE) {
@@ -232,6 +251,10 @@ static void animate_scroll(Scene *scene, const Scroll *scroll, uint64_t now) {
 }
 
 void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, bool page) {
+    if (scene->create_mode != CREATE_CLOSED) {
+        return;
+    }
+
     if (scene->credits_open) {
         if (notches && (page || lines)) {
             credits_dialog_wheel(scene, notches, lines, page);

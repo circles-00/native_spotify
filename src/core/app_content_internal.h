@@ -16,6 +16,14 @@ void content_publish_artist_likes(void);
 void content_handle_likes(Spotify *spotify, const Job *job);
 void content_handle_toggle_like(Spotify *spotify, const Job *job);
 
+enum { LIKED_SYNC_START, LIKED_SYNC_FULL, LIKED_SYNC_DELTA, LIKED_SYNC_DONE };
+
+// Steps of the Liked Songs sync (app_liked_sync.c). Each takes one page of the account's Liked Songs,
+// newest first, and returns the next step; a finished sync stores the text to save in text.
+void content_liked_begin_full_locked(void);
+unsigned content_liked_absorb_full_locked(const TrackPage *page, char **text);
+unsigned content_liked_absorb_delta_locked(const TrackPage *page, char **text);
+
 bool content_cache_path(char path[PLATFORM_PATH_CAPACITY], const char *filename);
 const char *content_json_str(yyjson_val *obj, const char *key);
 bool content_load_home_suggestions_cache(CatalogItem *mixes, unsigned *mix_count, CatalogItem *discover,

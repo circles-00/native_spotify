@@ -5,6 +5,7 @@
 #include "credits.h"
 #include "friends.h"
 #include "lyrics.h"
+#include "qr.h"
 #include "yyjson.h"
 #include <stdlib.h>
 #include <time.h>
@@ -21,6 +22,7 @@ static void add_item(yyjson_mut_doc *doc, yyjson_mut_val *array, const CatalogIt
     yyjson_mut_obj_add_uint(doc, object, "durationMs", item->duration_known ? item->duration_ms : 0);
     yyjson_mut_obj_add_bool(doc, object, "explicit", item->explicit_content);
     yyjson_mut_obj_add_bool(doc, object, "liked", item->liked);
+    yyjson_mut_obj_add_bool(doc, object, "likeUnknown", item->like_unknown);
     yyjson_mut_obj_add_uint(doc, object, "trackNumber", item->track_number);
     yyjson_mut_obj_add_uint(doc, object, "discNumber", item->disc_number);
     yyjson_mut_obj_add_str(doc, object, "artistId", item->artist_id);
@@ -40,8 +42,10 @@ static void add_items(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *k
     }
 }
 
-static void add_list(yyjson_mut_doc *doc, yyjson_mut_val *root, const char *key, const ListView *list) {
+static void add_list(yyjson_mut_doc *doc, yyjson_mut_val *root, const char *key, const ListView *list,
+                     const char *owner) {
     yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, key);
+    yyjson_mut_obj_add_str(doc, object, "owner", owner ? owner : "");
     yyjson_mut_obj_add_int(doc, object, "kind", list->request.kind);
     yyjson_mut_obj_add_int(doc, object, "searchFilter", list->request.filter);
     yyjson_mut_obj_add_str(doc, object, "query", list->request.query);
@@ -51,7 +55,7 @@ static void add_list(yyjson_mut_doc *doc, yyjson_mut_val *root, const char *key,
     yyjson_mut_obj_add_uint(doc, object, "first", list->first);
     yyjson_mut_obj_add_uint(doc, object, "count", list->count);
     yyjson_mut_obj_add_uint(doc, object, "total", list->total);
-    yyjson_mut_obj_add_uint(doc, object, "durationMs", list->duration_known ? list->duration_ms : 0);
+    yyjson_mut_obj_add_uint(doc, object, "durationMs", app_list_duration_ready(list) ? list->duration_ms : 0);
     yyjson_mut_obj_add_int(doc, object, "sort", list->sort);
     yyjson_mut_obj_add_bool(doc, object, "descending", list->sort_descending);
     yyjson_mut_obj_add_str(doc, object, "filter", list->filter);
@@ -129,6 +133,7 @@ static void add_playback(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *
     yyjson_mut_obj_add_bool(doc, object, "canPrevious", !playback->skipping_previous_disallowed);
     yyjson_mut_obj_add_bool(doc, object, "canNext", !playback->skipping_next_disallowed);
     yyjson_mut_obj_add_bool(doc, object, "liked", view->playback_liked);
+    yyjson_mut_obj_add_bool(doc, object, "likeUnknown", view->playback_like_unknown);
     yyjson_mut_obj_add_str(doc, object, "deviceId", playback->device_id);
     yyjson_mut_obj_add_int(doc, object, "volume", playback->volume_percent);
     yyjson_mut_obj_add_bool(doc, object, "canVolume", playback_can_volume(playback));
@@ -153,11 +158,82 @@ static void add_devices(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *v
     }
 }
 
+// Snapshots are built on one thread, so the QR pattern is kept between them
+// and only encoded again when the Jam changes.
+static QrCode jam_qr;
+static unsigned jam_qr_revision;
+
+static void add_jam_qr(yyjson_mut_doc *doc, yyjson_mut_val *jam, const char *link, unsigned revision) {
+    if (jam_qr_revision != revision) {
+        jam_qr_revision = revision;
+        qr_encode(link, &jam_qr);
+    }
+
+    if (!link[0] || !jam_qr.size) {
+        return;
+    }
+
+    char bits[QR_SIZE_MAX * QR_SIZE_MAX + 1];
+    unsigned count = jam_qr.size * jam_qr.size;
+
+    for (unsigned i = 0; i < count; ++i) {
+        bits[i] = jam_qr.dark[i] ? '1' : '0';
+    }
+
+    bits[count] = 0;
+    yyjson_mut_obj_add_uint(doc, jam, "qrSize", jam_qr.size);
+    yyjson_mut_obj_add_strcpy(doc, jam, "qr", bits);
+}
+
+static void add_jam(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    yyjson_mut_val *jam = yyjson_mut_obj_add_obj(doc, root, "jam");
+    yyjson_mut_obj_add_bool(doc, jam, "active", view->jam.active);
+    yyjson_mut_obj_add_bool(doc, jam, "owner", view->jam.owner);
+    yyjson_mut_obj_add_bool(doc, jam, "busy", view->jam.busy);
+    yyjson_mut_obj_add_bool(doc, jam, "updating", view->jam.updating);
+    yyjson_mut_obj_add_uint(doc, jam, "revision", view->jam.revision);
+    yyjson_mut_obj_add_bool(doc, jam, "queueOnly", view->jam.queue_only);
+    yyjson_mut_obj_add_bool(doc, jam, "volumeAvailable", view->jam.volume_available);
+    yyjson_mut_obj_add_bool(doc, jam, "volumeAllowed", view->jam.volume_allowed);
+    yyjson_mut_obj_add_str(doc, jam, "error", view->jam.error);
+
+    char invite[SEARCH_CAPACITY] = {0};
+
+    if (view->jam.has_link && app_jam_invite(view->jam.revision, invite, sizeof(invite))) {
+        yyjson_mut_obj_add_strcpy(doc, jam, "link", invite);
+    }
+
+    add_jam_qr(doc, jam, invite, view->jam.active ? view->jam.revision : 0);
+
+    if (!view->jam.active) {
+        return;
+    }
+
+    static JamPeople people;
+    app_jam_people(view, &people);
+    yyjson_mut_val *members = yyjson_mut_obj_add_arr(doc, jam, "members");
+
+    for (unsigned i = 0; i < people.count; ++i) {
+        yyjson_mut_val *member = yyjson_mut_arr_add_obj(doc, members);
+        yyjson_mut_obj_add_strcpy(doc, member, "name", people.members[i].name);
+        yyjson_mut_obj_add_strcpy(doc, member, "image", people.members[i].image);
+        yyjson_mut_obj_add_bool(doc, member, "host", people.members[i].host);
+    }
+
+    // One entry per queue row: the one-based member who queued it, or zero.
+    yyjson_mut_val *queued_by = yyjson_mut_obj_add_arr(doc, jam, "queuedBy");
+
+    for (unsigned i = 0; i < view->queue.count && i < QUEUE_LIMIT; ++i) {
+        yyjson_mut_arr_add_uint(doc, queued_by, people.added_by[i]);
+    }
+}
+
 static void add_queue(yyjson_mut_doc *doc, yyjson_mut_val *root, const Queue *queue) {
     yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "queue");
     yyjson_mut_obj_add_uint(doc, object, "first", queue->first);
     yyjson_mut_obj_add_uint(doc, object, "total", queue->total);
     yyjson_mut_obj_add_uint(doc, object, "queued", queue->queued);
+    yyjson_mut_obj_add_uint(doc, object, "added", queue->added);
     yyjson_mut_obj_add_bool(doc, object, "hasCurrent", queue->has_current);
 
     if (queue->has_current) {
@@ -409,8 +485,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
             yyjson_mut_obj_add_int(doc, a, "state", view->additions[i].state);
         }
     }
-    add_list(doc, root, "list", &view->list);
-    add_list(doc, root, "playlists", &view->playlists);
+    add_list(doc, root, "list", &view->list, view->list_owner);
+    add_list(doc, root, "playlists", &view->playlists, NULL);
     add_details(doc, root, &view->details);
     add_items(doc, root, "searchArtists", view->search_artists, view->search_artist_count);
     add_items(doc, root, "searchAlbums", view->search_albums, view->search_album_count);
@@ -424,6 +500,9 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     add_devices(doc, root, view);
     add_lyrics(doc, root, view);
     add_friends(doc, root, view);
+
+    add_jam(doc, root, view);
+
     add_credits(doc, root, view);
     yyjson_mut_obj_add_int(doc, root, "engine", view->engine);
     yyjson_mut_obj_add_str(doc, root, "engineMessage", view->engine_message);

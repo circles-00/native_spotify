@@ -30,6 +30,27 @@ static void publish_details(const Job *job, const CollectionInfo *info) {
     app_wake();
 }
 
+// NOTE: A refetch publishes in stages. Until a stage brings its own answer, keep what the page
+// already shows for the same item, so Popular and Follow do not blank out and come back.
+static void keep_shown_details(CollectionInfo *info) {
+    platform_lock();
+    const CollectionInfo *shown = &app_state.view.details;
+
+    bool same =
+        shown->loaded && shown->item.kind == info->item.kind && !strcmp(shown->item.id, info->item.id);
+
+    if (same) {
+        memcpy(info->popular, shown->popular, sizeof(info->popular));
+        info->popular_count = shown->popular_count;
+        info->popular_loaded = shown->popular_loaded;
+        info->saved = shown->saved;
+        info->saved_known = shown->saved_known;
+        info->permission_required = shown->permission_required;
+    }
+
+    platform_unlock();
+}
+
 static void handle_details(Spotify *spotify, const Job *job) {
     CollectionInfo info;
     ItemKind kind = job->browse.kind == BROWSE_ARTIST_ALBUMS ? ITEM_ARTIST : ITEM_ALBUM;
@@ -38,6 +59,7 @@ static void handle_details(Spotify *spotify, const Job *job) {
         return;
     }
 
+    keep_shown_details(&info);
     publish_details(job, &info);
 
     if (kind == ITEM_ARTIST) {
@@ -46,8 +68,18 @@ static void handle_details(Spotify *spotify, const Job *job) {
         publish_details(job, &info);
     }
 
-    info.saved_known = spotify_collection_saved(spotify, &info.item, &info.saved);
-    info.permission_required = !info.saved_known && spotify->last_status == 403;
+    bool saved = info.saved;
+    bool saved_known = spotify_collection_saved(spotify, &info.item, &saved);
+
+    if (saved_known) {
+        info.saved = saved;
+        info.saved_known = true;
+        info.permission_required = false;
+    } else if (spotify->last_status == 403) {
+        info.saved_known = false;
+        info.permission_required = true;
+    }
+
     publish_details(job, &info);
 }
 
@@ -100,11 +132,18 @@ static void handle_save_collection(Spotify *spotify, const Job *job) {
 static void handle_queue(Spotify *spotify, const Job *job) {
     Queue queue;
     bool ok = spotify_queue(spotify, &queue);
+
+    if (ok) {
+        app_queue_reconcile(&queue);
+    }
+
     platform_lock();
 
     if (ok && job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
         BrowseRequest request = {.kind = BROWSE_QUEUE};
-        bool keep_restored = app_state.restored_pending && queue.count == 0 && app_state.view.queue.count > 0;
+        bool keep_restored =
+            (app_state.restored_pending && queue.count == 0 && app_state.view.queue.count > 0) ||
+            app_queue_keep_stale_locked(&queue, platform_milliseconds());
         const Queue *source = keep_restored ? &app_state.view.queue : &queue;
 
         if (!keep_restored) {
@@ -220,10 +259,16 @@ void app_run_content(Spotify *spotify, const Job *job) {
     if (job->action == ACTION_QUEUE_PANEL) {
         Queue queue;
         bool ok = spotify_queue(spotify, &queue);
+
+        if (ok) {
+            app_queue_reconcile(&queue);
+        }
+
         platform_lock();
 
         if (ok && job->session == app_state.view.session_revision &&
-            !(app_state.restored_pending && queue.count == 0 && app_state.view.queue.count > 0)) {
+            !(app_state.restored_pending && queue.count == 0 && app_state.view.queue.count > 0) &&
+            !app_queue_keep_stale_locked(&queue, platform_milliseconds())) {
             app_state.view.queue = queue;
             app_save_playback_locked(false);
         }

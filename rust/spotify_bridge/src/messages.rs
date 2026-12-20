@@ -1,7 +1,8 @@
 //! Android Messages transport. Only fixed operations can reach the private service.
 use super::message_wire::{contribution, Fields, Result};
 use super::{
-    cstr_to_string, desktop_auth_tokens, desktop_http_client, resolve_profile, state, MetaCache,
+    cstr_to_string, desktop_auth_tokens, desktop_http_client, get_spclient, resolve_profile, state,
+    MetaCache,
 };
 use futures_util::{stream, StreamExt};
 use librespot_core::Session;
@@ -58,9 +59,53 @@ fn username(value: &str) -> bool {
         && !value.chars().any(char::is_control)
 }
 
+/// People the signed-in user follows, so Share and New message can find friends who have
+/// no conversation yet. Artists are skipped; a failed lookup just yields an empty list.
+async fn following(session: &Session) -> Vec<Value> {
+    let me = session.username();
+
+    if !username(&me) {
+        return Vec::new();
+    }
+
+    let path = format!("/user-profile-view/v3/profile/{me}/following?market=from_token");
+    let request = get_spclient(session, &path, "application/json");
+
+    let Ok(Ok(bytes)) = tokio::time::timeout(Duration::from_secs(4), request).await else {
+        return Vec::new();
+    };
+
+    let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+        return Vec::new();
+    };
+
+    let Some(profiles) = body["profiles"].as_array() else {
+        return Vec::new();
+    };
+
+    profiles
+        .iter()
+        .filter_map(|profile| {
+            let user = profile["uri"].as_str()?.strip_prefix("spotify:user:")?;
+
+            if !username(user) || user == me {
+                return None;
+            }
+
+            let name = profile["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(user);
+            let image = profile["image_url"].as_str().unwrap_or("");
+            Some(json!({"user": user, "name": name, "image": image}))
+        })
+        .collect()
+}
+
 async fn inbox(session: &Session, meta: &Arc<Mutex<MetaCache>>) -> Result<Value> {
     let request = Fields::default().number(1, 2).number(2, 50);
-    let response = post(session, "retrieve/chats-share-set/latest", request).await?;
+    let (response, people) = tokio::join!(
+        post(session, "retrieve/chats-share-set/latest", request),
+        following(session)
+    );
+    let response = response?;
     let rows = response.inbox(&session.username())?;
 
     let chats = stream::iter(rows)
@@ -87,7 +132,7 @@ async fn inbox(session: &Session, meta: &Arc<Mutex<MetaCache>>) -> Result<Value>
         .collect::<Vec<_>>()
         .await;
 
-    Ok(json!({"chats": chats}))
+    Ok(json!({"chats": chats, "following": people}))
 }
 
 async fn execute(session: Session, meta: Arc<Mutex<MetaCache>>, input: Value) -> Result<Value> {

@@ -61,6 +61,7 @@ typedef enum {
     WL_CURSOR_W_RESIZE,
     WL_CURSOR_E_RESIZE,
     WL_CURSOR_MOVE,
+    WL_CURSOR_NOT_ALLOWED,
 } WlCursorKind;
 
 typedef struct {

@@ -198,6 +198,16 @@ unsigned app_rec_preview_tracks(RecPreviewTrack *out, unsigned limit) {
         memcpy(out, app_state.rec_preview_tracks, count * sizeof(*out));
     }
 
+    // Hearts follow the current like state, including the user's likes since the preview was built.
+    for (unsigned i = 0; i < count; ++i) {
+        CatalogItem song = {.kind = ITEM_TRACK};
+        copy_utf8(song.id, sizeof(song.id), out[i].id);
+        app_resolve_song_like_locked(&song, false);
+
+        out[i].liked = song.liked;
+        out[i].like_unknown = song.like_unknown;
+    }
+
     platform_unlock();
     return count;
 }
@@ -291,7 +301,7 @@ void content_handle_rec_build(Spotify *spotify, const Job *job) {
                     dst->duration_ms = src->duration_ms;
                     dst->playable = src->playable;
                     dst->explicit_content = src->explicit_content;
-                    dst->liked = src->liked || app_song_liked(src->id);
+                    dst->liked = src->liked || app_song_liked(src->id, src->isrc);
                 }
             } else {
                 preview->ready = false;

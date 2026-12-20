@@ -43,6 +43,8 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
 mod credits;
+mod jam;
+mod jam_feed;
 mod message_previews;
 mod message_wire;
 mod messages;
@@ -99,6 +101,8 @@ impl MetaCache {
 }
 
 struct SubscriptionState {
+    jam_queue: jam_feed::Queue,
+    jam_active: bool,
     dealer_started: bool,
     connection_id: Option<String>,
     subscribed_users: Vec<String>,
@@ -111,6 +115,8 @@ struct SubscriptionState {
 impl SubscriptionState {
     fn new() -> Self {
         Self {
+            jam_queue: jam_feed::Queue::default(),
+            jam_active: false,
             dealer_started: false,
             connection_id: None,
             subscribed_users: Vec::new(),
@@ -670,6 +676,7 @@ async fn ensure_dealer_started(session: &Session, sub_state: &Arc<Mutex<Subscrip
                     if let WsMessage::Text(text) = frame {
                         if let Ok(val) = serde_json::from_str::<Value>(text.as_str()) {
                             let uri = val.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+                            jam_feed::update(&sub_arc, uri, &val);
                             if uri.starts_with("hm://pusher/v1/connections") {
                                 let cid = val
                                     .get("headers")
@@ -710,7 +717,10 @@ async fn ensure_dealer_started(session: &Session, sub_state: &Arc<Mutex<Subscrip
         }
     });
 
-    let _ = tokio::time::timeout(Duration::from_secs(5), conn_rx).await;
+    // Each new dealer connection needs its own observer registration for Connect queue pushes.
+    if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(5), conn_rx).await {
+        jam_feed::register(session, sub_state, &connection).await;
+    }
 }
 
 fn subscription_generation(sub_state: &Arc<Mutex<SubscriptionState>>) -> Option<u64> {

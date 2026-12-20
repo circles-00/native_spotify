@@ -283,3 +283,33 @@ bool item_browse_request(const CatalogItem *item, BrowseRequest *request) {
 
     return true;
 }
+
+void browse_playlist_owner(const char *owner_id, const char *detail, const char *my_id, const char *my_name,
+                           char *out, size_t capacity) {
+    if (!out || !capacity) {
+        return;
+    }
+
+    out[0] = 0;
+
+    if (!owner_id || !owner_id[0]) {
+        return;
+    }
+
+    if (!strcmp(owner_id, "spotify")) {
+        copy_utf8(out, capacity, "Spotify");
+        return;
+    }
+
+    if (my_id && my_id[0] && !strcmp(owner_id, my_id)) {
+        copy_utf8(out, capacity, my_name ? my_name : "");
+        return;
+    }
+
+    // NOTE: Local Soundlab mixes are not Spotify playlists and their detail lists artists.
+    if (!strcmp(owner_id, "soundlab")) {
+        return;
+    }
+
+    copy_utf8(out, capacity, detail ? detail : "");
+}

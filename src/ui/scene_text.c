@@ -95,6 +95,9 @@ static bool active_input(Scene *scene, char **buffer, InputState **state) {
     } else if (scene->focus == HIT_LIBRARY_FILTER) {
         *buffer = scene->library_filter;
         *state = &scene->library_filter_input;
+    } else if (scene->focus == HIT_CREATE_NAME) {
+        *buffer = scene->create_name;
+        *state = &scene->create_input;
     } else if (scene->focus == HIT_PLAYLIST_RENAME) {
         *buffer = scene->playlist_rename;
         *state = &scene->playlist_rename_input;
@@ -308,6 +311,11 @@ bool scene_edit_key(Scene *scene, const View *view, SceneKey key, bool shift, bo
 
             if (scene->focus == HIT_LIBRARY_FILTER) {
                 app_library_filter(scene->library_filter);
+                return true;
+            }
+
+            if (scene->focus == HIT_CREATE_NAME) {
+                scene_activate(scene, view, HIT_CREATE_PRIMARY);
                 return true;
             }
 

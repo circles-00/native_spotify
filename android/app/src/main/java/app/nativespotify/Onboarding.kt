@@ -51,11 +51,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -102,6 +104,8 @@ internal object Palette {
     val coverPlaylist = Color(BuildConfig.DARK_COVER_PLAYLIST)
     val coverAlbum = Color(BuildConfig.DARK_COVER_ALBUM)
     val coverNeutral = Color(BuildConfig.DARK_COVER_NEUTRAL)
+    val white = Color(BuildConfig.DARK_WHITE)
+    val black = Color(BuildConfig.DARK_BLACK)
 }
 
 internal val AppFont = FontFamily(
@@ -227,8 +231,11 @@ internal fun LoginScreen(
     login: () -> Unit,
 ) {
     var draftClientId by remember(savedClientId) { mutableStateOf(savedClientId) }
+    var redirectCopied by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val trimmed = draftClientId.trim()
-    val validClientId = trimmed.length == 32 && trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    val validClientId = clientIdValid(trimmed)
+    val hint = clientIdHint(draftClientId)
 
     Box(Modifier.fillMaxSize().background(Palette.body).safeDrawingPadding().verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center) {
@@ -241,19 +248,45 @@ internal fun LoginScreen(
             Spacer(Modifier.height(20.dp))
             Text("Log in to Spotify", Modifier.semantics { heading() }, style = style(30, bold = true))
             Spacer(Modifier.height(10.dp))
-            Text("Sign in to access your music and playlists.", style = style(14, color = Palette.muted))
+            Text("Spotify asks every app for its own Client ID. Setup takes about a minute.",
+                style = style(14, color = Palette.muted))
             Spacer(Modifier.height(20.dp))
 
+            SetupStep("1. Create an app in the Spotify Developer Dashboard (needs Spotify Premium).")
+            TextButton(onClick = openDashboard) {
+                Text("Open Spotify Developer Dashboard", color = Palette.accent)
+            }
+
+            SetupStep("2. Add this redirect URI in the app settings and enable Web API.")
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.widthIn(max = 320.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(REDIRECT_URI, Modifier.weight(1f), style = style(13, bold = true).copy(textAlign = TextAlign.Start))
+                Spacer(Modifier.width(8.dp))
+                PillButton(
+                    if (redirectCopied) "Copied" else "Copy",
+                    filled = false,
+                    modifier = Modifier.semantics { contentDescription = "Copy redirect URI" },
+                    onClick = {
+                        clipboard.setText(AnnotatedString(REDIRECT_URI))
+                        redirectCopied = true
+                    },
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+
+            SetupStep("3. Paste your app's Client ID.")
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = draftClientId,
                 onValueChange = { value ->
                     draftClientId = value
-                    val clean = value.trim()
-                    if (clean.length == 32 && clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
-                        saveClientId(clean)
+
+                    if (clientIdValid(value)) {
+                        saveClientId(value.trim())
                     }
                 },
                 label = { Text("Spotify Client ID (32 hex characters)") },
+                supportingText = hint?.let { message -> { Text(message, color = Palette.muted) } },
                 singleLine = true,
                 enabled = !connecting,
                 modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
@@ -266,15 +299,6 @@ internal fun LoginScreen(
                     unfocusedTextColor = Palette.text,
                 ),
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Redirect URI: http://127.0.0.1:43821/callback",
-                style = style(11, color = Palette.muted),
-            )
-            TextButton(onClick = openDashboard) {
-                Text("Open Spotify Developer Dashboard", color = Palette.accent)
-            }
-
             Spacer(Modifier.height(16.dp))
             PillButton(
                 if (connecting) "Connecting…" else "Continue with Spotify",
@@ -297,6 +321,12 @@ internal fun LoginScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SetupStep(text: String) {
+    Text(text, Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+        style = style(13, bold = true).copy(textAlign = TextAlign.Start))
 }
 
 @Composable

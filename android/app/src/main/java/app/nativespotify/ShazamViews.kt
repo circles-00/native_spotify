@@ -393,7 +393,7 @@ internal fun ShazamMatchActionsSheet(
             SpotifySheetRow(Icons.Outlined.PlayCircle, "Play now", iconTint = Palette.accent) { run(onPlay) }
             SpotifySheetRow(Icons.Outlined.FavoriteBorder, "Save to Liked Songs") { run(onLike) }
             SpotifySheetRow(Icons.Outlined.AddCircleOutline, "Add to playlist") { run(onAddToPlaylist) }
-            SpotifySheetRow(Icons.AutoMirrored.Outlined.QueueMusic, "Add to queue") { run(onQueue) }
+            SpotifySheetRow(Icons.AutoMirrored.Outlined.QueueMusic, queueActionLabel()) { run(onQueue) }
             SpotifySheetRow(Icons.Outlined.Radio, "Go to song radio") { run(onStartRadio) }
 
             HorizontalDivider(color = Palette.border.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 4.dp))

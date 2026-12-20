@@ -42,3 +42,6 @@ __pycache__/
 *.apk
 *.aab
 *.jks
+
+# Kotlin daemon logs
+/android/.kotlin/

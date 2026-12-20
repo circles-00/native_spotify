@@ -11,6 +11,7 @@ crate-type = ["staticlib"]
 base64 = "0.22"
 chrono = "0.4"
 data-encoding = "2"
+flate2 = "1"
 futures-util = "0.3"
 http = "1"
 librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }

@@ -113,17 +113,20 @@ fills it in.
 ## Timing
 
 One listen lasts up to 13.2 seconds. The fingerprint keeps growing while
-requests are sent at three checkpoints:
+requests are sent at up to four checkpoints:
 
 | Checkpoint | Sent when | Audio sent |
 | --- | --- | --- |
 | 1 | 1.15 s with at least 10 peaks, or 1.35 s | Everything so far |
-| 2 | 5.2 s with at least 1 peak, or 5.4 s | Newest 8 s |
-| 3 | 13.2 s, or capture ended | Everything |
+| 2 | 4.15 s with at least 1 peak, or 4.35 s | Newest 8 s |
+| 3 | 7.15 s with at least 1 peak, or 7.35 s | Newest 8 s |
+| 4 | 13.2 s, or capture ended | Everything |
 
 The first match stops capture. A checkpoint is skipped when no new peaks
 arrived since the last request. Requests are one at a time, with a gap of at
 least 3 seconds after a miss, or longer if `retryms` or `Retry-After` says so.
+If capture is still running and more than 10.2 seconds of audio have accumulated
+when checkpoint 3 can send, the app skips it to leave time for the final check.
 HTTP 429 blocks requests for at least 30 seconds and ends the listen. Nothing
 is sent after 18 seconds.
 

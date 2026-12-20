@@ -11,7 +11,8 @@ void worker_lane_begin(Spotify *spotify);
 void worker_lane_end(Spotify *spotify);
 bool worker_queued_action(const Worker *worker, Action action);
 
-enum { FOLLOW_TRACK_START = 1, FOLLOW_RADIO = 2 };
+// NOTE: FOLLOW_SEED marks a fresh search pick, whose Spotify queue only holds autoplay tracks.
+enum { FOLLOW_TRACK_START = 1, FOLLOW_RADIO = 2, FOLLOW_SEED = 4 };
 
 bool worker_engine_ready(void);
 void worker_playback_followup(Spotify *spotify, const Playback *playback, unsigned flags, unsigned session);
@@ -22,7 +23,11 @@ void worker_run_chat(const Job *job);
 void worker_run_credits(const Job *job);
 Playback worker_engine_target(void);
 bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session);
+bool worker_claim_radio_locked(const char *uri, unsigned session, bool need_empty);
+bool worker_finish_radio_locked(const CatalogItem *seed, const CatalogItem *tracks, unsigned count,
+                                unsigned session, unsigned generation);
 void worker_apply_restored_controls(Spotify *spotify, const Playback *target);
+void worker_run_sync(Spotify *spotify, const Job *job);
 void worker_run_devices(Spotify *spotify, const Job *job);
 
 #endif

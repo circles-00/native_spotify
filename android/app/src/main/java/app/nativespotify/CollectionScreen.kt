@@ -370,7 +370,8 @@ internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item
                 val meta = when {
                     album -> listOf(details.item?.detail.orEmpty(), details.release,
                         if (details.totalTracks > 0) "${details.totalTracks} songs" else "", details.duration)
-                    else -> listOf(if (list.total > 0) "${list.total} songs" else "", if (list.durationMs > 0) minutes(list.durationMs) else "")
+                    else -> listOf(if (playlist) list.owner else "", if (list.total > 0) "${list.total} songs" else "",
+                        if (list.durationMs > 0) minutes(list.durationMs) else "")
                 }.filter(String::isNotBlank).joinToString(" · ")
                 Text(meta, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
                 Spacer(Modifier.height(8.dp))

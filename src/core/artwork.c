@@ -187,8 +187,9 @@ bool image_dimensions_valid(unsigned width, unsigned height) {
     return width > 0 && height > 0 && width <= ARTWORK_SOURCE_LIMIT && height <= ARTWORK_SOURCE_LIMIT;
 }
 
-bool artwork_fetch(const char *url, Image *image, unsigned *retry_after) {
-    *image = (Image){0};
+bool artwork_download(const char *url, void **body, size_t *size, unsigned *retry_after) {
+    *body = NULL;
+    *size = 0;
 
     if (retry_after) {
         *retry_after = 0;
@@ -205,14 +206,123 @@ bool artwork_fetch(const char *url, Image *image, unsigned *retry_after) {
         *retry_after = response.retry_after;
     }
 
-    bool ok = fetched && response.status == 200 && response.size <= ARTWORK_HTTP_LIMIT &&
-              platform_image_decode(response.body, response.size, image);
-    free(response.body);
-
-    if (!ok) {
-        free(image->pixels);
-        *image = (Image){0};
+    if (!fetched || response.status != 200 || !response.body || !response.size ||
+        response.size > ARTWORK_HTTP_LIMIT) {
+        free(response.body);
+        return false;
     }
 
+    *body = response.body;
+    *size = response.size;
+    return true;
+}
+
+static void average_block(const Image *source, unsigned x0, unsigned x1, unsigned y0, unsigned y1,
+                          uint32_t *out) {
+    uint64_t sums[4] = {0};
+    uint64_t count = 0;
+
+    for (unsigned y = y0; y < y1; ++y) {
+        const uint32_t *row = source->pixels + (size_t)y * source->width;
+
+        for (unsigned x = x0; x < x1; ++x) {
+            uint32_t pixel = row[x];
+            sums[0] += pixel >> 24 & 255;
+            sums[1] += pixel >> 16 & 255;
+            sums[2] += pixel >> 8 & 255;
+            sums[3] += pixel & 255;
+            ++count;
+        }
+    }
+
+    *out = (uint32_t)(sums[0] / count) << 24 | (uint32_t)(sums[1] / count) << 16 |
+           (uint32_t)(sums[2] / count) << 8 | (uint32_t)(sums[3] / count);
+}
+
+bool artwork_image_scale(Image *image, unsigned side) {
+    if (!image->pixels || !image->width || !image->height || !side) {
+        return false;
+    }
+
+    unsigned shorter = image->width < image->height ? image->width : image->height;
+
+    if (shorter <= side) {
+        return true;
+    }
+
+    // NOTE: The shorter edge keeps `side` pixels, so a cover crop still fills a square of that size.
+    unsigned width = (unsigned)((uint64_t)image->width * side / shorter);
+    unsigned height = (unsigned)((uint64_t)image->height * side / shorter);
+
+    if (!width) {
+        width = 1;
+    }
+
+    if (!height) {
+        height = 1;
+    }
+
+    uint32_t *pixels = malloc((size_t)width * height * sizeof(uint32_t));
+
+    if (!pixels) {
+        return false;
+    }
+
+    for (unsigned y = 0; y < height; ++y) {
+        unsigned y0 = (unsigned)((uint64_t)y * image->height / height);
+        unsigned y1 = (unsigned)((uint64_t)(y + 1) * image->height / height);
+
+        if (y1 <= y0) {
+            y1 = y0 + 1;
+        }
+
+        for (unsigned x = 0; x < width; ++x) {
+            unsigned x0 = (unsigned)((uint64_t)x * image->width / width);
+            unsigned x1 = (unsigned)((uint64_t)(x + 1) * image->width / width);
+
+            if (x1 <= x0) {
+                x1 = x0 + 1;
+            }
+
+            average_block(image, x0, x1, y0, y1, &pixels[(size_t)y * width + x]);
+        }
+    }
+
+    free(image->pixels);
+    image->pixels = pixels;
+    image->width = width;
+    image->height = height;
+    return true;
+}
+
+bool artwork_decode(const void *data, size_t size, unsigned side, Image *image) {
+    *image = (Image){0};
+
+    if (!platform_image_decode(data, size, image)) {
+        free(image->pixels);
+        *image = (Image){0};
+        return false;
+    }
+
+    if (!artwork_image_scale(image, side)) {
+        free(image->pixels);
+        *image = (Image){0};
+        return false;
+    }
+
+    return true;
+}
+
+bool artwork_fetch(const char *url, Image *image, unsigned *retry_after) {
+    *image = (Image){0};
+    void *body = NULL;
+    size_t size = 0;
+
+    if (!artwork_download(url, &body, &size, retry_after)) {
+        return false;
+    }
+
+    bool ok = artwork_decode(body, size, ARTWORK_SIDE_LIMIT, image);
+    free(body);
     return ok;
 }

@@ -39,6 +39,7 @@ typedef struct {
     char artist_id[23];
     char album[512];
     char album_id[23];
+    char isrc[13];
     char device[256];
     char device_id[DEVICE_ID_CAPACITY];
     char artwork[ARTWORK_URL_CAPACITY];
@@ -63,6 +64,10 @@ bool base64url(const unsigned char *data, size_t size, char *out, size_t capacit
 bool url_encode(const char *text, char *out, size_t capacity);
 bool pkce_create(Pkce *pkce);
 bool client_id_valid(const char *client_id);
+
+// Writes a short hint about a Client ID being typed or pasted. Returns false
+// (and an empty string) when the field is empty or already valid.
+bool client_id_hint(const char *text, char *out, size_t capacity);
 bool authorization_url(const char *client_id, const Pkce *pkce, char *out, size_t capacity);
 bool callback_parse(const char *request, const char *state, char *code, size_t capacity);
 typedef enum { CALLBACK_INVALID, CALLBACK_CODE, CALLBACK_DENIED } CallbackResult;

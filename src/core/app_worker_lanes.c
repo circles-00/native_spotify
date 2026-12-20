@@ -23,6 +23,7 @@ Lane app_lane_for(Action action) {
         return engine_has_local_playback() ? LANE_SYNC : LANE_STATE;
     case ACTION_DEVICES:
     case ACTION_LIKE_STATUS:
+    case ACTION_LIKED_SYNC:
     case ACTION_PLAYBACK_FOLLOWUP:
     case ACTION_SYNC_WEB:
         return LANE_STATE;
@@ -32,6 +33,8 @@ Lane app_lane_for(Action action) {
     case ACTION_LYRICS:
         return LANE_LYRICS;
     case ACTION_MESSAGES:
+    case ACTION_JAM:
+    case ACTION_QUEUE_CLEAR_SHARED:
     case ACTION_CHAT:
     case ACTION_FRIENDS_LOGIN:
     case ACTION_FRIENDS_FETCH:

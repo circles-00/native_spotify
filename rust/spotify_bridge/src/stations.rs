@@ -33,7 +33,7 @@ const HOME_SECTION_HASH: &str = "eb3fba2d388cf4fc4d696b1757a58584e9538a3b515ea74
 const NOT_CONNECTED: c_int = -2;
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn connected_session(
+pub(super) fn connected_session(
     error_out: *mut c_char,
     error_capacity: usize,
 ) -> Result<(Arc<Runtime>, Session), c_int> {

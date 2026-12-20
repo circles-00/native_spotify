@@ -3,6 +3,7 @@
 #include "app_internal.h"
 #include "app_chat_internal.h"
 #include "share_dialog.h"
+#include "ui/create_dialog.h"
 #include "app_session_internal.h"
 #include "platform.h"
 #include "player_fixture.h"
@@ -11,7 +12,9 @@
 #include "ui/controller.h"
 #include "ui/dark_palette.h"
 #include "ui/scene.h"
+#include "ui/scene_draw_internal.h"
 #include "ui/scene_internal.h"
+#include "ui/panel_chat.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -451,6 +454,18 @@ static TEST_NOINLINE void test_login_screen(void) {
     CHECK(!client_id_valid(""));
     CHECK(app_tick(false) == -1 && app_tick(true) == -1);
 
+    // The redirect URI has a Copy button so it can be pasted into the Spotify dashboard exactly.
+    Rect copy = scene.hits[HIT_COPY_REDIRECT].rect;
+    CHECK(scene.hits[HIT_COPY_REDIRECT].enabled);
+    CHECK(copy.x + copy.w <= scene.login_panel.x + scene.login_panel.w);
+    CHECK(copy.y + copy.h <= scene.hits[HIT_DEV_DASHBOARD].rect.y);
+    CHECK(scene_hit(&scene, copy.x + copy.w / 2, copy.y + copy.h / 2) == HIT_COPY_REDIRECT);
+    CHECK(!scene.redirect_copied && !scene.clipboard_pending);
+
+    scene_activate(&scene, &view, HIT_COPY_REDIRECT);
+    CHECK(scene.redirect_copied && scene.clipboard_pending);
+    CHECK(!strcmp(scene.clipboard, REDIRECT_URI));
+
     Scene saved_login;
     scene_init(&saved_login);
     snprintf(view.settings.client_id, sizeof(view.settings.client_id), "%s",
@@ -821,6 +836,162 @@ static TEST_NOINLINE void test_like_status_before_scan(void) {
     app_reset_session();
 }
 
+// Loads a Jam into the core the same way a Spotify response does, then hands
+// its public state to the test view.
+static void fixture_jam(View *view, bool owner) {
+    const char *host = "{\"id\":\"jam-1\",\"owner\":true,\"queue_only\":false,\"volume\":\"ENABLED\","
+                       "\"link\":\"https://spotify.link/JamInvite\",\"members\":["
+                       "{\"username\":\"me\",\"name\":\"Nika\",\"image\":\"\",\"host\":true},"
+                       "{\"username\":\"ana\",\"name\":\"Ana\",\"image\":\"\",\"host\":false},"
+                       "{\"username\":\"bo\",\"name\":\"Bo\",\"image\":\"\",\"host\":false},"
+                       "{\"username\":\"cy\",\"name\":\"Cy\",\"image\":\"\",\"host\":false}]}";
+    const char *guest = "{\"id\":\"jam-2\",\"owner\":false,\"queue_only\":true,\"volume\":\"DISABLED\","
+                        "\"members\":[{\"username\":\"ana\",\"name\":\"Ana\",\"image\":\"\",\"host\":true},"
+                        "{\"username\":\"me\",\"name\":\"Nika\",\"image\":\"\",\"host\":false}]}";
+
+    platform_lock();
+    app_state.view.friends.connected = true;
+    CHECK(app_jam_apply_locked(owner ? host : guest, JAM_REFRESH));
+    view->jam = app_state.view.jam;
+    view->friends.connected = true;
+    platform_unlock();
+}
+
+static void fixture_jam_end(View *view) {
+    platform_lock();
+    app_jam_clear_locked();
+    app_state.view.friends.connected = false;
+    platform_unlock();
+    view->jam = (Jam){0};
+}
+
+static TEST_NOINLINE void test_queue_sections(void) {
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+
+    // One song a person added, then the context: a "Next up" heading sits between them.
+    view->queue = (Queue){.count = 3, .total = 3, .added = 1};
+    CHECK(scene_queue_slots(view) == 4);
+    CHECK(scene_queue_item(view, 0) == 0 && scene_queue_item(view, 1) == QUEUE_HEADING);
+    CHECK(scene_queue_item(view, 2) == 1 && scene_queue_item(view, 3) == 2);
+
+    // Only context, or only queued songs: no heading row.
+    view->queue.added = 0;
+    CHECK(scene_queue_slots(view) == 3 && scene_queue_item(view, 1) == 1);
+    view->queue.queued = 3;
+    CHECK(scene_queue_slots(view) == 3);
+
+    free(view);
+}
+
+static TEST_NOINLINE void test_create_menu(void) {
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+    view->authenticated = true;
+    Scene scene;
+    scene_init(&scene);
+    scene_layout(&scene, view, 960, 700);
+    Rect button = scene.hits[HIT_CREATE].rect;
+    Rect mix = scene.hits[HIT_MIX_BUILDER].rect;
+    CHECK(mix.x + mix.w <= button.x);
+    CHECK(scene_hit(&scene, button.x + 8, button.y + 8) == HIT_CREATE);
+    scene_activate(&scene, view, HIT_CREATE);
+    scene_layout(&scene, view, 960, 700);
+    CHECK(scene.hits[HIT_CREATE_PLAYLIST].enabled && !scene.hits[HIT_CREATE_JAM].enabled);
+    CHECK(scene_hit(&scene, mix.x + 8, mix.y + 8) == HIT_NONE);
+    scene_activate(&scene, view, HIT_CREATE_PLAYLIST);
+    scene_layout(&scene, view, 960, 700);
+    CHECK(scene.focus == HIT_CREATE_NAME && !scene.hits[HIT_CREATE_PRIMARY].enabled);
+    CHECK(scene_input(&scene, "  ", 2));
+    scene_layout(&scene, view, 960, 700);
+    CHECK(!scene.hits[HIT_CREATE_PRIMARY].enabled);
+    CHECK(scene_input(&scene, "Mix", 3));
+    scene_layout(&scene, view, 960, 700);
+    CHECK(scene.hits[HIT_CREATE_PRIMARY].enabled);
+    CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
+    CHECK(scene.create_mode == CREATE_CLOSED && !scene.create_name[0]);
+
+    view->friends.connected = true;
+    scene_activate(&scene, view, HIT_CREATE);
+    scene_layout(&scene, view, 1280, 800);
+    CHECK(scene.hits[HIT_CREATE_JAM].enabled == friends_available());
+
+    if (friends_available()) {
+        // Host: the Jam lives at the top of the queue panel.
+        create_close(&scene);
+        fixture_jam(view, true);
+        scene_layout(&scene, view, 1280, 800);
+        CHECK(scene.hits[HIT_JAM_BAR].enabled && scene.jam_bar.y + scene.jam_bar.h == 800);
+        CHECK(scene.player.y + scene.player.h <= scene.jam_bar.y);
+        scene_activate(&scene, view, HIT_JAM_BAR);
+        scene_layout(&scene, view, 1280, 800);
+        CHECK(scene.panel == PANEL_QUEUE && scene.jam_invite_open);
+        CHECK(scene.jam_people.count == 4 && scene.jam_qr.size > 0);
+        CHECK(scene.hits[HIT_PANEL_JAM].enabled && scene.hits[HIT_JAM_INVITE].enabled);
+        CHECK(scene.hits[HIT_JAM_END].enabled && scene.hits[HIT_JAM_COPY].enabled);
+        CHECK(scene.hits[HIT_JAM_PLAYBACK_TOGGLE].enabled && scene.hits[HIT_JAM_VOLUME_TOGGLE].enabled);
+        CHECK(scene.queue_jam_h > 0);
+
+        // Every Jam control in the panel must answer a real pointer, not only scene_activate.
+        static const HitId panel_controls[] = {HIT_PANEL_JAM,        HIT_JAM_INVITE, HIT_JAM_END,
+                                               HIT_JAM_INVITE_CLOSE, HIT_JAM_COPY,   HIT_JAM_PLAYBACK_TOGGLE,
+                                               HIT_JAM_VOLUME_TOGGLE};
+
+        for (unsigned i = 0; i < sizeof(panel_controls) / sizeof(panel_controls[0]); ++i) {
+            Rect control = scene.hits[panel_controls[i]].rect;
+            CHECK(scene_hit(&scene, control.x + control.w / 2, control.y + control.h / 2) ==
+                  panel_controls[i]);
+        }
+
+        Rect bar = scene.hits[HIT_JAM_BAR].rect;
+        CHECK(scene_hit(&scene, bar.x + bar.w / 2, bar.y + bar.h / 2) == HIT_JAM_BAR);
+
+        // Ending asks first, and Cancel leaves the Jam running.
+        scene_activate(&scene, view, HIT_JAM_END);
+        CHECK(scene.create_mode == CREATE_CONFIRM && scene.jam_confirm == JAM_CONFIRM_EXIT);
+        scene_layout(&scene, view, 1280, 800);
+        scene_activate(&scene, view, HIT_CREATE_SECONDARY);
+        CHECK(scene.create_mode == CREATE_CLOSED);
+
+        // People view: guests can be removed, the host cannot, and removal asks first.
+        scene_activate(&scene, view, HIT_PANEL_JAM);
+        scene_layout(&scene, view, 1280, 800);
+        CHECK(scene.jam_people_open && !scene.hits[HIT_JAM_REMOVE_FIRST].enabled);
+        CHECK(scene.hits[HIT_JAM_REMOVE_FIRST + 1].enabled && scene.hits[HIT_JAM_REMOVE_ALL].enabled);
+
+        HitId people_controls[] = {HIT_JAM_BACK, HIT_JAM_REMOVE_ALL, (HitId)(HIT_JAM_REMOVE_FIRST + 1)};
+
+        for (unsigned i = 0; i < 3; ++i) {
+            Rect control = scene.hits[people_controls[i]].rect;
+            CHECK(scene_hit(&scene, control.x + control.w / 2, control.y + control.h / 2) ==
+                  people_controls[i]);
+        }
+
+        CHECK(!scene.hits[HIT_QUEUE_ROW_FIRST].enabled);
+        scene_activate(&scene, view, HIT_JAM_REMOVE_FIRST + 1);
+        CHECK(scene.create_mode == CREATE_CONFIRM && scene.jam_confirm == JAM_CONFIRM_REMOVE);
+        CHECK(scene.jam_confirm_member == 1);
+        scene_layout(&scene, view, 1280, 800);
+        scene_activate(&scene, view, HIT_CREATE_SECONDARY);
+        scene_activate(&scene, view, HIT_JAM_BACK);
+        CHECK(!scene.jam_people_open);
+
+        // Guest restricted to the queue: no host controls, and no skipping.
+        fixture_jam(view, false);
+        scene_layout(&scene, view, 1280, 800);
+        CHECK(!scene.hits[HIT_JAM_PLAYBACK_TOGGLE].enabled && !scene.hits[HIT_JAM_VOLUME_TOGGLE].enabled);
+        CHECK(!scene.hits[HIT_NEXT].enabled && !scene.hits[HIT_VOLUME].enabled);
+        CHECK(scene.hits[HIT_JAM_END].enabled && scene.jam_qr.size == 0);
+
+        view->friends.connected = false;
+        scene_layout(&scene, view, 1280, 800);
+        CHECK(!scene.hits[HIT_PANEL_JAM].enabled && !scene.hits[HIT_JAM_BAR].enabled);
+        fixture_jam_end(view);
+    }
+
+    free(view);
+}
+
 static TEST_NOINLINE void test_chat_button_follows_connection(void) {
     View *view = calloc(1, sizeof(*view));
     CHECK(view != NULL);
@@ -1120,6 +1291,11 @@ static TEST_NOINLINE void test_app_managed_queue(void) {
     copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id), second.id);
     platform_unlock();
     scene_activate(&scene, view, HIT_QUEUE_CLEAR);
+    CHECK(scene.confirm_remove_open && scene.confirm_kind == CONFIRM_QUEUE_CLEAR);
+    app_snapshot_into(view);
+    CHECK(view->queue.queued > 0);
+    scene_activate(&scene, view, HIT_CONFIRM_REMOVE);
+    CHECK(!scene.confirm_remove_open);
     app_snapshot_into(view);
     CHECK(view->queue.queued == 0);
     platform_lock();
@@ -1322,6 +1498,10 @@ static TEST_NOINLINE void test_home_scrolling_and_panels(void) {
     scene_activate(&scene, &view, HIT_PANEL_QUEUE_TAB);
     scene_layout(&scene, &view, 1280, 800);
     CHECK(!scene.panel_recent && scene.hits[HIT_SCROLL_PANEL].enabled);
+    Rect panel_thumb = scene.hits[HIT_SCROLL_PANEL].rect;
+    float beside_thumb = panel_thumb.x - 5;
+    CHECK(scene_hit(&scene, beside_thumb, panel_thumb.y + panel_thumb.h / 2) == HIT_SCROLL_PANEL);
+    CHECK(scene_hit(&scene, panel_thumb.x + 2, panel_thumb.y + panel_thumb.h / 2) == HIT_SCROLL_PANEL);
     scene.over_panel = true;
 
     for (unsigned i = 0; i < 20; ++i) {
@@ -1903,9 +2083,11 @@ static void fixture_chat(bool open) {
         snprintf(app_chat.history[0].text, sizeof(app_chat.history[0].text),
                  "Did you hear the new single? It has been on repeat all week, the bridge is unreal.");
         snprintf(app_chat.history[1].id, sizeof(app_chat.history[1].id), "m2");
-        snprintf(app_chat.history[1].uri, sizeof(app_chat.history[1].uri), "spotify:track:0123456789abcdefghijkl");
+        snprintf(app_chat.history[1].uri, sizeof(app_chat.history[1].uri),
+                 "spotify:track:0123456789abcdefghijkl");
         snprintf(app_chat.history[1].share_title, sizeof(app_chat.history[1].share_title), "Fixture Song");
-        snprintf(app_chat.history[1].share_detail, sizeof(app_chat.history[1].share_detail), "Fixture Artist");
+        snprintf(app_chat.history[1].share_detail, sizeof(app_chat.history[1].share_detail),
+                 "Fixture Artist");
         app_chat.history[1].share_resolved = true;
         snprintf(app_chat.history[2].id, sizeof(app_chat.history[2].id), "m3");
         snprintf(app_chat.history[2].text, sizeof(app_chat.history[2].text), "Love it, adding it now");
@@ -1939,6 +2121,48 @@ static void render_chat(Scene *scene, const View *view, LinuxCanvas *backend, ca
         cairo_surface_flush(surface);
         CHECK(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
     }
+}
+
+// NOTE: Share and New message search conversations, Friend Activity, and followed people by
+// display name, case-insensitively beyond ASCII.
+static void test_chat_recipient_search(View *view) {
+    static Chat chat;
+    static ChatRecipient rows[16];
+    unsigned saved_friends = view->friends.count;
+    view->friends.count = 0;
+
+    chat = (Chat){0};
+    chat.count = 1;
+    snprintf(chat.chats[0].id, sizeof(chat.chats[0].id), "chat-d0cc");
+    snprintf(chat.chats[0].user, sizeof(chat.chats[0].user), "d0cc");
+    snprintf(chat.chats[0].name, sizeof(chat.chats[0].name), "d0cc");
+
+    chat.people_count = 3;
+    snprintf(chat.people[0].user, sizeof(chat.people[0].user), "31ufoasiouhgrla3waqvvyp5qgx4");
+    snprintf(chat.people[0].name, sizeof(chat.people[0].name), "Aleksandra");
+    snprintf(chat.people[1].user, sizeof(chat.people[1].user), "31aw7lojy4jtzerp7jdpuobr6gky");
+    snprintf(chat.people[1].name, sizeof(chat.people[1].name), "\u0411\u043e\u0440\u0438\u0441");
+    snprintf(chat.people[2].user, sizeof(chat.people[2].user), "d0cc");
+    snprintf(chat.people[2].name, sizeof(chat.people[2].name), "d0cc again");
+
+    unsigned count = chat_recipients(view, &chat, "", false, rows, 16);
+    CHECK(count == 3);
+    CHECK(!strcmp(rows[0].user, "d0cc") && rows[0].recent);
+    CHECK(!strcmp(rows[1].name, "Aleksandra") && !rows[1].recent);
+
+    count = chat_recipients(view, &chat, "aleks", false, rows, 16);
+    CHECK(count == 1 && !rows[0].exact && !strcmp(rows[0].name, "Aleksandra"));
+
+    count = chat_recipients(view, &chat, "\u0431\u043e\u0440", false, rows, 16);
+    CHECK(count == 1 && !strcmp(rows[0].user, "31aw7lojy4jtzerp7jdpuobr6gky"));
+
+    count = chat_recipients(view, &chat, "d0cc", false, rows, 16);
+    CHECK(count == 1 && !rows[0].exact && !strcmp(rows[0].chat_id, "chat-d0cc"));
+
+    count = chat_recipients(view, &chat, "newperson", false, rows, 16);
+    CHECK(count == 1 && rows[0].exact && !strcmp(rows[0].user, "newperson"));
+
+    view->friends.count = saved_friends;
 }
 
 static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cairo_surface_t *surface) {
@@ -1990,7 +2214,8 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     CHECK(!scene->hits[HIT_CHAT_RECIPIENT_FIRST + 2].enabled);
     CHECK(scene_input(scene, "zed", 3));
     scene_layout(scene, view, 1280, 800);
-    CHECK(scene->hits[HIT_CHAT_RECIPIENT_FIRST].enabled && !scene->hits[HIT_CHAT_RECIPIENT_FIRST + 1].enabled);
+    CHECK(scene->hits[HIT_CHAT_RECIPIENT_FIRST].enabled &&
+          !scene->hits[HIT_CHAT_RECIPIENT_FIRST + 1].enabled);
     CHECK(scene_input(scene, "x", 1));
     scene_layout(scene, view, 1280, 800);
     CHECK(scene->hits[HIT_CHAT_RECIPIENT_FIRST].enabled);
@@ -2025,10 +2250,34 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     CHECK(scene->hits[HIT_SHARE_ROW_FIRST + 2].enabled && !scene->hits[HIT_SHARE_ROW_FIRST + 3].enabled);
     Rect row = scene->hits[HIT_SHARE_ROW_FIRST].rect;
     CHECK(scene_hit(scene, row.x + 10, row.y + 10) == HIT_SHARE_ROW_FIRST);
+
+    // The link card above Messages copies the open.spotify.com link through the platform clipboard.
+    char link[CHAT_URI_CAPACITY + 64];
+    CHECK(share_item_link(&song, link, sizeof(link)) &&
+          !strcmp(link, "https://open.spotify.com/track/0123456789abcdefghijkl"));
+    Rect copy = scene->hits[HIT_SHARE_COPY].rect;
+    CHECK(scene->hits[HIT_SHARE_COPY].enabled && copy.y + copy.h < scene->hits[HIT_SHARE_SEARCH].rect.y);
+    CHECK(scene_hit(scene, copy.x + copy.w / 2, copy.y + copy.h / 2) == HIT_SHARE_COPY);
+    CHECK(!scene->share_copied && !scene->clipboard_pending);
+    CHECK(share_dialog_activate(scene, HIT_SHARE_COPY));
+    CHECK(scene->share_open && scene->share_copied && scene->clipboard_pending);
+    CHECK(!strcmp(scene->clipboard, link));
+    render_chat(scene, view, backend, surface, "native-share-dialog-copied-fixture.png");
     CHECK(scene_key(scene, view, KEY_ESCAPE, false) && !scene->share_open);
 
+    // Without Messages the link card stays and the Messages section explains how to connect.
     view->friends.connected = false;
-    CHECK(!share_dialog_available(view, &song));
+    CHECK(share_dialog_available(view, &song));
+    share_dialog_open(scene, view, &song);
+    scene_layout(scene, view, 1280, 800);
+    CHECK(scene->share_open && !scene->share_messages && scene->focus == HIT_SHARE_COPY);
+    CHECK(scene->hits[HIT_SHARE_COPY].enabled && !scene->hits[HIT_SHARE_SEARCH].enabled);
+    CHECK(!scene->hits[HIT_SHARE_ROW_FIRST].enabled);
+    render_chat(scene, view, backend, surface, "native-share-dialog-link-only-fixture.png");
+    CHECK(scene_key(scene, view, KEY_ESCAPE, false) && !scene->share_open);
+
+    CatalogItem local = {.kind = ITEM_TRACK, .title = "Local file"};
+    CHECK(!share_dialog_available(view, &local));
     view->friends.connected = true;
 }
 
@@ -2046,6 +2295,34 @@ static TEST_NOINLINE void test_chat_rendering(LinuxCanvas *backend) {
     scene_activate(&scene, view, HIT_CHAT);
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 800);
     const char *directory = getenv("NATIVE_RENDER_OUTPUT");
+
+    scene_activate(&scene, view, HIT_CREATE);
+    render_chat(&scene, view, backend, surface, "native-create-fixture.png");
+    scene_activate(&scene, view, HIT_CREATE_PLAYLIST);
+    render_chat(&scene, view, backend, surface, "native-create-playlist-fixture.png");
+    CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
+    scene.create_mode = CREATE_JAM;
+    render_chat(&scene, view, backend, surface, "native-jam-start-fixture.png");
+    create_close(&scene);
+
+    if (friends_available()) {
+        fixture_jam(view, true);
+        SidePanel panel = scene.panel;
+        scene.panel = PANEL_QUEUE;
+        scene.jam_was_active = false;
+        render_chat(&scene, view, backend, surface, "native-jam-queue-fixture.png");
+        scene_activate(&scene, view, HIT_JAM_END);
+        render_chat(&scene, view, backend, surface, "native-jam-confirm-fixture.png");
+        create_close(&scene);
+        scene_activate(&scene, view, HIT_PANEL_JAM);
+        render_chat(&scene, view, backend, surface, "native-jam-people-fixture.png");
+        scene_activate(&scene, view, HIT_JAM_REMOVE_FIRST + 1);
+        render_chat(&scene, view, backend, surface, "native-jam-remove-fixture.png");
+        create_close(&scene);
+        scene.jam_people_open = false;
+        scene.panel = panel;
+        fixture_jam_end(view);
+    }
 
     for (unsigned pass = 0; pass < 2; ++pass) {
         fixture_chat(pass == 1);
@@ -2067,7 +2344,8 @@ static TEST_NOINLINE void test_chat_rendering(LinuxCanvas *backend) {
             CHECK(!scene.hits[HIT_CHAT_SEND].enabled && scene.hits[HIT_CHAT_SHARE_FIRST].enabled);
             CHECK(scene.chat_share_message[0] == 1);
             CHECK(input.y + input.h <= scene.side_panel.y + scene.side_panel.h);
-            CHECK(scene.hits[HIT_CHAT_SHARE_FIRST].rect.y + scene.hits[HIT_CHAT_SHARE_FIRST].rect.h <= input.y);
+            CHECK(scene.hits[HIT_CHAT_SHARE_FIRST].rect.y + scene.hits[HIT_CHAT_SHARE_FIRST].rect.h <=
+                  input.y);
         }
 
         if (directory && *directory) {
@@ -2095,6 +2373,7 @@ static TEST_NOINLINE void test_chat_rendering(LinuxCanvas *backend) {
     CHECK(scene.hits[HIT_CHAT_SEND].enabled);
 
     scene.chat_draft[0] = 0;
+    test_chat_recipient_search(view);
     test_chat_panels(&scene, view, backend, surface);
 
     platform_lock();
@@ -2646,6 +2925,26 @@ static TEST_NOINLINE void test_controller_and_raster(void) {
     CHECK(ui_controller_shortcut(&controller, 'v', true) == UI_SHORTCUT_PASTE_SEARCH);
     CHECK(ui_controller_shortcut(&controller, 'u', true) == UI_SHORTCUT_HANDLED);
     CHECK(!controller.scene.query[0]);
+
+    // NOTE: Share and Messages fields must accept typed text like the search box.
+    controller.scene.focus = HIT_SHARE_SEARCH;
+    CHECK(ui_controller_is_editing(&controller));
+    CHECK(ui_controller_text(&controller, "lari", 4));
+    CHECK(!strcmp(controller.scene.share_query, "lari"));
+
+    controller.scene.focus = HIT_CHAT_RECIPIENT_SEARCH;
+    CHECK(ui_controller_is_editing(&controller));
+    CHECK(ui_controller_text(&controller, "al", 2));
+    CHECK(!strcmp(controller.scene.chat_recipient_query, "al"));
+
+    controller.scene.focus = HIT_CHAT_INPUT;
+    CHECK(ui_controller_is_editing(&controller));
+    CHECK(ui_controller_text(&controller, "hi", 2));
+    CHECK(!strcmp(controller.scene.chat_draft, "hi"));
+
+    controller.scene.focus = HIT_CLIENT_ID;
+    CHECK(!ui_controller_is_editing(&controller));
+    controller.scene.focus = HIT_NONE;
 
     bool cursor_changed = false;
     CHECK(ui_controller_motion(&controller, 0, 0, 1016, &cursor_changed));
@@ -3481,7 +3780,7 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     copy_utf8(eq_view.friends.items[0].track_name, sizeof(eq_view.friends.items[0].track_name), "Margaret");
     eq_scene.panel = PANEL_FRIENDS;
     scene_layout(&eq_scene, &eq_view, 1280, 800);
-    CHECK(eq_scene.friends_eq_active && eq_scene.animating);
+    CHECK(eq_scene.eq_active && eq_scene.animating);
     float phase_before = eq_scene.eq_phase;
     CHECK(scene_tick(&eq_scene, eq_scene.last_ms + 32));
     CHECK(eq_scene.eq_phase > phase_before);
@@ -3489,8 +3788,20 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
 
     eq_view.friends.items[0].is_playing = false;
     scene_layout(&eq_scene, &eq_view, 1280, 800);
-    CHECK(!eq_scene.friends_eq_active);
+    CHECK(!eq_scene.eq_active);
     CHECK(!scene_tick(&eq_scene, eq_scene.last_ms + 64));
+
+    /* Now-playing bars in track rows reuse the friend equalizer and only move while playing. */
+    eq_scene.animating = false;
+    scene_draw_equalizer(&eq_scene, canvas, 10, 10, 0, false);
+    CHECK(!eq_scene.eq_active && !eq_scene.animating);
+    scene_draw_equalizer(&eq_scene, canvas, 10, 10, 0, true);
+    CHECK(eq_scene.eq_active && eq_scene.animating);
+    phase_before = eq_scene.eq_phase;
+    CHECK(scene_tick(&eq_scene, eq_scene.last_ms + 32));
+    CHECK(eq_scene.eq_phase > phase_before);
+    scene_layout(&eq_scene, &eq_view, 1280, 800);
+    CHECK(!eq_scene.eq_active);
 
     copy_utf8(view.playback.uri, sizeof(view.playback.uri), "spotify:track:another");
     scene_layout(&scene, &view, 1280, 800);
@@ -3949,6 +4260,21 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
     CHECK(scene_hit(&controller.scene, song_hit.x + 6, song_hit.y + 6) == HIT_PLAYER_SONG);
     scene_hover(&controller.scene, HIT_PLAYER_SONG, 2000);
     CHECK(ui_controller_cursor(&controller) == UI_CURSOR_HAND);
+
+    // A like button with no answer yet shows the not-allowed cursor and ignores activation.
+    View *shown = controller.snapshot;
+    controller.snapshot = view;
+    view->playback_like_unknown = true;
+    scene_hover(&controller.scene, HIT_PLAYER_LIKE, 2000);
+    CHECK(ui_controller_cursor(&controller) == UI_CURSOR_NOT_ALLOWED);
+
+    uint64_t tickets = app_state.like_ticket;
+    scene_activate(&controller.scene, view, HIT_PLAYER_LIKE);
+    CHECK(app_state.like_ticket == tickets);
+
+    view->playback_like_unknown = false;
+    CHECK(ui_controller_cursor(&controller) == UI_CURSOR_HAND);
+    controller.snapshot = shown;
 
     CHECK(scene_hit(&controller.scene, artist_hit.x + 6, artist_hit.y + 6) == HIT_PLAYER_ARTIST);
     scene_hover(&controller.scene, HIT_PLAYER_ARTIST, 2000);
@@ -4867,6 +5193,7 @@ static void test_song_credits_dialog(void) {
 }
 
 int main(void) {
+    test_queue_sections();
 #ifndef _WIN32
     char data_template[] = "/tmp/native-spotify-tests-XXXXXX";
     const char *data_dir = mkdtemp(data_template);
@@ -4918,6 +5245,7 @@ int main(void) {
     test_playlist_add_feedback();
     test_like_status_before_scan();
     test_playlist_open_fills_missing_cover();
+    test_create_menu();
     test_chat_button_follows_connection();
     test_playlist_sort_filter_and_play();
     test_devices_panel_and_badge();

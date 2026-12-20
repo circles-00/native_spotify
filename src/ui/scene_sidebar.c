@@ -116,7 +116,14 @@ void scene_draw_sidebar(Scene *scene, const View *view, Canvas *canvas) {
 
     canvas_icon(canvas, ICON_MIX_BUILDER, (Rect){17, builder.y + 8, 18, 18},
                 builder_active ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, builder_hover));
-    scene_draw_text(canvas, "Mixtape", (Rect){44, builder.y + 6, bounds.w - 58, 22}, 13, true, DARK_TEXT);
+    scene_draw_text(canvas, "Mixtape", (Rect){42, builder.y + 6, builder.w - 31, 22}, 13, true, DARK_TEXT);
+
+    Rect create = scene->hits[HIT_CREATE].rect;
+    float hover = scene->create_mode == CREATE_MENU ? 1 : scene->hover[HIT_CREATE];
+    canvas->box(canvas->context, create, 16, color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover));
+    canvas_icon(canvas, ICON_PLUS, (Rect){create.x + (create.w - 58) / 2, create.y + 9, 14, 14}, DARK_TEXT);
+    scene_draw_text(canvas, "Create", (Rect){create.x + create.w / 2 - 10, create.y + 5, 48, 22}, 13, true, DARK_TEXT);
+
     canvas->box(canvas->context, (Rect){14, 49, bounds.w - 28, 1}, 0, DARK_BORDER);
 
     Rect toggle = scene->hits[HIT_LIBRARY_COLLAPSE].rect;

@@ -130,6 +130,23 @@ static void test_parse_inbox(void) {
     CHECK(!chat_parse_inbox("nope", 4, rows, &count, error, sizeof(error)));
 }
 
+static void test_parse_people(void) {
+    static ChatPerson people[CHAT_PEOPLE_LIMIT];
+    const char json[] = "{\"chats\":[],\"following\":["
+                        "{\"user\":\"ana\",\"name\":\"Ana Lopez\",\"image\":\"https://i.scdn.co/a\"},"
+                        "{\"user\":\"bad/user\",\"name\":\"Nope\"},"
+                        "{\"user\":\"bo\",\"name\":\"\"}]}";
+
+    CHECK(chat_parse_people(json, strlen(json), people, CHAT_PEOPLE_LIMIT) == 2);
+    CHECK(!strcmp(people[0].user, "ana") && !strcmp(people[0].name, "Ana Lopez"));
+    CHECK(!strcmp(people[0].image, "https://i.scdn.co/a"));
+    CHECK(!strcmp(people[1].user, "bo") && !strcmp(people[1].name, "bo"));
+    CHECK(chat_parse_people(json, strlen(json), people, 1) == 1);
+
+    const char older[] = "{\"chats\":[]}";
+    CHECK(chat_parse_people(older, strlen(older), people, CHAT_PEOPLE_LIMIT) == 0);
+}
+
 static void test_parse_history_keeps_newest(void) {
     size_t capacity = 64 + (CHAT_HISTORY_LIMIT + 5) * 64;
     char *json = malloc(capacity);
@@ -283,6 +300,7 @@ static void test_flow(void) {
 int main(void) {
     CHECK(app_lane_for(ACTION_CHAT) == LANE_FRIENDS);
     test_parse_inbox();
+    test_parse_people();
     test_parse_history_keeps_newest();
     test_labels_and_requests();
     test_flow();

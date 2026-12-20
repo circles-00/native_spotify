@@ -1,6 +1,8 @@
 #include "win32_canvas_internal.h"
 #include "artwork_cache.h"
 
+#include <math.h>
+
 static bool dib_surface(const WindowsCanvas *backend, RasterSurface *surface) {
     if (!backend->pixels) {
         return false;
@@ -162,7 +164,10 @@ static void paint_image(void *context, const Image *image) {
 
 static bool image(void *context, const char *url, Rect rect, float radius) {
     ImagePaint target = {.backend = context, .rect = rect, .radius = radius};
-    return artwork_visit(url, paint_image, &target) && target.painted;
+    WindowsCanvas *backend = context;
+    float longest = rect.w > rect.h ? rect.w : rect.h;
+    unsigned side = longest > 0.0f ? (unsigned)ceilf(longest * backend->scale) : 0;
+    return artwork_visit(url, side, paint_image, &target) && target.painted;
 }
 
 static void clip(void *context, Rect rect, float radius) {

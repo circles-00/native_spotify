@@ -594,7 +594,9 @@ internal object ShazamRecognizer {
                                 return@withLock null
                             }
 
-                            val window = if (progress.finished) 0 else cp.windowMs
+                            val window = cp.exportWindowMs(progress.sampleMs, progress.finished)
+                                ?: return@withLock null
+
                             val exported = synchronized(sessionLock) {
                                 sessionRef.get().exportSignature(window)
                             } ?: return@withLock null

@@ -36,6 +36,7 @@ void app_reset_session(void) {
     platform_lock();
     app_messages_clear_locked();
     app_chat_clear_locked();
+    app_jam_clear_locked();
     ++app_state.view.session_revision;
     app_state.view.authenticated = false;
     memset(&app_state.browse_cache, 0, sizeof(app_state.browse_cache));
@@ -105,6 +106,7 @@ void app_reset_session(void) {
     app_state.like_status_next = 0;
     app_state.like_status_inflight = false;
     app_state.like_status_retry_ms = 0;
+    app_liked_reset_locked();
     app_state.view.artist_liked_count = 0;
     app_state.view.artist_likes_ready = false;
     app_state.view.artist_likes_failed = false;
@@ -146,7 +148,7 @@ void app_reset_session(void) {
     platform_trim_memory();
 }
 
-bool app_visible_song_like(const char *id, bool confirmed) {
+static const PendingLike *latest_pending_like(const char *id) {
     const PendingLike *latest = NULL;
 
     for (unsigned i = 0; i < LANE_CAPACITY + 1; ++i) {
@@ -157,7 +159,28 @@ bool app_visible_song_like(const char *id, bool confirmed) {
         }
     }
 
+    return latest;
+}
+
+bool app_visible_song_like(const char *id, bool confirmed) {
+    const PendingLike *latest = latest_pending_like(id);
     return latest ? latest->liked : confirmed;
+}
+
+// Fills in a song's heart: liked, not liked, or unknown while no answer has arrived. A like or unlike
+// the user just made is always known. Songs in Liked Songs itself are liked.
+void app_resolve_song_like_locked(CatalogItem *item, bool in_liked_songs) {
+    if (item->kind != ITEM_TRACK) {
+        item->liked = false;
+        item->like_unknown = false;
+        return;
+    }
+
+    bool confirmed = in_liked_songs || app_song_liked(item->id, item->isrc);
+    bool known = in_liked_songs || latest_pending_like(item->id) || app_song_like_known(item->id, item->isrc);
+
+    item->liked = app_visible_song_like(item->id, confirmed);
+    item->like_unknown = !known;
 }
 
 void app_library_filter(const char *text) {
@@ -248,31 +271,36 @@ void app_snapshot_into(View *out) {
     out->list.first = first;
     out->list.rows_count = rows;
 
+    bool in_liked_songs = out->list.request.kind == BROWSE_SAVED_TRACKS;
+
     for (unsigned i = 0; i < rows; ++i) {
-        CatalogItem *item = &out->list.rows[i];
-        item->liked = item->kind == ITEM_TRACK &&
-                      app_visible_song_like(item->id, out->list.request.kind == BROWSE_SAVED_TRACKS ||
-                                                          app_song_liked(item->id));
+        app_resolve_song_like_locked(&out->list.rows[i], in_liked_songs);
     }
 
     for (unsigned i = 0; i < out->queue.count; ++i) {
-        CatalogItem *item = &out->queue.items[i];
-        item->liked = item->kind == ITEM_TRACK && app_visible_song_like(item->id, app_song_liked(item->id));
+        app_resolve_song_like_locked(&out->queue.items[i], false);
     }
 
     for (unsigned i = 0; i < out->details.popular_count; ++i) {
-        CatalogItem *item = &out->details.popular[i];
-        item->liked = app_visible_song_like(item->id, app_song_liked(item->id));
+        app_resolve_song_like_locked(&out->details.popular[i], false);
     }
 
     for (unsigned i = 0; i < out->search_history_count; ++i) {
-        CatalogItem *item = &out->search_history[i];
-        item->liked = app_visible_song_like(item->id, app_song_liked(item->id));
+        app_resolve_song_like_locked(&out->search_history[i], false);
     }
 
-    out->playback_liked =
-        !strncmp(out->playback.uri, "spotify:track:", 14) &&
-        app_visible_song_like(out->playback.uri + 14, app_song_liked(out->playback.uri + 14));
+    out->playback_liked = false;
+    out->playback_like_unknown = false;
+
+    if (!strncmp(out->playback.uri, "spotify:track:", 14)) {
+        CatalogItem playing = {.kind = ITEM_TRACK};
+        copy_utf8(playing.id, sizeof(playing.id), out->playback.uri + 14);
+        copy_utf8(playing.isrc, sizeof(playing.isrc), out->playback.isrc);
+        app_resolve_song_like_locked(&playing, false);
+
+        out->playback_liked = playing.liked;
+        out->playback_like_unknown = playing.like_unknown;
+    }
 
     bool custom_library = app_state.library_filter[0] || app_state.view.library_by_you ||
                           app_state.view.library_sort != LIBRARY_SORT_RECENT;
@@ -348,6 +376,7 @@ void app_snapshot_into(View *out) {
     platform_unlock();
 
     app_request_like_status(out);
+    app_request_liked_sync();
 
     uint64_t now = platform_milliseconds();
     if (!out->changing_track && !out->seeking) {

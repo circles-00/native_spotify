@@ -1,6 +1,7 @@
 #include "core.h"
 #include "credits.h"
 #include "platform.h"
+#include "qr.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,6 +89,29 @@ static void test_pkce(void) {
     CHECK(!authorization_url("0123456789abcdef0123456789abcdef", &first, url, 16));
     CHECK(!client_id_valid(NULL));
     CHECK(!client_id_valid("../../../../../../../../../../../"));
+}
+
+static void test_client_id_hint(void) {
+    char hint[128];
+
+    CHECK(!client_id_hint("", hint, sizeof(hint)));
+    CHECK(hint[0] == 0);
+    CHECK(!client_id_hint("   ", hint, sizeof(hint)));
+    CHECK(!client_id_hint(NULL, hint, sizeof(hint)));
+    CHECK(!client_id_hint("0123456789abcdef0123456789ABCDEF", hint, sizeof(hint)));
+    CHECK(!client_id_hint("  0123456789abcdef0123456789abcdef\n", hint, sizeof(hint)));
+
+    CHECK(client_id_hint("0123abcd", hint, sizeof(hint)));
+    CHECK(!strcmp(hint, "8 of 32 characters"));
+
+    CHECK(client_id_hint("0123456789abcdef0123456789abcdef0", hint, sizeof(hint)));
+    CHECK(strstr(hint, "Too long") != NULL);
+
+    CHECK(client_id_hint("https://developer.spotify.com/dashboard", hint, sizeof(hint)));
+    CHECK(strstr(hint, "letters a to f") != NULL);
+
+    CHECK(client_id_hint("0123456789abcdef 0123456789abcdef", hint, sizeof(hint)));
+    CHECK(strstr(hint, "letters a to f") != NULL);
 }
 
 static void test_callbacks(void) {
@@ -813,7 +837,33 @@ static void test_atomic_write(void) {
 }
 #endif
 
+static void test_qr_invite_code(void) {
+    static QrCode code;
+
+    CHECK(qr_encode("https://spotify.link/AbCdEfGhIjK", &code));
+    CHECK(code.size >= 21 && code.size <= QR_SIZE_MAX && (code.size - 17) % 4 == 0);
+
+    // Finder patterns: dark outer ring, light gap, dark centre in three corners.
+    unsigned corners[3][2] = {{0, 0}, {code.size - 7, 0}, {0, code.size - 7}};
+
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned x = corners[i][0];
+        unsigned y = corners[i][1];
+        CHECK(qr_dark(&code, x, y) && qr_dark(&code, x + 6, y + 6));
+        CHECK(!qr_dark(&code, x + 1, y + 1) && qr_dark(&code, x + 3, y + 3));
+    }
+
+    CHECK(!qr_dark(&code, code.size, 0));
+
+    char long_text[400];
+    memset(long_text, 'a', sizeof(long_text) - 1);
+    long_text[sizeof(long_text) - 1] = 0;
+    CHECK(!qr_encode(long_text, &code) && code.size == 0);
+    CHECK(!qr_encode("", &code) && code.size == 0);
+}
+
 int main(void) {
+    test_qr_invite_code();
     test_track_order();
     test_recommendation_engine();
     test_recommendation_song_limits();
@@ -823,6 +873,7 @@ int main(void) {
     CHECK(platform_init());
 
     test_encoding();
+    test_client_id_hint();
     test_pkce();
     test_callbacks();
     test_tokens();

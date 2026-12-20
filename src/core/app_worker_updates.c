@@ -17,26 +17,48 @@ bool worker_engine_ready(void) {
     return app_state.view.engine == ENGINE_READY && app_state.view.engine_device_id[0];
 }
 
-bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session) {
-    CatalogItem *tracks = malloc(BROWSE_PAGE_SIZE * sizeof(*tracks));
-    unsigned count = tracks ? spotify_radio_tracks(spotify, seed, tracks, BROWSE_PAGE_SIZE) : 0;
+bool worker_claim_radio_locked(const char *uri, unsigned session, bool need_empty) {
+    bool claim = session == app_state.view.session_revision && !strncmp(uri, "spotify:track:", 14) &&
+                 strcmp(uri, app_state.radio_guarded_uri) != 0 && (!need_empty || !app_state.up_next_count);
 
-    platform_lock();
-    bool current = session == app_state.view.session_revision;
+    if (claim) {
+        copy_utf8(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), uri);
+    }
 
-    if (current && count) {
+    return claim;
+}
+
+bool worker_finish_radio_locked(const CatalogItem *seed, const CatalogItem *tracks, unsigned count,
+                                unsigned session, unsigned generation) {
+    bool current = session == app_state.view.session_revision && generation == app_state.up_next_generation;
+
+    if (!current) {
+        return false;
+    }
+
+    if (count) {
         app_append_up_next_locked(tracks, count);
     }
 
-    if (current) {
-        snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s",
-                 seed->id);
-    }
+    snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s", seed->id);
+    return count > 0;
+}
 
+bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session) {
+    platform_lock();
+    unsigned generation = app_state.up_next_generation;
     platform_unlock();
+
+    CatalogItem *tracks = malloc(SONG_RADIO_LIMIT * sizeof(*tracks));
+    unsigned count = tracks ? spotify_radio_tracks(spotify, seed, tracks, SONG_RADIO_LIMIT) : 0;
+
+    platform_lock();
+    bool queued = worker_finish_radio_locked(seed, tracks, count, session, generation);
+    platform_unlock();
+
     free(tracks);
     app_wake();
-    return current && count;
+    return queued;
 }
 
 void worker_apply_restored_controls(Spotify *spotify, const Playback *target) {
@@ -59,17 +81,29 @@ void worker_playback_followup(Spotify *spotify, const Playback *playback, unsign
         return;
     }
 
-    Queue upcoming = {0};
+    if (!(flags & FOLLOW_SEED)) {
+        Queue upcoming = {0};
 
-    if (spotify_queue(spotify, &upcoming) && upcoming.count == 0) {
-        CatalogItem seed = {.kind = ITEM_TRACK, .playable = true};
-        copy_utf8(seed.id, sizeof(seed.id), playback->uri + 14);
-        copy_utf8(seed.title, sizeof(seed.title), playback->title);
-        copy_utf8(seed.detail, sizeof(seed.detail), playback->artist);
-
-        if (worker_queue_search_radio(spotify, &seed, session)) {
-            app_up_next_sync(spotify, playback, playback->uri, session);
+        if (!spotify_queue(spotify, &upcoming) || upcoming.count) {
+            return;
         }
+    }
+
+    platform_lock();
+    bool claimed = worker_claim_radio_locked(playback->uri, session, true);
+    platform_unlock();
+
+    if (!claimed) {
+        return;
+    }
+
+    CatalogItem seed = {.kind = ITEM_TRACK, .playable = true};
+    copy_utf8(seed.id, sizeof(seed.id), playback->uri + 14);
+    copy_utf8(seed.title, sizeof(seed.title), playback->title);
+    copy_utf8(seed.detail, sizeof(seed.detail), playback->artist);
+
+    if (worker_queue_search_radio(spotify, &seed, session)) {
+        app_up_next_sync(spotify, playback, playback->uri, session);
     }
 }
 
@@ -172,6 +206,7 @@ void worker_run_friends(const Job *job) {
         platform_lock();
         app_messages_clear_locked();
         app_chat_clear_locked();
+        app_jam_clear_locked();
         app_state.view.friends = (Friends){
             .state = friends_available() ? FRIENDS_NEEDS_LOGIN : FRIENDS_ERROR,
             .revision = app_state.view.friends.revision + 1,
@@ -191,6 +226,7 @@ void worker_run_friends(const Job *job) {
 
         if (!friends_login(error, sizeof(error), &cancelled)) {
             platform_lock();
+            app_jam_clear_locked();
             app_state.view.friends.connected = false;
 
             if (cancelled) {
@@ -234,6 +270,7 @@ void worker_run_friends(const Job *job) {
         app_state.next_friends_ms = platform_milliseconds() + 60000;
     } else if (needs_login) {
         app_state.view.friends.state = FRIENDS_NEEDS_LOGIN;
+        app_jam_clear_locked();
         app_state.view.friends.connected = false;
         app_state.view.friends.count = 0;
         copy_utf8(app_state.view.friends.error, sizeof(app_state.view.friends.error), fetched->error);

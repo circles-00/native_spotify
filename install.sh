@@ -26,6 +26,12 @@ die() {
     exit 1
 }
 
+CHANNEL="stable"
+
+case "${1:-}" in
+    --beta|beta) CHANNEL="beta" ;;
+esac
+
 if [ "${1:-}" = "--uninstall" ] || [ "${1:-}" = "uninstall" ]; then
     say "Removing $APP_NAME..."
     rm -rf "$INSTALL_DIR"
@@ -53,8 +59,24 @@ for cmd in curl unzip; do
     fi
 done
 
-say "Checking latest release for $REPO..."
-RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")"
+if [ "$CHANNEL" = "beta" ]; then
+    say "Checking newest beta for $REPO..."
+
+    # NOTE: The releases list is newest first; take the first one that is not
+    # an alpha (a beta, or a stable release newer than every beta).
+    BETA_TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=30" |
+        grep -oE '"tag_name":[[:space:]]*"[^"]+"' | cut -d'"' -f4 | grep -v -- '-alpha\.' | head -n 1)"
+
+    if [ -z "$BETA_TAG" ]; then
+        die "Could not find a beta release."
+    fi
+
+    RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$BETA_TAG")"
+else
+    say "Checking latest release for $REPO..."
+    RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")"
+fi
+
 ASSET_URL="$(printf '%s\n' "$RELEASE_JSON" | grep -oE '"browser_download_url":[[:space:]]*"[^"]*linux-x64\.zip"' | head -n 1 | cut -d'"' -f4)"
 TAG="$(printf '%s\n' "$RELEASE_JSON" | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4)"
 

@@ -7,7 +7,8 @@
 void app_optimistic(const Job *job) {
     uint64_t now = platform_milliseconds();
     Playback *playback = &app_state.view.playback;
-    if (!app_state.seek.pending || !app_state.seek.local) {
+
+    if (!app_state.view.changing_track && (!app_state.seek.pending || !app_state.seek.local)) {
         playback->position_ms = player_position(playback, now - app_state.view.playback_received_ms);
     }
 
@@ -32,6 +33,7 @@ void app_optimistic(const Job *job) {
         playback->playing = false;
         break;
     case ACTION_SEEK:
+        app_state.sync.track_until_ms = 0;
         playback->position_ms = job->value;
         break;
     case ACTION_VOLUME:
@@ -128,15 +130,27 @@ void app_optimistic(const Job *job) {
         app_state.view.changing_track = true;
         playback->position_ms = 0;
 
-        if (engine_has_local_playback() && !app_state.view.remote_selected) {
+        if (job->action == ACTION_PLAY_ITEM && engine_has_local_playback() &&
+            !app_state.view.remote_selected) {
             playback->playing = false;
         }
     }
 
-    if (job->action == ACTION_VOLUME || job->action == ACTION_SHUFFLE || job->action == ACTION_REPEAT ||
-        (job->action == ACTION_SEEK && !app_state.seek.local) || job->action == ACTION_PLAY_ITEM) {
+    if (job->action == ACTION_VOLUME || (job->action == ACTION_SEEK && !app_state.seek.local) ||
+        job->action == ACTION_PLAY_ITEM) {
         app_save_playback_locked(job->action != ACTION_SEEK && job->action != ACTION_VOLUME);
     }
+}
+
+bool app_jam_allows_locked(Action action) {
+    if (jam_can_control(&app_state.view.jam, action)) {
+        return true;
+    }
+
+    snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
+             action == ACTION_VOLUME ? "The Jam host controls the volume."
+                                     : "The Jam host only lets guests add songs.");
+    return false;
 }
 
 bool app_submit_command(Job job) {
@@ -147,7 +161,9 @@ bool app_submit_command(Job job) {
 
     platform_lock();
     if (job.action != ACTION_SEEK || (app_state.seek.pending && job.seq == app_state.seek.sequence)) {
-        app_state.seek.pending = false;
+        if (job.action == ACTION_SEEK) {
+            app_state.seek.pending = false;
+        }
 
         if (job.action == ACTION_VOLUME && app_state.sync.volume_until_ms &&
             app_state.sync.volume_percent == (int)job.value &&
@@ -176,8 +192,24 @@ bool app_command(Job job) {
         return false;
     }
 
+    if (ready && !app_jam_allows_locked(job.action)) {
+        platform_unlock();
+        app_wake();
+        return false;
+    }
+
     if (ready) {
         job.session = app_state.view.session_revision;
+
+        if (job.action == ACTION_PREVIOUS) {
+            job.target = app_state.view.playback;
+
+            if (!app_state.view.changing_track && !app_state.seek.pending) {
+                uint64_t elapsed = platform_milliseconds() - app_state.view.playback_received_ms;
+                job.target.position_ms = player_position(&job.target, elapsed);
+            }
+        }
+
         app_optimistic(&job);
 
         if (job.action == ACTION_VOLUME) {

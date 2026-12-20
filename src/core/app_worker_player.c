@@ -86,6 +86,11 @@ void app_run_player(Spotify *spotify, const Job *job) {
         return;
     }
 
+    if (job->action == ACTION_LIKED_SYNC) {
+        app_run_liked_sync(spotify, job);
+        return;
+    }
+
     if (job->action == ACTION_LIKE_STATUS) {
         bool liked[LIKE_CHECK_LIMIT];
         bool ok = spotify_songs_liked(spotify, (const char (*)[23])job->track_ids, job->track_count, liked);
@@ -108,7 +113,7 @@ void app_run_player(Spotify *spotify, const Job *job) {
         }
 
         app_state.seek_sent_ms = platform_milliseconds();
-        app_state.seek.dispatched = true;
+        app_state.seek.dispatched_ms = app_state.seek_sent_ms;
     }
 
     bool local = !app_state.view.remote_selected && worker_engine_ready();
@@ -320,12 +325,11 @@ void app_run_player(Spotify *spotify, const Job *job) {
 
         if (job->action == ACTION_REPEAT && accepted && job->value == REPEAT_OFF) {
             platform_lock();
-            bool should_queue = job->session == app_state.view.session_revision &&
-                                app_state.view.settings.search_radio &&
+            bool should_queue = app_state.view.settings.search_radio &&
                                 spotify_id_valid(app_state.search_radio_seed.id) &&
                                 !strncmp(app_state.view.playback.uri, "spotify:track:", 14) &&
                                 !strcmp(app_state.view.playback.uri + 14, app_state.search_radio_seed.id) &&
-                                strcmp(app_state.view.playback.uri, app_state.radio_guarded_uri) != 0;
+                                worker_claim_radio_locked(app_state.view.playback.uri, job->session, false);
             CatalogItem seed = app_state.search_radio_seed;
             platform_unlock();
 
@@ -444,18 +448,37 @@ void app_run_player(Spotify *spotify, const Job *job) {
             }
         }
 
-        if (accepted && target.has_device) {
-            if (job->seq == app_state.command_seq && worker_transport(job->action)) {
+        // The player lane is ordered. Only a later command for the same control replaces its expectation.
+        if (worker_transport(job->action)) {
+            app_state.sync.transport_until_ms = 0;
+
+            if (accepted && target.has_device) {
                 player_sync_expect_playing(&app_state.sync, target.device_id, job->action == ACTION_PLAY,
                                            now);
             }
+        }
 
-            if (job->action == ACTION_VOLUME && app_state.view.playback.has_device &&
-                !strcmp(target.device_id, app_state.view.playback.device_id) &&
-                app_state.view.playback.volume_percent == (int)job->value) {
-                player_sync_expect_volume(&app_state.sync, target.device_id, (int)job->value, now);
-                app_save_playback_locked(true);
+        if (job->action == ACTION_SHUFFLE || job->action == ACTION_REPEAT) {
+            bool shuffle = job->action == ACTION_SHUFFLE;
+
+            if (accepted && target.has_device) {
+                player_sync_expect_option(&app_state.sync, target.device_id, shuffle, job->value, now);
+
+                // Persist the reconciled settings on the next playback sync.
+                app_state.playback_saved_ms = 0;
+            } else if (shuffle) {
+                app_state.sync.shuffle_until_ms = 0;
+            } else {
+                app_state.sync.repeat_until_ms = 0;
             }
+        }
+
+        if (accepted && target.has_device && job->action == ACTION_VOLUME &&
+            app_state.view.playback.has_device &&
+            !strcmp(target.device_id, app_state.view.playback.device_id) &&
+            app_state.view.playback.volume_percent == (int)job->value) {
+            player_sync_expect_volume(&app_state.sync, target.device_id, (int)job->value, now);
+            app_save_playback_locked(true);
         }
 
         if (!accepted && job->action == ACTION_VOLUME && app_state.sync.volume_until_ms &&

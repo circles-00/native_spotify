@@ -57,7 +57,8 @@ typedef enum {
     ICON_INFO,
     ICON_SONG,
     ICON_CHAT,
-    ICON_SEND
+    ICON_SEND,
+    ICON_COPY
 } Icon;
 
 typedef struct {

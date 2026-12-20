@@ -1,5 +1,6 @@
 #include "player.h"
 #include "catalog.h"
+#include "yyjson.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -278,6 +279,11 @@ unsigned player_position(const Playback *playback, uint64_t elapsed_ms) {
 
     uint64_t remaining =
         playback->duration_ms > playback->position_ms ? playback->duration_ms - playback->position_ms : 0;
+
+    if (playback->repeat == REPEAT_TRACK && elapsed_ms >= remaining) {
+        return (unsigned)((elapsed_ms - remaining) % playback->duration_ms);
+    }
+
     return elapsed_ms >= remaining ? playback->duration_ms : playback->position_ms + (unsigned)elapsed_ms;
 }
 
@@ -352,9 +358,21 @@ SeekResult player_seek_reconcile_local(PlayerSeek *seek, const Playback *expecte
     unsigned position = incoming->anchor_position_ms;
     unsigned offset = position > seek->target_ms ? position - seek->target_ms : seek->target_ms - position;
 
-    if (seek->dispatched && incoming->position_known && incoming->anchor_timestamp_ms > seek->previous_anchor_ms &&
-        !incoming->buffering && incoming->playing == expected->playing && offset <= 750 &&
-        (!incoming->playing || incoming->position_ms >= seek->target_ms)) {
+    bool reached = offset <= 750 && (!incoming->playing || incoming->position_ms >= seek->target_ms);
+
+    // The first fresh sample after a seek near the end can already be in the next loop.
+    if (!reached && seek->dispatched_ms && now_ms >= seek->dispatched_ms && expected->playing &&
+        expected->repeat == REPEAT_TRACK && incoming->repeat == REPEAT_TRACK &&
+        expected->duration_ms > seek->target_ms && incoming->duration_ms == expected->duration_ms) {
+        uint64_t elapsed = now_ms - seek->dispatched_ms;
+        unsigned remaining = expected->duration_ms - seek->target_ms;
+
+        reached = elapsed >= remaining && incoming->position_ms <= elapsed - remaining + 750;
+    }
+
+    if (seek->dispatched_ms && incoming->position_known &&
+        incoming->anchor_timestamp_ms > seek->previous_anchor_ms && !incoming->buffering &&
+        incoming->playing == expected->playing && reached) {
         seek->pending = false;
         return SEEK_READY;
     }
@@ -370,13 +388,65 @@ SeekResult player_seek_reconcile_local(PlayerSeek *seek, const Playback *expecte
 void player_sync_requested(PlayerSync *sync, uint64_t now_ms) {
     sync->settling = 3;
     sync->next_ms = now_ms;
-    sync->transport_until_ms = 0;
 }
 
 void player_sync_expect_playing(PlayerSync *sync, const char *device_id, bool playing, uint64_t now_ms) {
     copy_utf8(sync->transport_device, sizeof(sync->transport_device), device_id);
     sync->transport_playing = playing;
     sync->transport_until_ms = now_ms + 1000;
+}
+
+void player_sync_expect_option(PlayerSync *sync, const char *device, bool shuffle, unsigned value,
+                               uint64_t now_ms) {
+    if (strcmp(sync->options_device, device)) {
+        copy_utf8(sync->options_device, sizeof(sync->options_device), device);
+        sync->shuffle_until_ms = 0;
+        sync->repeat_until_ms = 0;
+    }
+
+    if (shuffle) {
+        sync->shuffle = value != 0;
+        sync->shuffle_until_ms = now_ms + 2200;
+    } else {
+        sync->repeat = (RepeatMode)value;
+        sync->repeat_until_ms = now_ms + 2200;
+    }
+}
+
+bool player_sync_reconcile_options(PlayerSync *sync, Playback *incoming, uint64_t now_ms) {
+    if (!incoming->has_device || strcmp(incoming->device_id, sync->options_device)) {
+        sync->shuffle_until_ms = 0;
+        sync->repeat_until_ms = 0;
+        return false;
+    }
+
+    // Keep fresh track and position data even if just one setting is lagging.
+    bool refresh = false;
+
+    if (now_ms < sync->shuffle_until_ms && incoming->shuffle != sync->shuffle) {
+        incoming->shuffle = sync->shuffle;
+        refresh = true;
+    }
+
+    if (now_ms < sync->repeat_until_ms && incoming->repeat != sync->repeat) {
+        incoming->repeat = sync->repeat;
+        refresh = true;
+    }
+
+    return refresh;
+}
+
+void player_sync_schedule_end(PlayerSync *sync, const Playback *track, uint64_t now_ms) {
+    if (!track->playing || !track->has_device || !track->position_known || track->buffering ||
+        track->position_ms >= track->duration_ms) {
+        return;
+    }
+
+    uint64_t end_ms = now_ms + (track->duration_ms - track->position_ms);
+
+    if (end_ms < sync->next_ms) {
+        sync->next_ms = end_ms;
+    }
 }
 
 void player_sync_expect_volume(PlayerSync *sync, const char *device_id, int volume_percent, uint64_t now_ms) {
@@ -418,7 +488,61 @@ void player_sync_expect_track(PlayerSync *sync, const Playback *previous, const 
     sync->track_until_ms = now_ms + 2200;
 }
 
+bool player_transition_waiting(const Playback *expected, uint64_t received_ms, const Playback *incoming,
+                               uint64_t now_ms) {
+    // A cached sample can arrive while Spotify is switching tracks or looping.
+    const unsigned grace_ms = 2000;
+    unsigned duration = expected->duration_ms;
+
+    if (!expected->playing || !expected->position_known || !expected->has_device || !expected->uri[0] ||
+        !duration || now_ms < received_ms) {
+        return false;
+    }
+
+    uint64_t elapsed = now_ms - received_ms;
+    unsigned remaining = expected->position_ms < duration ? duration - expected->position_ms : 0;
+
+    // The server may reach the end slightly ahead of the clock based on response receipt.
+    if (elapsed + 500 < remaining || elapsed >= (uint64_t)remaining + grace_ms) {
+        return false;
+    }
+
+    if (!incoming->has_device) {
+        return true;
+    }
+
+    if (strcmp(expected->device_id, incoming->device_id)) {
+        return false;
+    }
+
+    if (!incoming->uri[0]) {
+        return true;
+    }
+
+    if (strcmp(expected->uri, incoming->uri) || duration != incoming->duration_ms) {
+        return false;
+    }
+
+    if (elapsed < remaining && incoming->position_known && incoming->position_ms < duration) {
+        return false;
+    }
+
+    unsigned tail = duration < 2 * grace_ms ? duration / 2 : grace_ms;
+
+    if (incoming->playing) {
+        return !incoming->position_known || incoming->position_ms >= duration - tail;
+    }
+
+    // A short stopped sample at the exact end can precede the next track.
+    return expected->repeat != REPEAT_TRACK && incoming->position_known && incoming->position_ms >= duration;
+}
+
 bool player_sync_waiting(PlayerSync *sync, const Playback *incoming, uint64_t now_ms) {
+    if (!incoming->has_device && (now_ms < sync->transport_until_ms || now_ms < sync->shuffle_until_ms ||
+                                  now_ms < sync->repeat_until_ms)) {
+        return true;
+    }
+
     if (now_ms < sync->track_until_ms) {
         if (!incoming->has_device) {
             return true;
@@ -430,18 +554,22 @@ bool player_sync_waiting(PlayerSync *sync, const Playback *incoming, uint64_t no
             if (strcmp(incoming->uri, sync->expected_uri)) {
                 return true;
             }
-        } else if (!incoming->uri[0] || !strcmp(incoming->uri, sync->previous_uri)) {
+        } else if (!incoming->uri[0]) {
+            return true;
+        } else if (!strcmp(incoming->uri, sync->previous_uri)) {
+            // Keep rejecting pre-restart positions even after seeing the restart.
             if (!incoming->position_known || sync->restart_from_ms <= incoming->position_ms ||
                 sync->restart_from_ms - incoming->position_ms < 750) {
                 return true;
             }
-
-            sync->track_until_ms = 0;
+        } else {
+            sync->restart_from_ms = 0;
         }
     }
 
     if (now_ms < sync->transport_until_ms && incoming->has_device &&
-        !strcmp(incoming->device_id, sync->transport_device) && incoming->playing != sync->transport_playing) {
+        !strcmp(incoming->device_id, sync->transport_device) &&
+        incoming->playing != sync->transport_playing) {
         return true;
     }
 
@@ -558,4 +686,82 @@ void player_labels(const PlayerDraft *draft, const Playback *playback, char seek
     }
 
     snprintf(volume, 64, "Volume %u%%", draft->volume);
+}
+
+static bool same_song(const char *uri, const CatalogItem *item) {
+    const char *colon = uri ? strrchr(uri, ':') : NULL;
+    return colon && item->id[0] && !strcmp(colon + 1, item->id);
+}
+
+bool queue_apply_connect(Queue *queue, const char *json) {
+    yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    yyjson_val *next = yyjson_obj_get(root, "next");
+    const char *playing = yyjson_get_str(yyjson_obj_get(root, "playing"));
+
+    // Only trust it for the song this queue was fetched for.
+    if (!yyjson_is_arr(next) || !queue->has_current || !same_song(playing, &queue->current)) {
+        yyjson_doc_free(doc);
+        return false;
+    }
+
+    unsigned length = (unsigned)yyjson_arr_size(next);
+    unsigned matched = 0;
+    unsigned added = 0;
+    bool leading = true;
+
+    while (matched < queue->count && matched < length) {
+        yyjson_val *entry = yyjson_arr_get(next, matched);
+
+        if (!same_song(yyjson_get_str(yyjson_obj_get(entry, "uri")), &queue->items[matched])) {
+            break;
+        }
+
+        leading = leading && yyjson_get_bool(yyjson_obj_get(entry, "queued"));
+        added += leading;
+        ++matched;
+    }
+
+    // Everything Connect listed lines up, so the rest is the Web API repeating the context.
+    if (matched == length && length < queue->count) {
+        queue->count = length;
+        queue->received = length;
+        queue->truncated = false;
+    }
+
+    queue->added = added;
+    yyjson_doc_free(doc);
+    return true;
+}
+
+static bool repeats_from(const Queue *queue, unsigned start, unsigned period) {
+    for (unsigned i = start + period; i < queue->count; ++i) {
+        if (strcmp(queue->items[i].id, queue->items[i - period].id)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void queue_trim_repeats(Queue *queue) {
+    // Songs people queued on purpose stay, even if the same song was added twice.
+    unsigned from = queue->queued + queue->added;
+
+    if (queue->count < from + 2) {
+        return;
+    }
+
+    // Spotify lists the context once; the Web API repeats it (often one song over and
+    // over) to the end of its answer. One song needs two in a row, longer cycles three.
+    for (unsigned start = from; start + 2 <= queue->count; ++start) {
+        for (unsigned period = 1; start + (period == 1 ? 2 : 3) * period <= queue->count; ++period) {
+            if (repeats_from(queue, start, period)) {
+                queue->count = start + period;
+                queue->received = queue->count;
+                queue->truncated = false;
+                return;
+            }
+        }
+    }
 }

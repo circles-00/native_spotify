@@ -9,13 +9,32 @@ fun cEnum(header: String, type: String): List<String> =
         .let { Regex("typedef enum \\{([^}]*)\\} $type;").find(it)?.groupValues?.get(1) ?: error("Missing enum $type") }
         .split(',').map(String::trim).filter(String::isNotEmpty)
 val coreEnums = listOf("core/browse.h" to "BrowseKind", "core/browse.h" to "ItemKind", "core/browse.h" to "SearchFilter",
-    "core/app.h" to "ListSort", "core/app.h" to "Action", "core/engine.h" to "EngineState", "core/core.h" to "RepeatMode",
+    "core/app.h" to "ListSort", "core/app.h" to "Action", "core/app.h" to "JamAction", "core/engine.h" to "EngineState", "core/core.h" to "RepeatMode",
     "core/lyrics.h" to "LyricsState", "core/friends.h" to "FriendsState", "core/credits.h" to "CreditsState", "ui/canvas.h" to "Icon").map { (header, type) -> cEnum(header, type) }
 val palette = providers.fileContents(layout.projectDirectory.file("../../src/ui/dark_palette.h")).asText.get()
 
 val appName = providers.fileContents(layout.projectDirectory.file("../../src/core/app_name.h")).asText.get()
     .let { Regex("""(?m)^#define NATIVE_APP_NAME ("[^"]+")$""").find(it)?.groupValues?.get(1)
         ?: error("Missing NATIVE_APP_NAME") }
+
+// NOTE: Mirrors scripts/release_version.py. Stable builds end in 999 and
+// prerelease N ends in N, so 0.34.0-beta.3 < 0.34.0-alpha.4 < 0.34.0.
+fun androidVersionCode(version: String): Int {
+    val match = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-(?:alpha|beta)\.(\d+))?$""").matchEntire(version)
+        ?: error("releaseVersion must look like 1.2.3 or 1.2.3-beta.4, got '$version'")
+    val (major, minor, patch) = match.groupValues.drop(1).take(3).map(String::toInt)
+    val build = match.groupValues[4].ifEmpty { "999" }.toInt()
+
+    require(major in 0..20 && minor in 0..999 && patch in 0..99 && build in 1..999) {
+        "releaseVersion $version does not fit the versionCode scheme"
+    }
+
+    return major * 100_000_000 + minor * 100_000 + patch * 1_000 + build
+}
+
+// NOTE: CI signs releases with one stable key so each new APK installs over
+// the previous one. Without these variables (local builds) the debug key is used.
+val releaseKeystore = providers.environmentVariable("NATIVE_ANDROID_KEYSTORE").orNull?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "app.nativespotify"
@@ -27,9 +46,7 @@ android {
         targetSdk = 35
         val releaseVersion = providers.gradleProperty("releaseVersion").orNull
             ?: providers.fileContents(layout.projectDirectory.file("../../VERSION")).asText.get().trim()
-        val parts = releaseVersion.split('.').map(String::toInt)
-        require(parts.size == 3 && parts[0] in 0..2099 && parts.drop(1).all { it in 0..999 })
-        versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+        versionCode = androidVersionCode(releaseVersion)
         versionName = releaseVersion
         externalNativeBuild {
             cmake { arguments += "-DNATIVE_VERSION=$releaseVersion" }
@@ -47,11 +64,21 @@ android {
             "ACCENT", "ACCENT_HOVER", "ACCENT_TINT", "ACCENT_TINT_HOVER",
             "BRAND", "BRAND_HOVER", "PROGRESS",
             "ART_TINT", "LIKED_HEADER", "LIKED_FROM", "LIKED_TO",
-            "COVER_PLAYLIST", "COVER_ALBUM", "COVER_NEUTRAL",
+            "COVER_PLAYLIST", "COVER_ALBUM", "COVER_NEUTRAL", "WHITE", "BLACK",
         ).forEach { role ->
             val rgb = Regex("(?m)^#define DARK_$role 0x([0-9a-fA-F]{6})u$")
                 .find(palette)?.groupValues?.get(1) ?: error("Missing desktop palette role $role")
             buildConfigField("long", "DARK_$role", "0xFF${rgb}L")
+        }
+    }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("NATIVE_ANDROID_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("NATIVE_ANDROID_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("NATIVE_ANDROID_KEY_PASSWORD").get()
+            }
         }
     }
     buildTypes {
@@ -59,7 +86,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
     buildFeatures { compose = true; buildConfig = true }

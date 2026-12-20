@@ -47,8 +47,14 @@ void scene_draw_login(Scene *scene, const View *view, Canvas *canvas) {
                     (Rect){panel.x + 40, panel.y + 152, panel.w - 80, 22}, 13, false, DARK_MUTED);
     scene_draw_text(canvas, "2. Add this redirect URI in the app settings.",
                     (Rect){panel.x + 40, panel.y + 176, panel.w - 80, 22}, 13, false, DARK_MUTED);
-    scene_draw_text(canvas, REDIRECT_URI, (Rect){panel.x + 58, panel.y + 198, panel.w - 98, 22}, 13, true,
+    scene_draw_text(canvas, REDIRECT_URI, (Rect){panel.x + 58, panel.y + 198, panel.w - 186, 22}, 13, true,
                     DARK_TEXT);
+
+    Rect copy = scene->hits[HIT_COPY_REDIRECT].rect;
+    float copy_hover = scene->hover[HIT_COPY_REDIRECT];
+    canvas->box(canvas->context, copy, copy.h / 2, color_mix(DARK_HOVER, DARK_CONTROL, copy_hover));
+    canvas->text(canvas->context, scene->redirect_copied ? "Copied" : "Copy", copy, 12,
+                 TEXT_CENTER | TEXT_BOLD | TEXT_VCENTER, scene->redirect_copied ? DARK_ACCENT : DARK_TEXT);
 
     const HitId link_ids[] = {HIT_DEV_DASHBOARD, HIT_DEV_GUIDE};
     const char *link_labels[] = {"Developer Dashboard", "Setup guide"};
@@ -83,10 +89,17 @@ void scene_draw_login(Scene *scene, const View *view, Canvas *canvas) {
     scene_draw_button(scene, canvas, HIT_ACCOUNT,
                       view->connecting ? "Check your browser…" : "Continue with Spotify", ICON_LINK, true,
                       DARK_BODY, 18, false);
-    centered_text(canvas,
-                  view->connecting ? "Approve Spotify access in your browser, then return here."
-                                   : "Your Client ID is saved on this device.",
-                  (Rect){panel.x + 40, panel.y + 430, panel.w - 80, 22}, 12, view->connecting,
+    char hint[128];
+    bool has_hint = !view->connecting && client_id_hint(scene->client_id, hint, sizeof(hint));
+    const char *footer = "Your Client ID is saved on this device.";
+
+    if (view->connecting) {
+        footer = "Approve Spotify access in your browser, then return here.";
+    } else if (has_hint) {
+        footer = hint;
+    }
+
+    centered_text(canvas, footer, (Rect){panel.x + 40, panel.y + 430, panel.w - 80, 22}, 12, view->connecting,
                   view->connecting ? DARK_TEXT : DARK_MUTED);
 
     if (view->status[0] && strcmp(view->status, SIGN_IN_PROMPT)) {
