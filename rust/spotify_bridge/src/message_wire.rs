@@ -1,4 +1,4 @@
-//! Field numbers for the private Speechless protocol are documented in docs/MESSAGES_RESEARCH.md.
+//! Protobuf field numbers for the private Speechless protocol are documented in docs/protocols/messages.md.
 use protobuf::{well_known_types::empty::Empty, Message, UnknownFields, UnknownValueRef};
 use serde_json::{json, Value};
 use std::collections::HashSet;
