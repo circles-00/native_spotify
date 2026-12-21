@@ -12,6 +12,13 @@ bool api_request_url(Spotify *spotify, const char *url, HttpResponse *response);
 bool api_request(Spotify *spotify, const char *method, const char *url, const char *body, bool form,
                  HttpResponse *response);
 
+// NOTE: Web API forms of spotify_browse, spotify_tracks_page and spotify_playlist_snapshot. Only
+// the Web API playlist source and non-playlist requests call them directly.
+bool api_web_browse(Spotify *spotify, const BrowseRequest *request, BrowsePage *page);
+bool api_web_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPage *page);
+bool api_web_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity,
+                               char artwork[ARTWORK_URL_CAPACITY]);
+
 #define API_PARALLEL_LIMIT 8
 
 typedef struct {

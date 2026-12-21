@@ -1,4 +1,5 @@
 #include "app_session_internal.h"
+#include "playlist_track_cache.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -296,6 +297,8 @@ void app_action(Action action) {
             if (app_data_file_path("startup_cache.json", cache_path)) {
                 platform_write_file(cache_path, "{}");
             }
+
+            playlist_track_cache_clear();
         }
 
         bool has_saved_session = false;

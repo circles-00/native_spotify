@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page, bool fresh,
                         unsigned session) {
@@ -32,6 +33,24 @@ bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePa
 
     platform_unlock();
     return true;
+}
+
+// NOTE: spclient can answer before a playlist's built cover is ready; the cover shown so far stays.
+static void keep_known_artwork_locked(CatalogItem *staged, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
+        if (staged[i].artwork[0]) {
+            continue;
+        }
+
+        for (unsigned j = 0; app_state.playlists && j < app_state.view.playlists.count; ++j) {
+            const CatalogItem *known = &app_state.playlists[j];
+
+            if (!strcmp(known->id, staged[i].id)) {
+                copy_utf8(staged[i].artwork, sizeof(staged[i].artwork), known->artwork);
+                break;
+            }
+        }
+    }
 }
 
 static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session, bool force) {
@@ -115,6 +134,7 @@ static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session,
         }
 
         if (staged_count > 0) {
+            keep_known_artwork_locked(staged, staged_count);
             app_sort_playlists_locked(staged, staged_count);
         }
 
@@ -139,6 +159,7 @@ static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session,
         app_state.view.playlists.more = false;
         app_state.view.playlists.loading = false;
         app_state.view.playlists.next_offset = next_offset;
+        app_state.library_synced_at = (int64_t)time(NULL);
 
         if (changed) {
             ++app_state.view.playlists.revision;
@@ -190,6 +211,10 @@ void app_load_library(Spotify *spotify, unsigned session) {
                 playlist_loaded = true;
                 playlist_page = page;
                 content_store_library_playlists_locked(&page, 0, page.has_next);
+
+                if (!page.has_next) {
+                    app_state.library_synced_at = (int64_t)time(NULL);
+                }
             }
         }
 
@@ -237,12 +262,23 @@ void content_handle_library(Spotify *spotify, const Job *job) {
     }
 
     bool more = current && ok && app_state.view.playlists.more;
+    bool complete = current && ok && !more;
     BrowseRequest next = {.kind = BROWSE_PLAYLISTS, .offset = app_state.view.playlists.next_offset};
     app_state.view.playlists.loading = more;
+
+    if (complete) {
+        app_state.library_synced_at = (int64_t)time(NULL);
+    }
+
     platform_unlock();
 
     if (current && ok) {
         app_wake();
+    }
+
+    // NOTE: Only a complete list is saved, so the next start can show the whole sidebar at once.
+    if (complete) {
+        app_save_startup_cache();
     }
 
     if (more) {

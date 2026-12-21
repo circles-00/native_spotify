@@ -48,6 +48,8 @@ mod jam_feed;
 mod message_previews;
 mod message_wire;
 mod messages;
+mod playlist_mosaic;
+mod playlists;
 mod profile_cache;
 mod stations;
 mod tracks;
@@ -1781,6 +1783,7 @@ pub extern "C" fn spotify_bridge_logout() -> c_int {
         DIRTY.store(false, Ordering::Release);
         clear_token_cache();
         tracks::clear_cache();
+        playlist_mosaic::clear_cache();
 
         if let Some(session) = guard.session.take() {
             let sub = guard.sub.clone();

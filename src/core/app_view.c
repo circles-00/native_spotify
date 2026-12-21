@@ -83,6 +83,8 @@ void app_reset_session(void) {
     app_state.view.library_sort = LIBRARY_SORT_RECENT;
     app_state.view.library_by_you = false;
     app_state.next_content_refresh_ms = 0;
+    app_state.library_synced_at = 0;
+    app_state.home_synced_at = 0;
     memset(app_state.view.daily_mixes, 0, sizeof(app_state.view.daily_mixes));
     app_state.view.daily_mix_count = 0;
     memset(app_state.view.discover_mixes, 0, sizeof(app_state.view.discover_mixes));

@@ -1,8 +1,11 @@
 #include "app_content_internal.h"
+#include "cache_ttl.h"
+#include "playlist_track_cache.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static TrackCacheEntry *track_cache_find(const char *id) {
     for (unsigned i = 0; i < TRACK_CACHE_SLOTS; ++i) {
@@ -30,7 +33,7 @@ static unsigned track_cache_total_items(const TrackCacheEntry *exclude) {
     return total;
 }
 
-static void track_cache_store(const char *id, const char *snapshot) {
+static void track_cache_store(const char *id, const char *snapshot, int64_t saved_at) {
     TrackCacheEntry *existing = track_cache_find(id);
 
     if (!app_state.collection_count || app_state.collection_count > TRACK_CACHE_ITEM_LIMIT) {
@@ -85,7 +88,8 @@ static void track_cache_store(const char *id, const char *snapshot) {
 
     memcpy(items, app_state.collection, count * sizeof(*items));
     free(entry->items);
-    *entry = (TrackCacheEntry){.items = items, .count = count, .used = ++app_state.track_cache_clock};
+    *entry = (TrackCacheEntry){
+        .items = items, .count = count, .used = ++app_state.track_cache_clock, .saved_at = saved_at};
     copy_utf8(entry->id, sizeof(entry->id), id);
     copy_utf8(entry->snapshot, sizeof(entry->snapshot), snapshot);
 }
@@ -171,6 +175,84 @@ static void publish_playlist_artwork(const Job *job, const char *artwork) {
     }
 }
 
+// A copy of the shown songs, written to disk once the view lock is released.
+typedef struct {
+    CatalogItem *items;
+    unsigned count;
+} SongsCopy;
+
+static SongsCopy copy_collection_locked(void) {
+    SongsCopy copy = {0};
+    unsigned count = app_state.collection_count;
+
+    if (!count || count > PLAYLIST_TRACK_CACHE_ITEM_LIMIT) {
+        return copy;
+    }
+
+    copy.items = malloc(count * sizeof(*copy.items));
+
+    if (copy.items) {
+        memcpy(copy.items, app_state.collection, count * sizeof(*copy.items));
+        copy.count = count;
+    }
+
+    return copy;
+}
+
+static void save_songs(const char *account, const char *id, const char *snapshot, int64_t saved_at,
+                       SongsCopy *copy) {
+    if (copy->items) {
+        playlist_track_cache_save(account, id, snapshot, saved_at, copy->items, copy->count);
+    }
+
+    free(copy->items);
+    *copy = (SongsCopy){0};
+}
+
+// NOTE: A playlist not opened yet in this run may still be on disk from an earlier one.
+static bool show_saved_songs(const Job *job, const BrowseRequest *request, const char *account,
+                             char snapshot[128], int64_t *saved_at) {
+    PlaylistTrackCache saved;
+
+    if (!playlist_track_cache_load(account, request->id, &saved)) {
+        return false;
+    }
+
+    BrowsePage *meta = calloc(1, sizeof(*meta));
+    bool shown = false;
+
+    platform_lock();
+
+    if (meta && browse_current_locked(job)) {
+        meta->count = saved.count;
+        meta->limit = saved.count;
+        meta->total = saved.count;
+        shown = content_store_collection(request, meta, saved.items, false);
+    }
+
+    if (shown) {
+        track_cache_store(request->id, saved.snapshot, saved.saved_at);
+        copy_utf8(snapshot, 128, saved.snapshot);
+        *saved_at = saved.saved_at;
+    }
+
+    platform_unlock();
+    free(meta);
+    free(saved.items);
+
+    if (shown) {
+        app_wake();
+    }
+
+    return shown;
+}
+
+static void finish_cached_locked(const Job *job) {
+    if (browse_current_locked(job)) {
+        app_state.view.list.loading = false;
+    }
+}
+
 static void handle_tracks(Spotify *spotify, const Job *job) {
     platform_lock();
 
@@ -183,12 +265,15 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
     bool append = job->action == ACTION_MORE;
     bool validate = job->action == ACTION_BROWSE && job->value == 1;
     bool playlist = request.kind == BROWSE_PLAYLIST_TRACKS;
+    bool opening = playlist && job->action == ACTION_BROWSE;
     request.offset = append ? job->browse.offset : 0;
     const TrackCacheEntry *entry = playlist && validate ? track_cache_find(request.id) : NULL;
     char cached_snapshot[128] = {0};
+    int64_t cached_at = 0;
 
     if (entry) {
         copy_utf8(cached_snapshot, sizeof(cached_snapshot), entry->snapshot);
+        cached_at = entry->saved_at;
     }
 
     char snapshot[128] = {0};
@@ -197,7 +282,24 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
         copy_utf8(snapshot, sizeof(snapshot), app_state.loading_snapshot);
     }
 
+    char account[sizeof(app_state.view.profile.id)];
+    copy_utf8(account, sizeof(account), app_state.view.profile.loaded ? app_state.view.profile.id : "");
     platform_unlock();
+
+    if (opening && !entry && show_saved_songs(job, &request, account, cached_snapshot, &cached_at)) {
+        validate = true;
+    }
+
+    int64_t now = (int64_t)time(NULL);
+
+    // NOTE: Songs Spotify confirmed within the cache TTL are shown without asking it again.
+    if (validate && playlist && content_cache_fresh(cached_at, now)) {
+        platform_lock();
+        finish_cached_locked(job);
+        platform_unlock();
+        app_wake();
+        return;
+    }
 
     char artwork[ARTWORK_URL_CAPACITY] = {0};
     bool wants_artwork = playlist && !append && !request.artwork[0];
@@ -212,14 +314,26 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
         publish_playlist_artwork(job, artwork);
     }
 
+    // NOTE: An unchanged playlist counts as confirmed again, for another TTL.
     if (validate && playlist && snapshot[0] && !strcmp(snapshot, cached_snapshot)) {
+        SongsCopy copy = {0};
         platform_lock();
 
         if (browse_current_locked(job)) {
             app_state.view.list.loading = false;
+
+            TrackCacheEntry *found = track_cache_find(request.id);
+
+            if (found) {
+                found->saved_at = now;
+            }
+
+            copy = copy_collection_locked();
         }
 
         platform_unlock();
+        save_songs(account, request.id, snapshot, now, &copy);
+        app_wake();
         return;
     }
 
@@ -234,6 +348,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
             !strcmp(snapshot, final_snapshot);
     }
 
+    SongsCopy saved = {0};
     platform_lock();
     bool current = browse_current_locked(job);
     bool more = false;
@@ -272,7 +387,8 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
         more = stored && app_state.view.list.more;
 
         if (stored && consistent) {
-            track_cache_store(request.id, snapshot);
+            track_cache_store(request.id, snapshot, now);
+            saved = copy_collection_locked();
         }
 
         ok = stored;
@@ -287,6 +403,7 @@ static void handle_tracks(Spotify *spotify, const Job *job) {
 
     platform_unlock();
     free(page);
+    save_songs(account, request.id, snapshot, now, &saved);
 
     if (more) {
         app_load_more();

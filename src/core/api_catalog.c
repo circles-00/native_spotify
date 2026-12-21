@@ -1,6 +1,7 @@
 #include "api_internal.h"
 #include "yyjson.h"
 #include "catalog.h"
+#include "playlist_source.h"
 #include "rec_provider.h"
 #include "spotify_bridge.h"
 
@@ -8,7 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+// NOTE: The user's playlist list and playlist songs go through playlist_source.c, which prefers
+// spclient over the Web API; the api_web_* functions below are its Web API source.
 bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *page) {
+    if (browse->kind == BROWSE_PLAYLISTS) {
+        return playlist_source_library_page(spotify, browse, page);
+    }
+
+    return api_web_browse(spotify, browse, page);
+}
+
+bool api_web_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *page) {
     char url[1200];
 
     if (!browse_url(browse, url, sizeof(url))) {
@@ -296,6 +307,14 @@ static bool tracks_page_from_bridge(Spotify *spotify, const BrowseRequest *reque
 }
 
 bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPage *page) {
+    if (request->kind == BROWSE_PLAYLIST_TRACKS) {
+        return playlist_source_tracks_page(spotify, request, page);
+    }
+
+    return api_web_tracks_page(spotify, request, page);
+}
+
+bool api_web_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPage *page) {
     char url[1024];
 
     if (!browse_tracks_url(request, url, sizeof(url)) || !spotify_ensure_token(spotify)) {
@@ -332,6 +351,11 @@ bool spotify_tracks_page(Spotify *spotify, const BrowseRequest *request, TrackPa
 }
 
 bool spotify_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity,
+                               char artwork[ARTWORK_URL_CAPACITY]) {
+    return playlist_source_snapshot(spotify, id, out, capacity, artwork);
+}
+
+bool api_web_playlist_snapshot(Spotify *spotify, const char *id, char *out, size_t capacity,
                                char artwork[ARTWORK_URL_CAPACITY]) {
     char url[160];
     const char *fields = artwork ? "snapshot_id,images" : "snapshot_id";

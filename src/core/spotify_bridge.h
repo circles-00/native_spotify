@@ -45,7 +45,32 @@ unsigned bridge_tracks(const char ids[][23], unsigned count, CatalogItem *out, c
                        size_t error_capacity);
 unsigned bridge_made_for_you(BridgePlaylist *out, unsigned limit, char *error, size_t error_capacity);
 
+// One window of a playlist read through spclient. revision is empty when Spotify sent none.
+typedef struct {
+    char revision[96];
+    char name[256];
+    char owner_id[64];
+    char artwork[ARTWORK_URL_CAPACITY];
+    unsigned total;
+    unsigned scanned;
+    // Songs in the window; count is how many of them Spotify described.
+    unsigned track_ids;
+    unsigned count;
+    CatalogItem items[TRACKS_PAGE_SIZE];
+} BridgePlaylistPage;
+
+// NOTE: The signed-in account's playlists in library order, folders flattened. Returns how many
+// were stored, or 0 on failure with error set.
+unsigned bridge_rootlist(CatalogItem *out, unsigned limit, unsigned timeout_ms, char *error,
+                         size_t error_capacity);
+// NOTE: Reads length (at most TRACKS_PAGE_SIZE) items of a playlist from offset from. Without
+// resolve, only the header and revision are read.
+bool bridge_playlist_page(const char *playlist_id, unsigned from, unsigned length, bool resolve,
+                          unsigned timeout_ms, BridgePlaylistPage *out, char *error, size_t error_capacity);
+
 // NOTE: Parsers are separate from the FFI so tests can cover them without the bridge.
+unsigned bridge_parse_rootlist(const char *json, CatalogItem *out, unsigned limit);
+bool bridge_parse_playlist_page(const char *json, BridgePlaylistPage *out);
 bool bridge_parse_contexts(const char *json, const char *const *uris, unsigned count, BridgeContext *out);
 unsigned bridge_parse_tracks(const char *json, CatalogItem *out, unsigned limit);
 unsigned bridge_parse_made_for_you(const char *json, BridgePlaylist *out, unsigned limit);

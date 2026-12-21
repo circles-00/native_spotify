@@ -190,8 +190,17 @@ fn track_to_json(id: &str, track: &Track) -> Value {
         .map(|a| gid_to_base62(a.gid()))
         .unwrap_or_default();
 
+    // NOTE: The ISRC lets a liked heart match another release of the same recording.
+    let isrc = track
+        .external_id
+        .iter()
+        .find(|external| external.type_().eq_ignore_ascii_case("isrc"))
+        .map(|external| external.id().to_string())
+        .unwrap_or_default();
+
     json!({
         "id": id,
+        "isrc": isrc,
         "title": title,
         "artist": artist,
         "artist_id": artist_id,

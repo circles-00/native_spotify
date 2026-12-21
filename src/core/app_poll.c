@@ -1,4 +1,5 @@
 #include "app_session_internal.h"
+#include "cache_ttl.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -407,7 +408,7 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
 
     if (visible && app_state.view.authenticated && !app_state.view.connecting &&
         (!app_state.next_content_refresh_ms || content_refresh)) {
-        app_state.next_content_refresh_ms = now + 600000;
+        app_state.next_content_refresh_ms = now + CONTENT_CACHE_TTL_SECONDS * 1000ull;
     }
 
     uint64_t deadline = app_state.sync.next_ms;

@@ -50,6 +50,11 @@ add_library(core STATIC
   src/core/api_player.c
   src/core/api_radio.c
   src/core/spotify_bridge.c
+  src/core/spotify_bridge_playlists.c
+  src/core/playlist_source.c
+  src/core/playlist_source_spclient.c
+  src/core/playlist_source_webapi.c
+  src/core/playlist_track_cache.c
   src/core/rec_provider.c
   src/core/rec_provider_crawl.c
   src/core/rec_crawl_playlists.c
@@ -469,6 +474,11 @@ if(BUILD_TESTING)
   add_executable(browse_tests tests/browse_tests.c)
   target_link_libraries(browse_tests PRIVATE core)
   add_test(NAME browse_tests COMMAND browse_tests)
+
+  add_executable(playlist_cache_tests tests/playlist_cache_tests.c tests/test_storage.c)
+  target_include_directories(playlist_cache_tests PRIVATE tests)
+  target_link_libraries(playlist_cache_tests PRIVATE core)
+  add_test(NAME playlist_cache_tests COMMAND playlist_cache_tests)
 
   add_executable(spotify_refresh_tests tests/spotify_refresh_tests.c)
   target_link_libraries(spotify_refresh_tests PRIVATE core)

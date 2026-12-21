@@ -4344,7 +4344,8 @@ static TEST_NOINLINE void test_memory_bounds(void) {
     CHECK(TRACK_CACHE_ITEM_LIMIT <= 150);
     CHECK(DETAIL_CACHE_LIMIT <= 2);
     CHECK(sizeof(CatalogItem) <= 1600);
-    CHECK(sizeof(AppState) <= 1550000);
+    // NOTE: 24 bytes above the previous bound hold the sidebar, Home and playlist cache timestamps.
+    CHECK(sizeof(AppState) <= 1550024);
 
     app_reset_session();
 

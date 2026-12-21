@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static unsigned mix_random_index(unsigned bound) {
     unsigned char bytes[4] = {0};
@@ -448,6 +449,7 @@ void content_handle_home(Spotify *spotify, const Job *job) {
         app_state.view.recent_permission_required = !ok && spotify->last_status == 403;
 
         if (ok) {
+            app_state.home_synced_at = (int64_t)time(NULL);
             unsigned visible_recent = page.count < BROWSE_PAGE_SIZE ? page.count : BROWSE_PAGE_SIZE;
             app_state.view.recent_count = visible_recent;
             memcpy(app_state.view.recent, page.items, visible_recent * sizeof(*app_state.view.recent));

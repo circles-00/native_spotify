@@ -252,6 +252,12 @@ unsigned bridge_parse_tracks(const char *json, CatalogItem *out, unsigned limit)
             snprintf(item->artist_id, sizeof(item->artist_id), "%s", artist_id);
         }
 
+        const char *isrc = yyjson_get_str(yyjson_obj_get(entry, "isrc"));
+
+        if (isrc && strlen(isrc) < sizeof(item->isrc)) {
+            copy_utf8(item->isrc, sizeof(item->isrc), isrc);
+        }
+
         if (guests) {
             copy_utf8(item->guest_artists, sizeof(item->guest_artists), guests);
         }

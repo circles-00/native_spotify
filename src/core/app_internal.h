@@ -71,6 +71,8 @@ typedef struct {
     CatalogItem *items;
     unsigned count;
     uint64_t used;
+    // Unix seconds when Spotify last confirmed these songs.
+    int64_t saved_at;
 } TrackCacheEntry;
 #define UP_NEXT_STALE_LIMIT 4
 
@@ -124,6 +126,9 @@ typedef struct {
     uint64_t next_paint_ms;
     uint64_t next_devices_ms;
     uint64_t next_content_refresh_ms;
+    // Unix seconds when Spotify last answered for the whole sidebar playlist list and for Home.
+    int64_t library_synced_at;
+    int64_t home_synced_at;
     unsigned command_seq;
     unsigned browse_seq;
     bool shutting_down;
@@ -270,6 +275,8 @@ void app_load_library(Spotify *spotify, unsigned session);
 void app_load_custom_home(void);
 void app_load_startup_cache_locked(void);
 void app_save_startup_cache(void);
+// Whether the sidebar and Home shown from the startup cache are recent enough to skip fetching them.
+bool app_startup_cache_fresh_locked(int64_t now);
 void app_run_content(Spotify *spotify, const Job *job);
 void app_run_player(Spotify *spotify, const Job *job);
 

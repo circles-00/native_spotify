@@ -1,4 +1,5 @@
 #include "app_content_internal.h"
+#include "cache_ttl.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -8,7 +9,8 @@
 
 #define HOME_SUGGESTIONS_TTL_SECONDS (24u * 60u * 60u)
 #define HOME_SUGGESTIONS_FILE_LIMIT (128u * 1024u)
-#define STARTUP_CACHE_FILE_LIMIT (256u * 1024u)
+// NOTE: Holds the whole sidebar (up to PLAYLISTS_LIMIT playlists) besides the first library pages.
+#define STARTUP_CACHE_FILE_LIMIT (1024u * 1024u)
 
 bool content_cache_path(char path[PLATFORM_PATH_CAPACITY], const char *filename) {
     char dir[PLATFORM_PATH_CAPACITY];
@@ -220,7 +222,33 @@ typedef struct {
     BrowsePage albums;
     CatalogItem recent[BROWSE_PAGE_SIZE];
     unsigned recent_count;
+    CatalogItem *sidebar;
+    unsigned sidebar_count;
+    unsigned sidebar_total;
+    int64_t library_at;
+    int64_t home_at;
 } StartupSnapshot;
+
+// The whole sidebar list, only once every page of it has loaded.
+static void copy_sidebar_locked(StartupSnapshot *snap) {
+    const ListView *playlists = &app_state.view.playlists;
+    unsigned count = playlists->count;
+
+    if (!playlists->loaded || playlists->more || !count || !app_state.playlists) {
+        return;
+    }
+
+    snap->sidebar = malloc(count * sizeof(*snap->sidebar));
+
+    if (!snap->sidebar) {
+        return;
+    }
+
+    memcpy(snap->sidebar, app_state.playlists, count * sizeof(*snap->sidebar));
+    snap->sidebar_count = count;
+    snap->sidebar_total = playlists->total;
+    snap->library_at = app_state.library_synced_at;
+}
 
 void app_save_startup_cache(void) {
     char path[PLATFORM_PATH_CAPACITY];
@@ -252,12 +280,16 @@ void app_save_startup_cache(void) {
         if (snap->recent_count) {
             memcpy(snap->recent, app_state.view.recent, snap->recent_count * sizeof(*snap->recent));
         }
+
+        snap->home_at = app_state.home_synced_at;
+        copy_sidebar_locked(snap);
     }
 
     platform_unlock();
 
     if (!authed ||
         (!snap->playlists.count && !snap->albums.count && !snap->recent_count && !snap->profile.loaded)) {
+        free(snap->sidebar);
         free(snap);
         return;
     }
@@ -281,6 +313,13 @@ void app_save_startup_cache(void) {
         append_cached_items(doc, root, "playlists", snap->playlists.items, snap->playlists.count);
         append_cached_items(doc, root, "albums", snap->albums.items, snap->albums.count);
         append_cached_items(doc, root, "recent", snap->recent, snap->recent_count);
+        yyjson_mut_obj_add_int(doc, root, "home_at", snap->home_at);
+
+        if (snap->sidebar_count) {
+            yyjson_mut_obj_add_uint(doc, root, "sidebar_total", snap->sidebar_total);
+            yyjson_mut_obj_add_int(doc, root, "library_at", snap->library_at);
+            append_cached_items(doc, root, "sidebar", snap->sidebar, snap->sidebar_count);
+        }
     }
 
     char *text = yyjson_mut_write(doc, 0, NULL);
@@ -291,7 +330,56 @@ void app_save_startup_cache(void) {
 
     free(text);
     yyjson_mut_doc_free(doc);
+    free(snap->sidebar);
     free(snap);
+}
+
+static int64_t cached_time(yyjson_val *root, const char *key) {
+    yyjson_val *value = yyjson_obj_get(root, key);
+
+    return yyjson_is_int(value) ? yyjson_get_sint(value) : 0;
+}
+
+// NOTE: Files written before the sidebar was saved lack it; they show the first page and count as stale.
+static void load_sidebar_locked(yyjson_val *root) {
+    CatalogItem *items = calloc(PLAYLISTS_LIMIT, sizeof(*items));
+    unsigned count = 0;
+
+    if (!items) {
+        return;
+    }
+
+    parse_cached_items_limit(yyjson_obj_get(root, "sidebar"), ITEM_PLAYLIST, items, &count, PLAYLISTS_LIMIT);
+
+    if (!count) {
+        free(items);
+        return;
+    }
+
+    yyjson_val *total = yyjson_obj_get(root, "sidebar_total");
+    ListView *playlists = &app_state.view.playlists;
+
+    app_sort_playlists_locked(items, count);
+    free(app_state.playlists);
+    app_state.playlists = items;
+    app_state.playlist_capacity = PLAYLISTS_LIMIT;
+    playlists->count = count;
+    playlists->total =
+        yyjson_is_uint(total) && yyjson_get_uint(total) >= count ? (unsigned)yyjson_get_uint(total) : count;
+    playlists->loaded = true;
+    playlists->more = false;
+    playlists->loading = false;
+    playlists->next_offset = count;
+    ++playlists->revision;
+    app_state.library_synced_at = cached_time(root, "library_at");
+}
+
+bool app_startup_cache_fresh_locked(int64_t now) {
+    const ListView *playlists = &app_state.view.playlists;
+    bool sidebar = playlists->loaded && !playlists->more && playlists->count > 0;
+
+    return sidebar && app_state.view.recent_loaded && content_cache_fresh(app_state.library_synced_at, now) &&
+           content_cache_fresh(app_state.home_synced_at, now);
 }
 
 /* Call with view lock held. Hydrates profile, library, recent, and home suggestions from disk on frame 0. */
@@ -377,7 +465,10 @@ void app_load_startup_cache_locked(void) {
                 if (recent_count > 0) {
                     app_state.view.recent_count = recent_count;
                     app_state.view.recent_loaded = true;
+                    app_state.home_synced_at = cached_time(root, "home_at");
                 }
+
+                load_sidebar_locked(root);
             }
 
             yyjson_doc_free(doc);

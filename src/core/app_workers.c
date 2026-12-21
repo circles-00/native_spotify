@@ -1,8 +1,10 @@
 #include "app_workers_internal.h"
+#include "cache_ttl.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static void run_job(Worker *worker, const Job *job);
 
@@ -137,13 +139,39 @@ static void session_started(Spotify *spotify, unsigned session) {
 
     app_submit((Job){.action = ACTION_SYNC});
     app_submit((Job){.action = ACTION_DEVICES});
-    app_submit((Job){.action = ACTION_HOME});
+
+    // NOTE: A sidebar and Home from the startup cache that Spotify confirmed within the cache TTL are
+    // kept as they are; the content refresh in app_poll.c replaces them once the TTL runs out.
+    int64_t now = (int64_t)time(NULL);
+    platform_lock();
+    bool fresh = session == app_state.view.session_revision && app_startup_cache_fresh_locked(now);
+
+    if (fresh) {
+        int64_t synced = app_state.library_synced_at < app_state.home_synced_at ? app_state.library_synced_at
+                                                                                : app_state.home_synced_at;
+        uint64_t remaining_ms = (uint64_t)(CONTENT_CACHE_TTL_SECONDS - (now - synced)) * 1000u;
+
+        app_state.next_content_refresh_ms = platform_milliseconds() + remaining_ms;
+        app_state.startup_home_done = true;
+        app_state.startup_library_done = true;
+        app_sync_startup_intro_locked();
+    }
+
+    platform_unlock();
+
+    if (!fresh) {
+        app_submit((Job){.action = ACTION_HOME});
+    }
 
     if (!engine_starts_on_play()) {
         engine_start();
     }
 
-    app_load_library(spotify, session);
+    if (!fresh) {
+        app_load_library(spotify, session);
+    }
+
+    app_wake();
 }
 
 static void run_session(Worker *worker, const Job *job) {

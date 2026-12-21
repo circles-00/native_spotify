@@ -1,4 +1,5 @@
 #include "app_content_internal.h"
+#include "playlist_track_cache.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,11 @@ static void refresh_playlist_views(Spotify *spotify, unsigned session, const cha
     }
 
     platform_unlock();
+
+    // NOTE: The saved songs are stale after an edit; the reopen below saves the new ones.
+    if (playlist_id && playlist_id[0]) {
+        playlist_track_cache_forget(playlist_id);
+    }
 
     app_load_library(spotify, session);
 

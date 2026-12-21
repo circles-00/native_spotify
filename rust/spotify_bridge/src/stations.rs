@@ -67,7 +67,7 @@ pub(super) fn connected_session(
     Ok((guard.runtime.clone(), session))
 }
 
-fn hand_out_json(
+pub(super) fn hand_out_json(
     json_out: *mut *mut c_char,
     text: String,
     error_out: *mut c_char,
