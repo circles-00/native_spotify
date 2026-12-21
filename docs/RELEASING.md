@@ -36,7 +36,9 @@ Each release has the Windows installer (`*-windows-x64-setup.exe`, CPack NSIS) a
 
 ## Android signing key
 
-Android only installs an update when it is signed with the same key as the installed app, so CI signs every APK with one release key stored in repository secrets:
+Android only installs an update when it is signed with the same key as the installed app, so CI signs every APK with one release key. Releases were reset on 2026-12-20 and restarted at v0.1.0. APKs from before the reset were signed with a different key, so users must uninstall those once before installing a newer one.
+
+The key is stored in repository secrets:
 
 | Secret | Value |
 | --- | --- |
