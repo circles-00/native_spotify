@@ -9,6 +9,28 @@
 #define HANDOFF_LEAD_MS 20000
 #define STALE_TTL_MS (30 * 60 * 1000)
 
+// A Connect observer must not feed its saved queue to another player.
+// Only an explicit action on this client selects a remote queue target.
+// Guarded by platform_lock and reset with the session.
+static char remote_queue_device[DEVICE_ID_CAPACITY];
+
+void app_queue_target_locked(const char *id) {
+    const char *remote = strcmp(id, app_state.view.engine_device_id) ? id : "";
+    copy_utf8(remote_queue_device, sizeof(remote_queue_device), remote);
+}
+
+bool app_queue_controls_locked(const Playback *playback) {
+    if (!playback->device_id[0]) {
+        return !playback->has_device;
+    }
+
+    if (!strcmp(playback->device_id, app_state.view.engine_device_id)) {
+        return true;
+    }
+
+    return !strcmp(playback->device_id, remote_queue_device);
+}
+
 static unsigned find(const char *id) {
     for (unsigned i = 0; i < app_state.up_next_count; ++i) {
         if (!strcmp(app_state.up_next[i].id, id)) {
@@ -82,9 +104,12 @@ bool app_enqueue_item(const CatalogItem *item) {
 
     platform_lock();
 
-    // A Jam queue is shared, so the song goes straight to Spotify where
-    // everyone in the session can see it.
-    if (app_state.view.authenticated && app_state.view.jam.active && app_state.view.playback.has_device) {
+    // A Jam uses Spotify's queue. Also send a single remote addition directly
+    // when adopting the remote player would bring along an unrelated local list.
+    bool jam = app_state.view.jam.active;
+    bool parked = app_state.up_next_count && !app_queue_controls_locked(&app_state.view.playback);
+
+    if (app_state.view.authenticated && (jam || parked) && app_state.view.playback.has_device) {
         Job job = {.action = ACTION_ENQUEUE,
                    .item = *item,
                    .target = app_state.view.playback,
@@ -97,7 +122,8 @@ bool app_enqueue_item(const CatalogItem *item) {
 
         if (!sent) {
             platform_lock();
-            snprintf(app_state.view.status, sizeof(app_state.view.status), "Could not add to the Jam queue.");
+            snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
+                     jam ? "Could not add to the Jam queue." : "Could not add to the device queue.");
             platform_unlock();
         }
 
@@ -108,6 +134,7 @@ bool app_enqueue_item(const CatalogItem *item) {
     bool ok = app_state.view.authenticated && app_state.up_next_count < UP_NEXT_LIMIT;
 
     if (ok) {
+        app_queue_target_locked(app_state.view.playback.device_id);
         app_state.up_next[app_state.up_next_count++] = *item;
         changed();
     }
@@ -142,9 +169,11 @@ bool app_clear_queue(void) {
     platform_lock();
     Queue *spotify = &app_state.view.queue;
     unsigned shared = spotify->added <= spotify->count ? spotify->added : spotify->count;
-    bool ok = app_state.up_next_count > 0 || shared > 0;
+    bool local = app_state.up_next_count &&
+                 (app_state.view.jam.active || app_queue_controls_locked(&app_state.view.playback));
+    bool ok = local || shared > 0;
 
-    if (app_state.up_next_count) {
+    if (local) {
         app_replace_up_next_locked();
     }
 
@@ -436,11 +465,15 @@ static bool order_next(unsigned *next) {
 // A Jam can still have local songs waiting for the next handover batch.
 // Only show them once Spotify includes them in the shared queue.
 static unsigned local_queue_count(void) {
-    return app_state.view.jam.active ? 0 : app_state.up_next_count;
+    if (app_state.view.jam.active || !app_queue_controls_locked(&app_state.view.playback)) {
+        return 0;
+    }
+
+    return app_state.up_next_count;
 }
 
 static bool spotify_row_shown(const CatalogItem *item) {
-    if (app_state.view.jam.active) {
+    if (app_state.view.jam.active || !app_queue_controls_locked(&app_state.view.playback)) {
         return true;
     }
 
@@ -558,7 +591,8 @@ void app_queue_viewport(unsigned first) {
 
 static bool hand_off(Spotify *spotify, const Playback *target, unsigned session) {
     platform_lock();
-    bool claim = session == app_state.view.session_revision && app_state.up_next_count &&
+    bool claim = session == app_state.view.session_revision && app_queue_controls_locked(target) &&
+                 target->device_id[0] && app_state.up_next_count &&
                  !app_state.handoff_id[0] && !app_state.handoff_inflight;
     CatalogItem item = claim ? app_state.up_next[0] : (CatalogItem){0};
     unsigned generation = app_state.up_next_generation;
@@ -600,7 +634,8 @@ void app_up_next_sync(Spotify *spotify, const Playback *playback, const char *pr
     bool started = strcmp(previous_uri, playback->uri) != 0;
 
     platform_lock();
-    bool current = session == app_state.view.session_revision;
+    bool current = session == app_state.view.session_revision && app_queue_controls_locked(playback) &&
+                   !strcmp(playback->device_id, app_state.view.playback.device_id);
     bool skip = current && started && is_stale(id);
 
     if (skip) {

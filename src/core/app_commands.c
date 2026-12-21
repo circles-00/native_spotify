@@ -76,6 +76,8 @@ void app_optimistic(const Job *job) {
     case ACTION_PREVIOUS:
         break;
     case ACTION_PLAY_ITEM:
+        // Optimistic playback can replace the context before the next sync sees it.
+        app_state.sync.queue_invalidated = true;
         copy_utf8(playback->title, sizeof(playback->title), job->item.title);
         copy_utf8(playback->artist, sizeof(playback->artist), job->item.detail);
         snprintf(playback->artwork, sizeof(playback->artwork), "%s", job->item.artwork);

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,6 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +76,7 @@ internal fun MessagesScreen(
     back: () -> Unit,
     open: (SharedMedia) -> Unit,
 ) {
+    val inboxScroll = rememberLazyListState()
     val active = messages.chat
     val compose = messages.composer
     val inbox = active == null && compose == null
@@ -81,10 +85,15 @@ internal fun MessagesScreen(
         if (active != null && friends.connected) {
             ConversationHeader(messages, active, friends, back)
 
-            if (messages.sharesVisible) {
-                SharesPage(messages, active, profile, friends, open)
-            } else {
-                ConversationScreen(messages, active, open)
+            key(active.id) {
+                val pages = rememberSaveableStateHolder()
+                pages.SaveableStateProvider(messages.sharesVisible) {
+                    if (messages.sharesVisible) {
+                        SharesPage(messages, active, profile, friends, open)
+                    } else {
+                        ConversationScreen(messages, active, open)
+                    }
+                }
             }
             return@Column
         }
@@ -110,7 +119,7 @@ internal fun MessagesScreen(
         when {
             !friends.connected -> Text("Connect Spotify in Settings to use Messages.", Modifier.padding(16.dp))
             compose != null -> RecipientPicker(messages, friends, compose == "Create group")
-            else -> LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+            else -> LazyColumn(state = inboxScroll, contentPadding = PaddingValues(vertical = 12.dp)) {
                 item {
                     MessageAction("Create group", Icons.Outlined.Groups) { messages.open(compose = "Create group") }
                     MessageStatus(messages)

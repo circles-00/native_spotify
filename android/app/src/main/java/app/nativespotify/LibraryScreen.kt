@@ -45,7 +45,15 @@ internal const val LIBRARY_ARTISTS = "artists"
 @Composable
 internal fun LibraryScreen(core: CoreState, section: String, setSection: (String) -> Unit, openLiked: () -> Unit,
                            actions: SongActions, open: (Item) -> Unit, onCreate: () -> Unit) {
-    val state = rememberLazyListState()
+    val playlists = rememberLazyListState()
+    val albums = rememberLazyListState()
+    val artists = rememberLazyListState()
+    val state = when (section) {
+        LIBRARY_ALBUMS -> albums
+        LIBRARY_ARTISTS -> artists
+        else -> playlists
+    }
+
     val options = listOf("Playlists" to 0, "Albums" to 1, "Artists" to 2)
     val selected = when (section) {
         LIBRARY_ALBUMS -> 1
@@ -56,24 +64,31 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
     val list = if (section == LIBRARY_PLAYLISTS) core.playlists else core.list
     val ready = section == LIBRARY_PLAYLISTS || list.kind == wanted
     var libraryQuery by rememberSaveable { mutableStateOf("") }
+    var appliedQuery by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(section) {
         if (section != LIBRARY_PLAYLISTS) {
             searchOpen = false
-            Core.browse(wanted)
+            if (Core.state.value.list.kind != wanted) {
+                Core.browse(wanted)
+            }
         }
     }
 
     LaunchedEffect(libraryQuery, section) {
-        if (section == LIBRARY_PLAYLISTS) {
+        if (section == LIBRARY_PLAYLISTS && libraryQuery != appliedQuery) {
             delay(150)
             Core.libraryFilter(libraryQuery)
+            appliedQuery = libraryQuery
         }
     }
 
-    if (ready) {
-        FollowWindow(state, list, header = if (section == LIBRARY_PLAYLISTS) 1 else 0, library = section == LIBRARY_PLAYLISTS)
+    val library = section == LIBRARY_PLAYLISTS
+    val waiting = waitingForRows(state, list, ready, paged = !library)
+
+    if (ready && !waiting) {
+        FollowWindow(state, list, header = if (library) 1 else 0, library = library)
     }
 
     Column {
@@ -121,6 +136,7 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
                                 searchOpen = false
                                 if (libraryQuery.isNotEmpty()) {
                                     libraryQuery = ""
+                                    appliedQuery = ""
                                     Core.libraryFilter("")
                                 }
                             } else {
@@ -221,6 +237,10 @@ internal fun LibraryScreen(core: CoreState, section: String, setSection: (String
                 }
             }
         }
+        if (waiting) {
+            return@Column
+        }
+
         LoadingLine(!ready || list.loading)
 
         LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {

@@ -6,8 +6,6 @@ import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -40,17 +39,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
-private class Frozen(var state: CoreState)
+internal data class QueueObservation(val watching: Boolean, val refreshOnOpen: Boolean)
+
+internal fun queueObservation(core: CoreState, screen: String, playerOpen: Boolean, playerSubScreen: String): QueueObservation {
+    val open = screen == "Queue" || (playerOpen && playerSubScreen == "Queue")
+    val miniPlayer = core.playback.uri.isNotEmpty()
+
+    return QueueObservation(open || miniPlayer, open && !core.jam.active)
+}
+
+internal fun showingLyrics(screen: String, playerOpen: Boolean, playerSubScreen: String): Boolean =
+    if (playerOpen) playerSubScreen == "Lyrics" else screen == "Lyrics"
 
 @Composable
 internal fun ComponentActivity.Shell(
@@ -61,6 +72,8 @@ internal fun ComponentActivity.Shell(
 ) {
     var tab by rememberSaveable { mutableStateOf("Home") }
     var stacksText by rememberSaveable { mutableStateOf("{}") }
+    val pages = rememberSaveableStateHolder()
+    var nextEntry by rememberSaveable { mutableStateOf(1) }
     val stacks = remember(stacksText) { decodeStacks(stacksText) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(BuildConfig.SEARCH_ALL) }
@@ -87,11 +100,45 @@ internal fun ComponentActivity.Shell(
     fun stack(name: String) = stacks[name].orEmpty()
 
     fun setStack(name: String, entries: List<Destination>) {
+        val previous = stack(name)
+
+        for (index in entries.size until previous.size) {
+            pages.removeState(Nav(name, index + 1, previous[index]).stateKey)
+        }
+
         stacksText = encodeStacks(stacks + (name to entries))
     }
 
     val top = stack(tab).lastOrNull()
     val screen = top?.screen.orEmpty()
+
+    if (!drawerOpen && showingLyrics(screen, playerOpen, playerSubScreen)) {
+        val view = LocalView.current
+
+        DisposableEffect(view) {
+            val previous = view.keepScreenOn
+            view.keepScreenOn = true
+
+            onDispose { view.keepScreenOn = previous }
+        }
+    }
+
+    // The screen and mini player share one native visibility flag. Track changes
+    // already prefetch the panel in the playback worker.
+    val queue = queueObservation(core, screen, playerOpen, playerSubScreen)
+
+    if (queue.watching) {
+        DisposableEffect(core.session) {
+            Core.queueVisible(true)
+            onDispose { Core.queueVisible(false) }
+        }
+    }
+
+    LaunchedEffect(core.session, queue.refreshOnOpen) {
+        if (queue.refreshOnOpen) {
+            Core.action(BuildConfig.ACTION_QUEUE_PANEL)
+        }
+    }
 
     val messages = key(core.session, core.friends.connected, core.authenticated) {
         val scope = rememberCoroutineScope()
@@ -122,7 +169,8 @@ internal fun ComponentActivity.Shell(
 
     fun push(destination: Destination) {
         backNav = false
-        setStack(tab, stack(tab) + destination)
+        setStack(tab, stack(tab) + destination.copy(entry = nextEntry))
+        nextEntry += 1
         destination.replay()
     }
 
@@ -408,22 +456,17 @@ internal fun ComponentActivity.Shell(
             SideEffect { backNav = false }
             val density = LocalDensity.current
 
-            AnimatedContent(Nav(tab, screen, stack(tab).size), Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).graphicsLayer {
+            val target = Nav(tab, stack(tab).size, top)
+            val modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).graphicsLayer {
                 val shrink = 1f - 0.08f * backProgress
                 scaleX = shrink
                 scaleY = shrink
                 translationX = (if (backFromLeft) 1f else -1f) * backProgress * with(density) { 24.dp.toPx() }
                 shape = RoundedCornerShape(28.dp * backProgress)
                 clip = backProgress > 0f
-            }, transitionSpec = { navTransition(initialState, targetState, backNav) }, label = "screen") { nav ->
-                val frozen = remember { Frozen(core) }
+            }
 
-                if (transition.targetState == EnterExitState.Visible) {
-                    frozen.state = core
-                }
-
-                val page = frozen.state
-
+            NavigationPages(target, pages, core, backNav, modifier) { nav, page ->
                 if (nav.screen == "Messages") {
                     MessagesScreen(messages, page.friends, page.profile, ::back) { media ->
                         val item = media.item()
@@ -434,7 +477,10 @@ internal fun ComponentActivity.Shell(
                             else -> openItem(item)
                         }
                     }
-                    return@AnimatedContent
+                    return@NavigationPages
+                }
+                val currentList = remember(nav, page.list.kind, page.list.id) {
+                    nav.destination == null || showing(nav.destination, page.list)
                 }
                 var listMode by rememberSaveable(nav) { mutableStateOf(false) }
 
@@ -496,9 +542,9 @@ internal fun ComponentActivity.Shell(
                             onDisconnectFriends = { confirmFriendsDisconnect = true },
                         )
                         "Profile" -> ProfileScreen(page, actions, ::openItem)
-                        "Artist" -> ArtistScreen(page, actions, ::openItem,
+                        "Artist" -> ArtistScreen(page, actions, ::openItem, currentList,
                             openLikes = { push(Destination("Collection", "likes", it.json)) })
-                        "Collection" -> CollectionScreen(page, actions, ::openItem, onDeleted = ::back)
+                        "Collection" -> CollectionScreen(page, actions, ::openItem, currentList, onDeleted = ::back)
                         else -> when (nav.tab) {
                             "Search" -> SearchScreen(page, query, { query = it }, filter, { filter = it }, actions, ::openItem,
                                 playLink = ::playLink)

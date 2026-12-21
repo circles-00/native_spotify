@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,8 +120,8 @@ internal fun SharesPage(
     friends: FriendsInfo,
     open: (SharedMedia) -> Unit,
 ) {
-    var filter by remember(chat.id) { mutableStateOf<String?>(null) }
-    var recent by remember(chat.id) { mutableStateOf(true) }
+    var filter by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    var recent by rememberSaveable(chat.id) { mutableStateOf(true) }
     val groups = remember(messages.history, filter, recent) { groupedShares(messages.history, filter, recent) }
 
     LazyRow(

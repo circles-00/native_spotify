@@ -66,6 +66,7 @@ internal fun AppDrawer(
 ) {
     val drawerWidth = (LocalConfiguration.current.screenWidthDp.dp * 0.9f).coerceAtMost(384.dp)
     val drawerPx = with(LocalDensity.current) { drawerWidth.toPx() }
+    val drawerScroll = rememberScrollState()
     val drawerScope = rememberCoroutineScope()
     val drawerAnim = remember { Animatable(0f) }
 
@@ -122,7 +123,7 @@ internal fun AppDrawer(
                     }
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(drawerScroll)
                     .padding(top = 12.dp),
             ) {
                 Row(

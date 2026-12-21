@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,7 +91,6 @@ internal fun MiniPlayer(
     subtitle: String,
     image: String,
     nextTrack: Item?,
-    inJam: Boolean,
     playing: Boolean,
     preparing: Boolean,
     liked: Boolean,
@@ -114,17 +112,6 @@ internal fun MiniPlayer(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val current = MiniTrackPreview(uri, title, subtitle, image)
-
-    DisposableEffect(Unit) {
-        Core.queueVisible(true)
-        onDispose { Core.queueVisible(false) }
-    }
-
-    LaunchedEffect(uri, inJam) {
-        if (!inJam && uri.isNotEmpty()) {
-            Core.action(BuildConfig.ACTION_QUEUE)
-        }
-    }
 
     var lastSeen by remember { mutableStateOf<MiniTrackPreview?>(null) }
     var previousPreview by remember { mutableStateOf<MiniTrackPreview?>(null) }
@@ -355,7 +342,6 @@ internal fun MiniPlayerBar(
             },
             image = playback.artwork,
             nextTrack = core.queue.items.firstOrNull(),
-            inJam = core.jam.active,
             playing = playback.playing,
             preparing = core.playbackPreparing,
             liked = playback.liked,

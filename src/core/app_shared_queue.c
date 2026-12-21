@@ -197,10 +197,57 @@ bool app_fetch_queue(Spotify *spotify, Queue *queue, const Job *job) {
     return ok;
 }
 
+bool app_queue_prefetch_locked(const Playback *playback) {
+    PlayerSync *sync = &app_state.sync;
+    const Queue *shown = &app_state.view.queue;
+    const char *id = strrchr(playback->uri, ':');
+    bool normal = !app_state.view.jam.active;
+    bool context_changed = normal && (sync->queue_invalidated ||
+                                      strcmp(app_state.view.playback.context_uri, playback->context_uri));
+
+    if (!id || (!context_changed && !strcmp(sync->prefetched_uri, playback->uri))) {
+        return false;
+    }
+
+    copy_utf8(sync->prefetched_uri, sizeof(sync->prefetched_uri), playback->uri);
+    sync->queue_invalidated = false;
+
+    bool fetch = context_changed || !shown->has_current || strcmp(id + 1, shown->current.id);
+    if (normal) {
+        app_state.queue_track_due_ms = 0;
+    }
+
+    sync->queue_retry_available = normal && fetch;
+    return fetch;
+}
+
 // Right after a queue change Spotify can briefly answer with an empty queue.
 // Keep what is shown and ask again instead of flashing "Your queue is empty".
 bool app_queue_keep_stale_locked(const Queue *fetched, uint64_t now) {
-    const Queue *shown = &app_state.view.queue;
+    const View *view = &app_state.view;
+    const Queue *shown = &view->queue;
+    const char *id = strrchr(view->playback.uri, ':');
+
+    // The local player can advance before the queue endpoint catches up.
+    // Never publish rows for the previous track. Retry once per transition.
+    if (!view->jam.active && !app_state.restored_pending && id) {
+        bool mismatch = fetched->has_current && strcmp(id + 1, fetched->current.id);
+        bool missing = !fetched->has_current && !fetched->count;
+
+        if (app_state.sync.queue_retry_available && (mismatch || missing)) {
+            app_state.sync.queue_retry_available = false;
+            app_state.queue_track_due_ms = now + RETRY_MS;
+            return true;
+        }
+
+        if (mismatch) {
+            return true;
+        }
+
+        app_state.queue_track_due_ms = 0;
+        app_state.sync.queue_retry_available = false;
+    }
+
     bool same_song =
         fetched->has_current && shown->has_current && !strcmp(fetched->current.id, shown->current.id);
     bool recent = changed_ms && now - changed_ms < STALE_EMPTY_MS;

@@ -229,7 +229,7 @@ internal fun SearchScreen(core: CoreState, query: String, setQuery: (String) -> 
     val current = list.kind == BuildConfig.BROWSE_SEARCH && list.query == trimmed && list.searchFilter == filter
     val loading = trimmed.isNotEmpty() && link == null && (!current || (list.loading && !list.loaded))
 
-    LaunchedEffect(trimmed, filter) {
+    LaunchedEffect(trimmed, filter, current) {
         if (trimmed.isEmpty() || link != null || current) {
             return@LaunchedEffect
         }
@@ -315,6 +315,11 @@ private fun AllResults(core: CoreState, current: Boolean, loading: Boolean, play
                        actions: SongActions) {
     val list = core.list
     val state: LazyListState = rememberLazyListState()
+
+    if (waitingForRows(state, list, current, paged = false)) {
+        return
+    }
+
     val songs = if (current && list.first == 0) list.rows.take(4) else emptyList()
     val top = if (current) core.searchTop ?: list.row(0) else null
     val empty = current && !loading && list.count == 0 && core.searchArtists.isEmpty() && core.searchAlbums.isEmpty() &&
@@ -362,6 +367,10 @@ private fun AllResults(core: CoreState, current: Boolean, loading: Boolean, play
 private fun SongResults(list: ListState, current: Boolean, loading: Boolean, playSong: (Item) -> Unit, actions: SongActions) {
     val state = rememberLazyListState()
 
+    if (waitingForRows(state, list, current)) {
+        return
+    }
+
     if (current) {
         FollowWindow(state, list, header = 0)
     }
@@ -387,6 +396,10 @@ private fun SongResults(list: ListState, current: Boolean, loading: Boolean, pla
 @Composable
 private fun GridResults(list: ListState, current: Boolean, loading: Boolean, artist: Boolean, select: (Item) -> Unit) {
     val state = rememberLazyGridState()
+
+    if (waitingForRows(state, list, current)) {
+        return
+    }
 
     if (current) {
         FollowGrid(state, list)

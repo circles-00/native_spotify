@@ -252,6 +252,7 @@ void app_run_player(Spotify *spotify, const Job *job) {
             platform_lock();
 
             if (job->session == app_state.view.session_revision) {
+                app_queue_target_locked(target.device_id);
                 app_state.restored_pending = false;
                 app_save_playback_locked(true);
             }
@@ -266,7 +267,10 @@ void app_run_player(Spotify *spotify, const Job *job) {
 
         if (accepted) {
             platform_lock();
-            app_state.view.remote_selected = strcmp(job->device.id, app_state.view.engine_device_id) != 0;
+            if (job->session == app_state.view.session_revision) {
+                app_queue_target_locked(job->device.id);
+                app_state.view.remote_selected = strcmp(job->device.id, app_state.view.engine_device_id) != 0;
+            }
             app_state.next_devices_ms = 0;
             platform_unlock();
         }
@@ -331,10 +335,11 @@ void app_run_player(Spotify *spotify, const Job *job) {
                                 !strcmp(app_state.view.playback.uri + 14, app_state.search_radio_seed.id) &&
                                 worker_claim_radio_locked(app_state.view.playback.uri, job->session, false);
             CatalogItem seed = app_state.search_radio_seed;
+            unsigned generation = app_state.up_next_generation;
             platform_unlock();
 
             if (should_queue) {
-                worker_queue_search_radio(spotify, &seed, job->session);
+                worker_queue_search_radio(spotify, &seed, job->session, generation);
             }
         }
         break;
@@ -358,11 +363,17 @@ void app_run_player(Spotify *spotify, const Job *job) {
 
         platform_lock();
 
+        bool refresh = job->session == app_state.view.session_revision && !app_state.view.jam.active;
+
         if (accepted && job->session == app_state.view.session_revision && app_state.view.jam.active) {
             app_queue_expect_push_locked();
         }
 
         platform_unlock();
+
+        if (refresh) {
+            app_submit((Job){.action = ACTION_QUEUE_PANEL, .session = job->session});
+        }
         break;
     case ACTION_RADIO:
         accepted = spotify_play_radio(spotify, &target, &job->item, true);

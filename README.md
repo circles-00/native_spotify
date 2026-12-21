@@ -59,10 +59,11 @@ Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **wit
 | Feature | What you get |
 | --- | --- |
 | **Native desktop** | Win32/GDI on Windows, Wayland (X11 fallback) + Cairo/Pango on Linux. Media keys, HiDPI scaling, zoom, detachable mini player. |
-| **Android** | Jetpack Compose with in-app audio, MediaSession controls, Now Playing and Sleep Timer. |
+| **Android** | Jetpack Compose with in-app audio, MediaSession controls, Now Playing and Sleep Timer. Full-screen lyrics keep the display awake. |
 | **Discovery & Mixtapes** | Discover Weekly, Release Radar, Daily Mixes, Song Radio and a **Mixtape Builder** with presets and playlist export. |
 | **Lyrics & Credits** | Live-synced lyrics via [LRCLIB](https://lrclib.net/) and **Song Credits**. |
-| **Library** | Search, playlist editing, queue management and Spotify Connect device switching. |
+| **Library** | Search, playlist editing and Spotify Connect device switching. Android remembers your scroll position when you go back. |
+| **Queue** | Watching another device through Spotify Connect keeps this app’s pending songs on this device. The Android mini player follows updates even after you close Queue. |
 | **Listening Activity** | Live Friend Activity with one-click playback. |
 | **Jam** *(experimental)* | Host a Jam, invite by link or QR code, and see who queued each song. |
 | **Messages** *(experimental)* | Spotify conversations, shares and song previews. |

@@ -22,7 +22,9 @@ void worker_run_messages(const Job *job);
 void worker_run_chat(const Job *job);
 void worker_run_credits(const Job *job);
 Playback worker_engine_target(void);
-bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session);
+bool worker_radio_fallback_locked(const Playback *playback);
+bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session,
+                               unsigned generation);
 bool worker_claim_radio_locked(const char *uri, unsigned session, bool need_empty);
 bool worker_finish_radio_locked(const CatalogItem *seed, const CatalogItem *tracks, unsigned count,
                                 unsigned session, unsigned generation);

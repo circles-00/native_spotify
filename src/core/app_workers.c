@@ -344,16 +344,11 @@ void worker_run_sync(Spotify *spotify, const Job *job) {
             playback.position_ms = prev.position_ms;
         }
 
-        const char *id = strrchr(playback.uri, ':');
-        if (id && strcmp(app_state.sync.prefetched_uri, playback.uri)) {
-            copy_utf8(app_state.sync.prefetched_uri, sizeof(app_state.sync.prefetched_uri), playback.uri);
-            fetch_upcoming =
-                !app_state.view.queue.has_current || strcmp(id + 1, app_state.view.queue.current.id);
+        fetch_upcoming = app_queue_prefetch_locked(&playback);
 
-            if (fetch_upcoming && app_state.view.jam.active && app_queue_live_locked()) {
-                app_state.queue_track_due_ms = now + 1200;
-                fetch_upcoming = false;
-            }
+        if (fetch_upcoming && app_state.view.jam.active && app_queue_live_locked()) {
+            app_state.queue_track_due_ms = now + 1200;
+            fetch_upcoming = false;
         }
 
         app_state.view.playback = playback;
@@ -391,8 +386,8 @@ void worker_run_sync(Spotify *spotify, const Job *job) {
                          playback.duration_ms - playback.position_ms < 20000);
         check_radio = app_state.view.settings.search_radio && playback.playing &&
                       playback.repeat == REPEAT_OFF && !strncmp(playback.uri, "spotify:track:", 14) &&
-                      strcmp(playback.uri, app_state.radio_guarded_uri) != 0 && (seed_match || near_end) &&
-                      !app_state.up_next_count;
+                      strcmp(playback.uri, app_state.radio_guarded_uri) != 0 && !app_state.up_next_count &&
+                      (seed_match || (near_end && worker_radio_fallback_locked(&playback)));
         radio_seed = seed_match;
     }
 

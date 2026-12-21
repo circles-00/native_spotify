@@ -83,6 +83,10 @@ internal fun HomeCategory(
     }
 
     if (kind != null) {
+        if (waitingForRows(state, list, current = true)) {
+            return
+        }
+
         LaunchedEffect(state, kind) {
             snapshotFlow { state.firstVisibleItemIndex }.collect { Core.viewport(it) }
         }

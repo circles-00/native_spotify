@@ -200,11 +200,6 @@ internal fun QueueScreen(core: CoreState, actions: SongActions) {
     val jam = core.jam.takeIf { it.active && core.canJam }
     var jamOpen by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        Core.queueVisible(true)
-        onDispose { Core.queueVisible(false) }
-    }
-
     LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         val source = playingFrom(core)
 

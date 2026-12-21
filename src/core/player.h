@@ -88,6 +88,8 @@ typedef struct {
     char expected_uri[sizeof(((Playback *)0)->uri)];
     unsigned restart_from_ms;
     char prefetched_uri[sizeof(((Playback *)0)->uri)];
+    bool queue_invalidated;
+    bool queue_retry_available;
 } PlayerSync;
 
 void player_sync_requested(PlayerSync *sync, uint64_t now_ms);

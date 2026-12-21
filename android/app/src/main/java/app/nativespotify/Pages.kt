@@ -54,7 +54,9 @@ internal class SongActions(val play: (Item) -> Unit, val more: (Item) -> Unit)
 internal fun FollowWindow(state: LazyListState, list: ListState, header: Int, library: Boolean = false) {
     val current by rememberUpdatedState(list)
 
-    LaunchedEffect(state, header, library) {
+    // Applying a library filter resets the native window even if Compose
+    // remains on the same row.
+    LaunchedEffect(state, header, library, if (library) list.revision else 0) {
         snapshotFlow { (state.firstVisibleItemIndex - header).coerceAtLeast(0) }.distinctUntilChanged().collect { first ->
             if (library) Core.libraryViewport(first) else Core.viewport(first)
         }
@@ -177,9 +179,20 @@ private val discography = listOf("All" to 0, "Albums" to 1, "Singles and EPs" to
 private val groups = listOf("", "album", "single")
 
 @Composable
-internal fun ArtistScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit, openLikes: (Item) -> Unit) {
+internal fun ArtistScreen(
+    core: CoreState,
+    actions: SongActions,
+    open: (Item) -> Unit,
+    currentList: Boolean,
+    openLikes: (Item) -> Unit,
+) {
     val state = rememberLazyListState()
     val list = core.list
+
+    if (waitingForRows(state, list, currentList)) {
+        return
+    }
+
     val artist = core.details.item
     var expanded by rememberSaveable { mutableStateOf(false) }
     val group = groups.indexOf(list.query).coerceAtLeast(0)
@@ -246,6 +259,12 @@ internal fun ProfileScreen(core: CoreState, actions: SongActions, open: (Item) -
     val state = rememberLazyListState()
     val profile = core.profile
     val list = core.list
+    val current = list.kind == BuildConfig.BROWSE_PROFILE_PLAYLISTS
+
+    if (waitingForRows(state, list, current)) {
+        return
+    }
+
     FollowWindow(state, list, header = 2)
 
     LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {

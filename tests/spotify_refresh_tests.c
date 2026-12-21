@@ -75,6 +75,59 @@ static void test_queue_wakeups(void) {
     platform_unlock();
 }
 
+static void test_normal_queue_refresh(void) {
+    static Queue response;
+    View *view = &app_state.view;
+    Playback playback = {.uri = "spotify:track:a", .context_uri = "spotify:playlist:first"};
+
+    platform_lock();
+    CHECK(app_queue_prefetch_locked(&playback));
+    view->playback = playback;
+    CHECK(!app_queue_prefetch_locked(&playback));
+
+    view->queue.has_current = true;
+    view->queue.current = (CatalogItem){.id = "a"};
+    copy_utf8(playback.context_uri, sizeof(playback.context_uri), "spotify:playlist:second");
+    CHECK(app_queue_prefetch_locked(&playback));
+    view->playback = playback;
+    CHECK(!app_queue_prefetch_locked(&playback));
+
+    copy_utf8(playback.uri, sizeof(playback.uri), "spotify:track:b");
+    CHECK(app_queue_prefetch_locked(&playback));
+    view->playback = playback;
+    response.has_current = true;
+    response.current = view->queue.current;
+    response.count = 1;
+    CHECK(app_queue_keep_stale_locked(&response, 1000));
+
+    uint64_t deadline = UINT64_MAX;
+    bool pushed = false;
+    CHECK(!app_shared_queue_due_locked(1000, &deadline, &pushed));
+    CHECK(deadline > 1000 && deadline < 5000);
+    CHECK(app_shared_queue_due_locked(deadline, &deadline, &pushed) && !pushed);
+    CHECK(app_queue_keep_stale_locked(&response, deadline));
+    CHECK(!app_shared_queue_due_locked(10000, &deadline, &pushed));
+
+    response.current = (CatalogItem){.id = "b"};
+    CHECK(!app_queue_keep_stale_locked(&response, 10001));
+
+    // A fresh result before the retry deadline cancels the extra request.
+    copy_utf8(playback.uri, sizeof(playback.uri), "spotify:track:c");
+    CHECK(app_queue_prefetch_locked(&playback));
+    view->playback = playback;
+    response = (Queue){0};
+    CHECK(app_queue_keep_stale_locked(&response, 11000));
+    response.has_current = true;
+    response.current = (CatalogItem){.id = "c"};
+    CHECK(!app_queue_keep_stale_locked(&response, 11100));
+    CHECK(!app_shared_queue_due_locked(15000, &deadline, &pushed));
+
+    view->playback = (Playback){0};
+    view->queue = (Queue){0};
+    app_state.sync = (PlayerSync){0};
+    platform_unlock();
+}
+
 static void test_queue_submission(void) {
     // Paused workers capture real tick submissions without touching the network.
     static Job jobs[LANE_COUNT][4];
@@ -107,6 +160,12 @@ static void test_queue_submission(void) {
     content->count = 0;
     app_tick(true);
     CHECK(!worker_queued_action(content, ACTION_QUEUE));
+
+    view->jam.active = false;
+    view->list.request.kind = BROWSE_PLAYLIST_TRACKS;
+    app_action(ACTION_QUEUE_PANEL);
+    CHECK(worker_queued_action(content, ACTION_QUEUE_PANEL));
+    CHECK(view->list.request.kind == BROWSE_PLAYLIST_TRACKS && view->list.loaded);
 
     for (unsigned i = 0; i < LANE_COUNT; ++i) {
         app_state.workers[i] = (Worker){0};
@@ -164,6 +223,7 @@ static void test_connect_order(void) {
 int main(void) {
     test_shared_cooldowns();
     test_queue_wakeups();
+    test_normal_queue_refresh();
     test_queue_submission();
     test_connect_order();
     return 0;

@@ -66,9 +66,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class Nav(val tab: String, val screen: String, val depth: Int = 0)
+internal data class Nav(val tab: String, val depth: Int, val destination: Destination?) {
+    val screen get() = destination?.screen.orEmpty()
+    val stateKey get() = "$tab:$depth:${destination?.entry ?: 0}"
+}
 
-internal data class Destination(val screen: String, val request: String = "", val item: String = "") {
+internal data class Destination(val screen: String, val request: String = "", val item: String = "", val entry: Int = 0) {
     fun replay() {
         val target = itemFromJson(item)
 
@@ -82,7 +85,9 @@ internal data class Destination(val screen: String, val request: String = "", va
 }
 
 internal fun encodeStacks(stacks: Map<String, List<Destination>>): String = JSONObject(stacks.mapValues { (_, stack) ->
-    JSONArray(stack.map { JSONObject().put("screen", it.screen).put("request", it.request).put("item", it.item) })
+    JSONArray(stack.map {
+        JSONObject().put("screen", it.screen).put("request", it.request).put("item", it.item).put("entry", it.entry)
+    })
 }).toString()
 
 internal fun decodeStacks(text: String): Map<String, List<Destination>> = runCatching {
@@ -91,7 +96,7 @@ internal fun decodeStacks(text: String): Map<String, List<Destination>> = runCat
         val array = root.getJSONArray(tab)
         (0 until array.length()).map { index ->
             val entry = array.getJSONObject(index)
-            Destination(entry.getString("screen"), entry.optString("request"), entry.optString("item"))
+            Destination(entry.getString("screen"), entry.optString("request"), entry.optString("item"), entry.optInt("entry"))
         }
     }
 }.getOrDefault(emptyMap())

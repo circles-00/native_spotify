@@ -96,6 +96,103 @@ static void test_jam_guest_permissions(void) {
     app_state.view.authenticated = false;
 }
 
+static void test_passive_connect_keeps_local_queue_on_its_player(void) {
+    static Queue shown;
+    View *view = &app_state.view;
+    CatalogItem pending = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij01", .playable = true};
+    Playback desktop = {.has_device = true, .device_id = "desktop"};
+    Playback phone = {.has_device = true, .device_id = "phone", .uri = "spotify:track:0123456789abcdefghij99"};
+
+    platform_lock();
+    copy_utf8(view->engine_device_id, sizeof(view->engine_device_id), desktop.device_id);
+    app_queue_target_locked("");
+    app_state.up_next[0] = pending;
+    app_state.up_next_count = 1;
+    view->queue.count = 1;
+    view->queue.items[0] = (CatalogItem){.id = "playlist-next"};
+    view->playback = phone;
+
+    CHECK(!app_queue_controls_locked(&phone));
+    CHECK(!worker_radio_fallback_locked(&phone));
+    app_compose_queue_locked(&view->queue, &shown, 0);
+    CHECK(!shown.queued && shown.count == 1 && !strcmp(shown.items[0].id, "playlist-next"));
+    CHECK(app_state.up_next_count == 1);
+
+    Job submitted = {0};
+    app_state.workers[LANE_PLAYER] = (Worker){.running = true, .jobs = &submitted, .capacity = 1};
+    view->authenticated = true;
+    platform_unlock();
+
+    CHECK(!app_clear_queue());
+    CatalogItem addition = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij02", .playable = true};
+    CHECK(app_enqueue_item(&addition));
+    CHECK(submitted.action == ACTION_ENQUEUE && !strcmp(submitted.item.id, addition.id));
+    CHECK(!strcmp(submitted.target.device_id, phone.device_id));
+
+    platform_lock();
+    CHECK(app_state.up_next_count == 1 && !app_queue_controls_locked(&phone));
+    app_state.workers[LANE_PLAYER] = (Worker){0};
+    view->authenticated = false;
+    view->playback = desktop;
+    CHECK(app_queue_controls_locked(&desktop));
+    app_compose_queue_locked(&view->queue, &shown, 0);
+    CHECK(shown.queued == 1 && !strcmp(shown.items[0].id, pending.id));
+
+    app_queue_target_locked(phone.device_id);
+    CHECK(app_queue_controls_locked(&phone));
+    app_queue_target_locked(desktop.device_id);
+    CHECK(!app_queue_controls_locked(&phone));
+
+    app_state.up_next_count = 0;
+    view->engine_device_id[0] = 0;
+    view->playback = (Playback){0};
+    view->queue = (Queue){0};
+    platform_unlock();
+}
+
+static void test_optimistic_playlist_refresh(void) {
+    platform_lock();
+    View *view = &app_state.view;
+    view->playback = (Playback){.uri = "spotify:track:a", .context_uri = "spotify:playlist:first"};
+    view->queue.has_current = true;
+    view->queue.current = (CatalogItem){.id = "a"};
+    copy_utf8(app_state.sync.prefetched_uri, sizeof(app_state.sync.prefetched_uri), view->playback.uri);
+
+    Job play = {.action = ACTION_PLAY_ITEM, .item = {.kind = ITEM_PLAYLIST, .id = "4uLU6hMCjMI75M1A2tKUQC"}};
+    app_optimistic(&play);
+    CHECK(app_queue_prefetch_locked(&view->playback));
+    CHECK(!app_queue_prefetch_locked(&view->playback));
+
+    view->playback = (Playback){0};
+    view->queue = (Queue){0};
+    app_state.sync = (PlayerSync){0};
+    platform_unlock();
+}
+
+static void test_normal_enqueue_updates_snapshot(void) {
+    static View snapshot;
+    CatalogItem song = {.kind = ITEM_TRACK, .id = "4uLU6hMCjMI75M1A2tKUQC", .playable = true};
+    Queue *remote = &app_state.view.queue;
+
+    app_state.view.authenticated = true;
+    remote->items[0] = (CatalogItem){.id = "next"};
+    remote->count = 1;
+
+    CHECK(app_enqueue_item(&song));
+    app_snapshot_into(&snapshot);
+    CHECK(snapshot.queue.queued == 1 && snapshot.queue.count == 2);
+    CHECK(!strcmp(snapshot.queue.items[0].id, song.id));
+    CHECK(!strcmp(snapshot.queue.items[1].id, "next"));
+
+    CHECK(app_dequeue(song.id));
+    app_snapshot_into(&snapshot);
+    CHECK(snapshot.queue.queued == 0 && snapshot.queue.count == 1);
+    CHECK(!strcmp(snapshot.queue.items[0].id, "next"));
+
+    *remote = (Queue){0};
+    app_state.view.authenticated = false;
+}
+
 static void test_jam_enqueue_goes_to_shared_queue(void) {
     Job queued = {0};
     Worker paused = {.running = true, .jobs = &queued, .capacity = 1};
@@ -467,6 +564,36 @@ static void test_missing_session(void) {
     CHECK(!strcmp(spotify.message, "Connect your Spotify account first."));
 }
 
+static void test_playlist_end_does_not_insert_radio(void) {
+    Playback track = {.playing = true,
+                      .uri = "spotify:track:0123456789abcdefghij99",
+                      .context_uri = "spotify:playlist:0123456789abcdefghij01",
+                      .position_known = true,
+                      .duration_ms = 180000,
+                      .position_ms = 170000};
+
+    platform_lock();
+    CHECK(!worker_radio_fallback_locked(&track));
+    track.shuffle = true;
+    CHECK(!worker_radio_fallback_locked(&track));
+
+    track.context_uri[0] = 0;
+    CatalogItem song = {.kind = ITEM_TRACK, .playable = true, .id = "0123456789abcdefghij99"};
+    app_capture_play_order_items_locked(&song, 1);
+    CHECK(!worker_radio_fallback_locked(&track));
+    app_capture_play_order_items_locked(NULL, 0);
+
+    Queue *queue = &app_state.view.queue;
+    queue->has_current = true;
+    queue->current = song;
+    queue->count = 1;
+    CHECK(!worker_radio_fallback_locked(&track));
+
+    *queue = (Queue){0};
+    CHECK(worker_radio_fallback_locked(&track));
+    platform_unlock();
+}
+
 static void test_search_radio_ignores_autoplay_queue(void) {
     Spotify spotify = {0};
     Playback playback = {.playing = true, .uri = "spotify:track:0123456789abcdefghij99"};
@@ -474,13 +601,23 @@ static void test_search_radio_ignores_autoplay_queue(void) {
     app_state.radio_guarded_uri[0] = 0;
     app_state.up_next_count = 0;
 
+    app_state.view.playback = playback;
     worker_playback_followup(&spotify, &playback, FOLLOW_RADIO, session);
+    CHECK(!app_state.radio_guarded_uri[0]);
+
+    // A late followup from search must not take over a new playlist.
+    app_state.search_radio_seed = (CatalogItem){0};
+    worker_playback_followup(&spotify, &playback, FOLLOW_RADIO | FOLLOW_SEED, session);
+    CHECK(!app_state.radio_guarded_uri[0]);
+    app_state.search_radio_seed = (CatalogItem){.kind = ITEM_TRACK, .id = "0123456789abcdefghij99"};
     CHECK(!app_state.radio_guarded_uri[0]);
 
     worker_playback_followup(&spotify, &playback, FOLLOW_RADIO | FOLLOW_SEED, session);
     CHECK(!strcmp(app_state.radio_guarded_uri, playback.uri));
 
     CHECK(!worker_claim_radio_locked(playback.uri, session, true));
+    app_state.search_radio_seed = (CatalogItem){0};
+    app_state.view.playback = (Playback){0};
     app_state.radio_guarded_uri[0] = 0;
 }
 
@@ -526,10 +663,14 @@ int main(void) {
     test_jam_guest_removal();
     test_pause_and_resume();
     test_missing_session();
+    test_playlist_end_does_not_insert_radio();
     test_search_radio_ignores_autoplay_queue();
     test_search_radio_appends_after_current_song();
     test_playback_responses();
     test_failed_submission_preserves_other_seeks();
+    test_passive_connect_keeps_local_queue_on_its_player();
+    test_normal_enqueue_updates_snapshot();
+    test_optimistic_playlist_refresh();
 
     return 0;
 }

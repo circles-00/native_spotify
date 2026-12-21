@@ -54,6 +54,7 @@ void app_reset_session(void) {
     devices_reset(&app_state.view.devices);
     ++app_state.view.devices_revision;
     memset(&app_state.view.queue, 0, sizeof(app_state.view.queue));
+    app_queue_target_locked("");
     app_state.up_next_count = 0;
     ++app_state.up_next_generation;
 

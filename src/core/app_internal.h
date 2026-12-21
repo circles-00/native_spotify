@@ -254,6 +254,8 @@ void app_sort_playlists_locked(CatalogItem *items, unsigned count);
 void app_save_playback_locked(bool force);
 void app_sync_startup_intro_locked(void);
 
+void app_queue_target_locked(const char *id);
+bool app_queue_controls_locked(const Playback *playback);
 void app_replace_up_next_locked(void);
 void app_explicit_play_locked(const char *id);
 void app_append_up_next_locked(const CatalogItem *items, unsigned count);
@@ -298,6 +300,7 @@ bool app_queue_poll_locked(uint64_t now, bool playback_due, bool live, bool chan
 bool app_fetch_queue(Spotify *spotify, Queue *queue, const Job *job);
 bool app_queue_from_push_locked(Queue *queue, yyjson_val *root);
 void app_jam_connect_locked(const char *playing, yyjson_val *next);
+bool app_queue_prefetch_locked(const Playback *playback);
 bool app_queue_keep_stale_locked(const Queue *fetched, uint64_t now);
 void app_queue_expect_push_locked(void);
 bool app_shared_queue_due_locked(uint64_t now, uint64_t *deadline, bool *pushed);

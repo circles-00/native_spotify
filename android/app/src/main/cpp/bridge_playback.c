@@ -143,7 +143,7 @@ JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_action(JNIEnv *env, job
     (void)self;
     bool allowed = action == ACTION_PREVIOUS || action == ACTION_PLAY || action == ACTION_PAUSE ||
                    action == ACTION_NEXT || action == ACTION_SHUFFLE || action == ACTION_REPEAT ||
-                   action == ACTION_TOGGLE_PLAYBACK;
+                   action == ACTION_TOGGLE_PLAYBACK || action == ACTION_QUEUE_PANEL;
 
     if (allowed) {
         app_action((Action)action);

@@ -44,16 +44,17 @@ bool worker_finish_radio_locked(const CatalogItem *seed, const CatalogItem *trac
     return count > 0;
 }
 
-bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session) {
-    platform_lock();
-    unsigned generation = app_state.up_next_generation;
-    platform_unlock();
-
+bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsigned session,
+                               unsigned generation) {
     CatalogItem *tracks = malloc(SONG_RADIO_LIMIT * sizeof(*tracks));
     unsigned count = tracks ? spotify_radio_tracks(spotify, seed, tracks, SONG_RADIO_LIMIT) : 0;
 
     platform_lock();
-    bool queued = worker_finish_radio_locked(seed, tracks, count, session, generation);
+    const Playback *current = &app_state.view.playback;
+    bool same_song = !strncmp(current->uri, "spotify:track:", 14) && !strcmp(current->uri + 14, seed->id);
+    bool search = !strcmp(seed->id, app_state.search_radio_seed.id);
+    bool queued = same_song && (search || worker_radio_fallback_locked(current)) &&
+                  worker_finish_radio_locked(seed, tracks, count, session, generation);
     platform_unlock();
 
     free(tracks);
@@ -74,6 +75,20 @@ void worker_apply_restored_controls(Spotify *spotify, const Playback *target) {
     spotify_options(spotify, target, false, (unsigned)target->repeat);
 }
 
+// A temporarily empty Web API queue cannot establish that a playlist has
+// ended. The SDK can also omit the context while the app still knows the order.
+bool worker_radio_fallback_locked(const Playback *playback) {
+    if (!app_queue_controls_locked(playback) || playback->context_uri[0] || app_state.play_order_count ||
+        app_state.view.jam.active) {
+        return false;
+    }
+
+    const Queue *shown = &app_state.view.queue;
+    bool known = shown->has_current && shown->count && !strncmp(playback->uri, "spotify:track:", 14) &&
+                 !strcmp(playback->uri + 14, shown->current.id);
+    return !known;
+}
+
 void worker_playback_followup(Spotify *spotify, const Playback *playback, unsigned flags, unsigned session) {
     app_up_next_sync(spotify, playback, flags & FOLLOW_TRACK_START ? "" : playback->uri, session);
 
@@ -81,27 +96,25 @@ void worker_playback_followup(Spotify *spotify, const Playback *playback, unsign
         return;
     }
 
-    if (!(flags & FOLLOW_SEED)) {
-        platform_lock();
-        const Queue *shown = &app_state.view.queue;
-        bool upcoming_known = app_queue_live_locked() && shown->has_current && shown->count &&
-                              !strncmp(playback->uri, "spotify:track:", 14) &&
-                              !strcmp(playback->uri + 14, shown->current.id);
-        platform_unlock();
+    bool search = (flags & FOLLOW_SEED) != 0;
 
-        if (upcoming_known) {
-            return;
-        }
-
+    if (!search) {
         Queue upcoming = {0};
 
-        if (!spotify_queue(spotify, &upcoming) || upcoming.count) {
+        if (!spotify_queue(spotify, &upcoming) || upcoming.received || !upcoming.has_current ||
+            strncmp(playback->uri, "spotify:track:", 14) || strcmp(playback->uri + 14, upcoming.current.id)) {
             return;
         }
     }
 
     platform_lock();
-    bool claimed = worker_claim_radio_locked(playback->uri, session, true);
+    const Playback *current = &app_state.view.playback;
+    unsigned generation = app_state.up_next_generation;
+    bool eligible = search ? !strncmp(current->uri, "spotify:track:", 14) &&
+                                 !strcmp(current->uri + 14, app_state.search_radio_seed.id)
+                           : worker_radio_fallback_locked(current);
+    bool claimed = eligible && !strcmp(current->uri, playback->uri) &&
+                   worker_claim_radio_locked(playback->uri, session, true);
     platform_unlock();
 
     if (!claimed) {
@@ -113,7 +126,7 @@ void worker_playback_followup(Spotify *spotify, const Playback *playback, unsign
     copy_utf8(seed.title, sizeof(seed.title), playback->title);
     copy_utf8(seed.detail, sizeof(seed.detail), playback->artist);
 
-    if (worker_queue_search_radio(spotify, &seed, session)) {
+    if (worker_queue_search_radio(spotify, &seed, session, generation)) {
         app_up_next_sync(spotify, playback, playback->uri, session);
     }
 }

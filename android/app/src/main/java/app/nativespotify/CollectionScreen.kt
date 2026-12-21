@@ -165,9 +165,20 @@ private fun FilterSortBar(list: ListState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CollectionScreen(core: CoreState, actions: SongActions, open: (Item) -> Unit, onDeleted: () -> Unit = {}) {
+internal fun CollectionScreen(
+    core: CoreState,
+    actions: SongActions,
+    open: (Item) -> Unit,
+    currentList: Boolean,
+    onDeleted: () -> Unit = {},
+) {
     val state = rememberLazyListState()
     val list = core.list
+
+    if (waitingForRows(state, list, currentList)) {
+        return
+    }
+
     val details = core.details
     val album = list.kind == BuildConfig.BROWSE_ALBUM_TRACKS
     val playlist = list.kind == BuildConfig.BROWSE_PLAYLIST_TRACKS
