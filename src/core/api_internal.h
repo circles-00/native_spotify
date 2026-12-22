@@ -12,6 +12,8 @@ bool api_request_url(Spotify *spotify, const char *url, HttpResponse *response);
 bool api_request(Spotify *spotify, const char *method, const char *url, const char *body, bool form,
                  HttpResponse *response);
 
+bool top_items_parse(const char *json, ItemKind kind, CatalogItem *out, unsigned limit, unsigned *count);
+
 // NOTE: Web API forms of spotify_browse, spotify_tracks_page and spotify_playlist_snapshot. Only
 // the Web API playlist source and non-playlist requests call them directly.
 bool api_web_browse(Spotify *spotify, const BrowseRequest *request, BrowsePage *page);

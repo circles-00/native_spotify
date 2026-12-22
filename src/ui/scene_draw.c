@@ -11,6 +11,9 @@
 #include "search_scene.h"
 #include "settings_scene.h"
 #include "builder_scene.h"
+#include "profile_people_scene.h"
+#include "profile_scene.h"
+#include "profile_top_scene.h"
 
 #include <stdio.h>
 
@@ -64,6 +67,8 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
 
     artwork_begin_frame(priority_art, priority_count);
     artwork_pin(view->profile.artwork);
+    artwork_retain(view->profile.artwork);
+    artwork_retain(view->viewed_profile.artwork);
 
     if (scene->credits_open) {
         artwork_pin(view->credits.track_artwork);
@@ -74,16 +79,20 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
     }
 
     if (!scene->home) {
-        if (collection_page(scene->section)) {
+        if (profile_people_page(scene->section)) {
+            profile_people_scene_pin(scene, view);
+        } else if (profile_page(scene->section)) {
+            profile_scene_pin(scene, view);
+        } else if (profile_top_page(scene->section)) {
+            profile_top_scene_pin(scene, view);
+        } else if (collection_page(scene->section)) {
             artwork_pin(view->details.item.artwork);
             artwork_pin(view->details.artist.artwork);
+            artwork_retain(view->details.item.artwork);
+            artwork_retain(view->details.artist.artwork);
 
             for (unsigned i = 0; i < view->details.popular_count; ++i) {
                 artwork_pin(view->details.popular[i].artwork);
-            }
-
-            if (scene->section == BROWSE_PROFILE_PLAYLISTS) {
-                artwork_pin(view->viewed_profile.artwork);
             }
         } else if (scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS &&
                    scene->section != BROWSE_MIX_BUILDER) {
@@ -222,8 +231,20 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         search_scene_draw(scene, view, canvas);
     }
 
-    if (!scene->home && collection_page(scene->section)) {
+    if (!scene->home && collection_page(scene->section) && !profile_page(scene->section)) {
         collection_scene_draw(scene, view, canvas);
+    }
+
+    if (!scene->home && profile_people_page(scene->section)) {
+        profile_people_scene_draw(scene, view, canvas);
+    }
+
+    if (!scene->home && profile_page(scene->section)) {
+        profile_scene_draw(scene, view, canvas);
+    }
+
+    if (!scene->home && profile_top_page(scene->section)) {
+        profile_top_scene_draw(scene, view, canvas);
     }
 
     if (!scene->home && scene->section == BROWSE_SETTINGS) {
@@ -235,7 +256,9 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     if (!scene->home && scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS &&
-        scene->section != BROWSE_MIX_BUILDER && !collection_page(scene->section)) {
+        scene->section != BROWSE_MIX_BUILDER && !collection_page(scene->section) &&
+        !profile_people_page(scene->section) && !profile_page(scene->section) &&
+        !profile_top_page(scene->section)) {
         scene_draw_content(scene, view, canvas);
     }
 

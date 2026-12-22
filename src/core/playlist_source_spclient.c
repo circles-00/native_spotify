@@ -18,10 +18,77 @@
 typedef struct {
     CatalogItem *items;
     unsigned count;
+    char account[64];
     uint64_t fetched_ms;
 } Rootlist;
 
+#define PROFILE_PLAYLIST_SLOTS 4
+
+typedef struct {
+    CatalogItem *items;
+    unsigned count;
+    char user[64];
+    uint64_t fetched_ms;
+} ProfilePlaylists;
+
 static Rootlist rootlist;
+static ProfilePlaylists profile_lists[PROFILE_PLAYLIST_SLOTS];
+
+static ProfilePlaylists *find_profile_playlists_locked(const char *user) {
+    for (unsigned i = 0; i < PROFILE_PLAYLIST_SLOTS; ++i) {
+        if (profile_lists[i].items && !strcmp(profile_lists[i].user, user)) {
+            return &profile_lists[i];
+        }
+    }
+
+    return NULL;
+}
+
+static bool refresh_profile_playlists(Spotify *spotify, const char *user) {
+    CatalogItem *items = calloc(PLAYLIST_SOURCE_LIBRARY_LIMIT, sizeof(*items));
+
+    if (!items) {
+        return false;
+    }
+
+    unsigned count = 0;
+    char error[160] = {0};
+
+    if (!bridge_profile_playlists(user, items, PLAYLIST_SOURCE_LIBRARY_LIMIT, &count, error, sizeof(error))) {
+        free(items);
+        snprintf(spotify->message, sizeof(spotify->message), "%s", error);
+        return false;
+    }
+
+    platform_lock();
+    ProfilePlaylists *slot = find_profile_playlists_locked(user);
+
+    if (!slot) {
+        slot = &profile_lists[0];
+
+        for (unsigned i = 0; i < PROFILE_PLAYLIST_SLOTS; ++i) {
+            if (!profile_lists[i].items) {
+                slot = &profile_lists[i];
+                break;
+            }
+
+            if (profile_lists[i].fetched_ms < slot->fetched_ms) {
+                slot = &profile_lists[i];
+            }
+        }
+
+        free(slot->items);
+    } else {
+        free(slot->items);
+    }
+
+    slot->items = items;
+    slot->count = count;
+    slot->fetched_ms = platform_milliseconds();
+    copy_utf8(slot->user, sizeof(slot->user), user);
+    platform_unlock();
+    return true;
+}
 
 static bool spclient_available(void) {
     return bridge_built() && bridge_has_login();
@@ -36,8 +103,9 @@ static bool refresh_rootlist(Spotify *spotify) {
     }
 
     char error[160] = {0};
-    unsigned count =
-        bridge_rootlist(items, PLAYLIST_SOURCE_LIBRARY_LIMIT, spotify->timeout_ms, error, sizeof(error));
+    char account[sizeof(rootlist.account)] = {0};
+    unsigned count = bridge_rootlist_account(items, PLAYLIST_SOURCE_LIBRARY_LIMIT, account, sizeof(account),
+                                             spotify->timeout_ms, error, sizeof(error));
 
     if (!count) {
         free(items);
@@ -47,30 +115,135 @@ static bool refresh_rootlist(Spotify *spotify) {
 
     platform_lock();
     free(rootlist.items);
-    rootlist = (Rootlist){.items = items, .count = count, .fetched_ms = platform_milliseconds()};
+    rootlist.items = items;
+    rootlist.count = count;
+    rootlist.fetched_ms = platform_milliseconds();
+    copy_utf8(rootlist.account, sizeof(rootlist.account), account);
     platform_unlock();
 
     return true;
 }
 
-static bool spclient_library_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page) {
-    if (request->kind != BROWSE_PLAYLISTS) {
+static bool profile_page_from_items(const CatalogItem *items, unsigned count, const char *owner,
+                                    bool filter_owner, const BrowseRequest *request, BrowsePage *page) {
+    if (!request || !page) {
         return false;
+    }
+
+    memset(page, 0, sizeof(*page));
+    unsigned total = 0;
+
+    for (unsigned i = 0; items && i < count; ++i) {
+        const CatalogItem *item = &items[i];
+
+        if (filter_owner &&
+            (!item->public_playlist || !owner || !owner[0] || strcmp(item->owner_id, owner))) {
+            continue;
+        }
+
+        if (total >= request->offset && page->count < BROWSE_PAGE_SIZE) {
+            page->items[page->count++] = *item;
+        }
+
+        ++total;
+    }
+
+    page->offset = request->offset;
+    page->limit = BROWSE_PAGE_SIZE;
+    page->total = total;
+    page->has_next = request->offset + page->count < total;
+    return true;
+}
+
+bool playlist_spclient_profile_page(const CatalogItem *items, unsigned count, const char *account,
+                                    const BrowseRequest *request, BrowsePage *page) {
+    if (!request || !page || request->kind != BROWSE_PROFILE_PLAYLISTS || request->query[0]) {
+        return false;
+    }
+
+    if (account && account[0] && request->owner_id[0] && strcmp(account, request->owner_id)) {
+        return false;
+    }
+
+    const char *owner = request->owner_id[0] ? request->owner_id : account;
+
+    if (!owner || !owner[0]) {
+        return false;
+    }
+
+    return profile_page_from_items(items, count, owner, true, request, page);
+}
+
+static bool spclient_library_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page) {
+    bool library = request->kind == BROWSE_PLAYLISTS;
+    bool profile = request->kind == BROWSE_PROFILE_PLAYLISTS && !request->query[0];
+    bool profile_user = request->kind == BROWSE_PROFILE_PLAYLISTS && request->query[0];
+
+    if (!library && !profile && !profile_user) {
+        return false;
+    }
+
+    if (profile_user) {
+        platform_lock();
+        ProfilePlaylists *cached = find_profile_playlists_locked(request->query);
+        uint64_t now = platform_milliseconds();
+        bool fresh =
+            cached && now >= cached->fetched_ms && now - cached->fetched_ms < SPCLIENT_ROOTLIST_REUSE_MS;
+        platform_unlock();
+
+        if (!fresh && !refresh_profile_playlists(spotify, request->query)) {
+            return false;
+        }
+
+        platform_lock();
+        cached = find_profile_playlists_locked(request->query);
+        bool built = false;
+
+        if (cached) {
+            bridge_refresh_playlist_covers(cached->items, cached->count);
+            built = profile_page_from_items(cached->items, cached->count, NULL, false, request, page);
+        }
+
+        platform_unlock();
+
+        if (!built) {
+            return false;
+        }
+
+        spotify->message[0] = 0;
+        return true;
     }
 
     platform_lock();
     uint64_t now = platform_milliseconds();
-    bool reuse =
-        request->offset > 0 && rootlist.items && now - rootlist.fetched_ms < SPCLIENT_ROOTLIST_REUSE_MS;
+    // A profile listing can reuse the sidebar's fresh rootlist; only the library first page forces
+    // a fresh read. Cached covers are filled in place, so a finished cover does not force a refetch.
+    bool reuse = rootlist.items && now >= rootlist.fetched_ms &&
+                 now - rootlist.fetched_ms < SPCLIENT_ROOTLIST_REUSE_MS &&
+                 (request->offset > 0 || profile);
     platform_unlock();
 
     if (!reuse && !refresh_rootlist(spotify)) {
         return false;
     }
 
-    memset(page, 0, sizeof(*page));
     platform_lock();
+    bridge_refresh_playlist_covers(rootlist.items, rootlist.count);
 
+    if (profile) {
+        bool built =
+            playlist_spclient_profile_page(rootlist.items, rootlist.count, rootlist.account, request, page);
+        platform_unlock();
+
+        if (!built) {
+            return false;
+        }
+
+        spotify->message[0] = 0;
+        return true;
+    }
+
+    memset(page, 0, sizeof(*page));
     unsigned offset = request->offset < rootlist.count ? request->offset : rootlist.count;
     unsigned remaining = rootlist.count - offset;
     unsigned count = remaining < BROWSE_PAGE_SIZE ? remaining : BROWSE_PAGE_SIZE;

@@ -3,6 +3,7 @@
 #include "panel_chat.h"
 #include "panel_scene.h"
 #include "platform.h"
+#include "profile_scene.h"
 #include "ui.h"
 
 #include <string.h>
@@ -47,7 +48,76 @@ static void open_player_album(Scene *scene, const View *view) {
     scene_search_for(scene, view->playback.album, SEARCH_ALBUMS);
 }
 
+static void open_preview_person(Scene *scene, const View *view, ProfilePeopleKind kind, unsigned index) {
+    const char *target = profile_scene_target(view);
+    ProfilePerson people[6];
+    unsigned count = app_profile_previews_people(kind, target, people, 6);
+
+    if (index >= count) {
+        return;
+    }
+
+    const ProfilePerson *person = &people[index];
+
+    if (person->kind == PROFILE_PERSON_ARTIST || person->kind == PROFILE_PERSON_PLAYLIST) {
+        CatalogItem item = {.kind = person->kind == PROFILE_PERSON_ARTIST ? ITEM_ARTIST : ITEM_PLAYLIST};
+        copy_utf8(item.id, sizeof(item.id), person->user);
+        copy_utf8(item.title, sizeof(item.title), person->name);
+        copy_utf8(item.artwork, sizeof(item.artwork), person->image);
+        scene_open_collection(scene, &item);
+        return;
+    }
+
+    scene_open_section_query(scene, BROWSE_PROFILE_PLAYLISTS, person->user);
+}
+
 void scene_activate_controls(Scene *scene, const View *view, HitId id) {
+    if (id >= HIT_PROFILE_TOP_ARTIST_FIRST && id <= HIT_PROFILE_TOP_ARTIST_LAST) {
+        unsigned index = (unsigned)(id - HIT_PROFILE_TOP_ARTIST_FIRST);
+        const CatalogItem *item = app_profile_top_artist(index);
+
+        if (item) {
+            scene_open_collection(scene, item);
+        }
+
+        return;
+    }
+
+    if (id >= HIT_PROFILE_TOP_TRACK_FIRST && id <= HIT_PROFILE_TOP_TRACK_LAST) {
+        unsigned index = (unsigned)(id - HIT_PROFILE_TOP_TRACK_FIRST);
+        const CatalogItem *item = app_profile_top_track(index);
+
+        if (item) {
+            app_open_item(item);
+        }
+
+        return;
+    }
+
+    if (id >= HIT_PROFILE_PLAYLIST_FIRST && id <= HIT_PROFILE_PLAYLIST_LAST) {
+        unsigned index = (unsigned)(id - HIT_PROFILE_PLAYLIST_FIRST);
+        const CatalogItem *item = index < view->list.count ? list_row(&view->list, index) : NULL;
+
+        if (item) {
+            app_select((int)index);
+            scene_open_collection(scene, item);
+        }
+
+        return;
+    }
+
+    if (id >= HIT_PROFILE_FOLLOWER_FIRST && id <= HIT_PROFILE_FOLLOWER_LAST) {
+        open_preview_person(scene, view, PROFILE_PEOPLE_FOLLOWERS,
+                            (unsigned)(id - HIT_PROFILE_FOLLOWER_FIRST));
+        return;
+    }
+
+    if (id >= HIT_PROFILE_FOLLOWING_FIRST && id <= HIT_PROFILE_FOLLOWING_LAST) {
+        open_preview_person(scene, view, PROFILE_PEOPLE_FOLLOWING,
+                            (unsigned)(id - HIT_PROFILE_FOLLOWING_FIRST));
+        return;
+    }
+
     switch (id) {
     case HIT_DISMISS_ANNOUNCEMENT:
         app_dismiss_announcement(view->announcement.key);
@@ -100,6 +170,62 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
     case HIT_DETAIL_ARTIST:
         scene_open_collection(scene, &view->details.artist);
         return;
+    case HIT_PROFILE_FOLLOWERS:
+    case HIT_PROFILE_FOLLOWING: {
+        const char *target =
+            view->list.request.kind == BROWSE_PROFILE_PLAYLISTS && view->list.request.query[0]
+                ? view->list.request.query
+                : NULL;
+        scene_open_section_query(
+            scene, id == HIT_PROFILE_FOLLOWERS ? BROWSE_PROFILE_FOLLOWERS : BROWSE_PROFILE_FOLLOWING, target);
+        return;
+    }
+    case HIT_PROFILE_FILTER_ALL:
+    case HIT_PROFILE_FILTER_ARTISTS:
+    case HIT_PROFILE_FILTER_FRIENDS: {
+        ProfilePeopleFilter filter = id == HIT_PROFILE_FILTER_ARTISTS   ? PROFILE_PEOPLE_FILTER_ARTISTS
+                                     : id == HIT_PROFILE_FILTER_FRIENDS ? PROFILE_PEOPLE_FILTER_FRIENDS
+                                                                        : PROFILE_PEOPLE_FILTER_ALL;
+
+        if (app_profile_people_set_filter(filter)) {
+            scene->main_scroll = (Scroll){0};
+            scene->first_row = 0;
+            app_viewport(0);
+        }
+
+        return;
+    }
+    case HIT_PROFILE_COUNT_PLAYLISTS: {
+        uint64_t now = platform_milliseconds();
+        scroll_to(&scene->main_scroll, scene->profile_playlists_y, now, true);
+        scene->last_ms = now;
+
+        if (scene->main_scroll.active) {
+            scene->animating = true;
+        }
+
+        return;
+    }
+    case HIT_PROFILE_SHOW_ALL_TOP_ARTISTS:
+        scene_open_section(scene, BROWSE_TOP_ARTISTS);
+        return;
+    case HIT_PROFILE_SHOW_ALL_TOP_TRACKS:
+        scene_open_section(scene, BROWSE_TOP_TRACKS);
+        return;
+    case HIT_PROFILE_SHOW_ALL_PLAYLISTS:
+        scene_open_profile_playlists(scene, view);
+        return;
+    case HIT_PROFILE_SHOW_ALL_FOLLOWERS:
+    case HIT_PROFILE_SHOW_ALL_FOLLOWING: {
+        const char *target =
+            view->list.request.kind == BROWSE_PROFILE_PLAYLISTS && view->list.request.query[0]
+                ? view->list.request.query
+                : NULL;
+        scene_open_section_query(
+            scene, id == HIT_PROFILE_SHOW_ALL_FOLLOWERS ? BROWSE_PROFILE_FOLLOWERS : BROWSE_PROFILE_FOLLOWING,
+            target);
+        return;
+    }
     case HIT_DETAIL_ALL:
         scene->popular_expanded = !scene->popular_expanded;
         return;

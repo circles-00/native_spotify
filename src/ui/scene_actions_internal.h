@@ -5,6 +5,7 @@
 
 void scene_record_route(Scene *scene, const SceneRoute *route);
 void scene_open_section_query(Scene *scene, BrowseKind kind, const char *query);
+void scene_open_profile_playlists(Scene *scene, const View *view);
 void scene_open_artist_likes(Scene *scene, const CatalogItem *artist);
 void scene_open_local_page(Scene *scene, BrowseKind kind);
 void scene_search_for(Scene *scene, const char *query, SearchFilter filter);

@@ -3,6 +3,8 @@
 #include "credits_dialog.h"
 #include "share_dialog.h"
 #include "create_dialog.h"
+#include "profile_people_scene.h"
+#include "profile_scene.h"
 #include "platform.h"
 
 bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bool ctrl) {
@@ -89,7 +91,8 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         for (unsigned i = 1; i < HIT_COUNT; ++i) {
             int next = ((int)scene->focus + (shift ? -(int)i : (int)i) + HIT_COUNT) % HIT_COUNT;
 
-            if (scene->create_mode != CREATE_CLOSED && (next < HIT_CREATE_PLAYLIST || next > HIT_CREATE_CLOSE)) {
+            if (scene->create_mode != CREATE_CLOSED &&
+                (next < HIT_CREATE_PLAYLIST || next > HIT_CREATE_CLOSE)) {
                 continue;
             }
 
@@ -173,7 +176,8 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         return true;
     }
 
-    if ((key == KEY_UP || key == KEY_DOWN) && !scene->home && view->list.count) {
+    if ((key == KEY_UP || key == KEY_DOWN) && !scene->home && view->list.count &&
+        (!profile_page(scene->section) || scene->profile_playlists_full)) {
         unsigned count =
             scene->section == BROWSE_SEARCH && scene->search_filter == SEARCH_ALL && view->list.count > 4
                 ? 4
@@ -205,6 +209,11 @@ bool scene_key_mods(Scene *scene, const View *view, SceneKey key, bool shift, bo
         }
 
         if (scene->focus >= HIT_ROW_FIRST && scene->focus <= HIT_ROW_LAST) {
+            if (profile_people_page(scene->section)) {
+                scene_activate(scene, view, scene->focus);
+                return true;
+            }
+
             const CatalogItem *item =
                 list_row(&view->list, scene->first_row + (unsigned)(scene->focus - HIT_ROW_FIRST));
 
@@ -376,7 +385,8 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         return;
     }
 
-    if (!view->list.count && scene->section != BROWSE_SETTINGS && !collection_page(scene->section)) {
+    if (!view->list.count && scene->section != BROWSE_SETTINGS && !collection_page(scene->section) &&
+        !profile_people_page(scene->section)) {
         return;
     }
 
@@ -391,9 +401,12 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
         float origin = scene->main_origin;
         float row_offset = scene->main_scroll.offset > origin ? scene->main_scroll.offset - origin : 0;
         scene->first_row = (unsigned)(row_offset / scene->main_row_height) * scene->main_columns;
+        unsigned total = profile_people_page(scene->section)
+                             ? (view->profile_people.loaded ? view->profile_people.filtered_total : 0)
+                             : view->list.count;
 
-        if (scene->first_row > view->list.count) {
-            scene->first_row = view->list.count;
+        if (scene->first_row > total) {
+            scene->first_row = total;
         }
 
         app_viewport(scene->first_row);

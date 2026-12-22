@@ -9,7 +9,15 @@
 #include <string.h>
 
 const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId id) {
+    if (id >= HIT_PROFILE_TOP_TRACK_LIKE_FIRST && id <= HIT_PROFILE_TOP_TRACK_LIKE_LAST) {
+        return app_profile_top_track((unsigned)(id - HIT_PROFILE_TOP_TRACK_LIKE_FIRST));
+    }
+
     if (id >= HIT_ROW_LIKE_FIRST && id <= HIT_ROW_LIKE_LAST) {
+        if (scene->section == BROWSE_TOP_TRACKS) {
+            return app_profile_top_track(scene->first_row + (unsigned)(id - HIT_ROW_LIKE_FIRST));
+        }
+
         return list_row(&view->list, scene->first_row + (unsigned)(id - HIT_ROW_LIKE_FIRST));
     }
 
@@ -55,6 +63,7 @@ bool scene_song_heart(const Scene *scene, const View *view, HitId id, SongHeart 
     }
 
     bool listed = id == HIT_TOP_LIKE || (id >= HIT_ROW_LIKE_FIRST && id <= HIT_POPULAR_LIKE_LAST) ||
+                  (id >= HIT_PROFILE_TOP_TRACK_LIKE_FIRST && id <= HIT_PROFILE_TOP_TRACK_LIKE_LAST) ||
                   (id >= HIT_QUEUE_LIKE_FIRST && id <= HIT_QUEUE_LIKE_LAST) ||
                   (id >= HIT_HISTORY_LIKE_FIRST && id <= HIT_HISTORY_LIKE_LAST);
     const CatalogItem *item = listed ? scene_like_item(scene, view, id) : NULL;

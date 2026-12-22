@@ -303,6 +303,27 @@ static void test_priority_order(void) {
     artwork_store_clear(&store);
 }
 
+static void test_retained_entries_survive_leave(void) {
+    artwork_store_clear(&store);
+    store.frame = 1;
+
+    ArtworkEntry *avatar = artwork_store_request(&store, "https://i.scdn.co/image/avatar", 84, 0);
+    CHECK(avatar != NULL);
+    fill_ready(avatar, 128, 0);
+    artwork_store_retain(&store, "https://i.scdn.co/image/avatar");
+
+    ArtworkEntry *cover = artwork_store_request(&store, "https://i.scdn.co/image/cover", 300, 0);
+    CHECK(cover != NULL);
+    fill_ready(cover, 192, 0);
+
+    ++store.frame;
+    CHECK(artwork_store_drop_offscreen(&store));
+    CHECK(artwork_store_request(&store, "https://i.scdn.co/image/avatar", 84, 0)->state == ART_READY);
+    ArtworkEntry *reloaded = artwork_store_request(&store, "https://i.scdn.co/image/cover", 300, 0);
+    CHECK(reloaded && reloaded->state == ART_PENDING);
+    artwork_store_clear(&store);
+}
+
 int main(void) {
     test_buckets();
     test_visible_entries_survive_churn();
@@ -311,6 +332,7 @@ int main(void) {
     test_visible_covers_are_never_evicted();
     test_larger_draw_upgrades_and_promotes();
     test_leaving_view_drops_offscreen();
+    test_retained_entries_survive_leave();
     test_priority_order();
     printf("PASS: %u artwork store checks (view cache, 20 MB budget, size buckets, upgrades and retries)\n",
            checks);

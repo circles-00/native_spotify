@@ -45,10 +45,6 @@ static unsigned popular_count(const Scene *scene, const View *view) {
 }
 
 static float releases_y(const Scene *scene, const View *view) {
-    if (scene->section == BROWSE_PROFILE_PLAYLISTS) {
-        return hero_height(scene) + 28;
-    }
-
     return 248 + 124 + (popular_count(scene, view) ? popular_count(scene, view) * 48 + 56 : 64);
 }
 
@@ -57,17 +53,12 @@ static void place(Scene *scene, HitId id, Rect rect, bool enabled) {
                                       rect.y < scene->content.y + scene->content.h};
 }
 
-static bool viewing_other_profile(const View *view) {
-    return view->list.request.kind == BROWSE_PROFILE_PLAYLISTS && view->list.request.query[0];
-}
-
 void collection_scene_layout(Scene *scene, const View *view) {
     bool album = scene->section == BROWSE_ALBUM_TRACKS;
-    bool profile = scene->section == BROWSE_PROFILE_PLAYLISTS;
     float width = scene->content.w - 48;
     unsigned columns = scene_columns(scene->content.w);
     float card = (width - (columns - 1) * 16) / columns;
-    float rows_y = album ? hero_height(scene) + 112 : releases_y(scene, view) + (profile ? 40 : 80);
+    float rows_y = album ? hero_height(scene) + 112 : releases_y(scene, view) + 80;
     float row_height = album ? 48 : card + 72;
     unsigned display_count = skeleton_count(&view->list, album ? 5 : columns);
     float rows_height = (album ? display_count : (display_count + columns - 1) / columns) * row_height;
@@ -87,18 +78,16 @@ void collection_scene_layout(Scene *scene, const View *view) {
     float y = scene->content.y - scene->main_scroll.offset;
     float hero = hero_height(scene);
 
-    if (!profile) {
-        place(scene, HIT_DETAIL_PLAY, (Rect){x, y + hero + 16, 52, 52},
-              spotify_id_valid(view->details.item.id));
-        place(scene, HIT_DETAIL_SHUFFLE, (Rect){x + 70, y + hero + 28, 28, 28},
-              view->playback.has_device && !view->playback.restricted);
-        place(scene, HIT_DETAIL_SAVE, (Rect){x + 114, y + hero + 25, album ? 34 : 112, 34},
-              view->details.loaded && !view->details.saving);
-        place(scene, HIT_DETAIL_LINK, (Rect){x + (album ? 166 : 244), y + hero + 28, 28, 28},
-              spotify_id_valid(view->details.item.id));
-    }
+    place(scene, HIT_DETAIL_PLAY, (Rect){x, y + hero + 16, 52, 52},
+          spotify_id_valid(view->details.item.id));
+    place(scene, HIT_DETAIL_SHUFFLE, (Rect){x + 70, y + hero + 28, 28, 28},
+          view->playback.has_device && !view->playback.restricted);
+    place(scene, HIT_DETAIL_SAVE, (Rect){x + 114, y + hero + 25, album ? 34 : 112, 34},
+          view->details.loaded && !view->details.saving);
+    place(scene, HIT_DETAIL_LINK, (Rect){x + (album ? 166 : 244), y + hero + 28, 28, 28},
+          spotify_id_valid(view->details.item.id));
 
-    if (!album && !profile) {
+    if (!album) {
         place(scene, HIT_ARTIST_LIKES, (Rect){x + 282, y + hero + 25, width - 282, 34},
               spotify_id_valid(view->list.request.id));
     }
@@ -110,7 +99,7 @@ void collection_scene_layout(Scene *scene, const View *view) {
               spotify_id_valid(view->details.artist.id));
     }
 
-    if (!album && !profile) {
+    if (!album) {
         for (unsigned i = 0; i < popular_count(scene, view); ++i) {
             place(scene, (HitId)(HIT_POPULAR_FIRST + i), (Rect){x - 8, y + 372 + i * 48, width + 16, 48},
                   view->details.popular[i].playable);
@@ -241,25 +230,14 @@ static void release_card(Scene *scene, Canvas *canvas, HitId id, const CatalogIt
 
 void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     bool album = scene->section == BROWSE_ALBUM_TRACKS;
-    bool profile = scene->section == BROWSE_PROFILE_PLAYLISTS;
-    bool other_profile = profile && viewing_other_profile(view);
-    const ProfileInfo *own_profile = &view->profile;
     Rect bounds = scene->content;
     float x = bounds.x + 24;
     float y = bounds.y - scene->main_scroll.offset;
     float hero = hero_height(scene);
     float width = bounds.w - 48;
     const char *title = view->details.item.title[0] ? view->details.item.title : scene->collection;
-
-    if (profile) {
-        const char *name = other_profile ? view->viewed_profile.name : own_profile->name;
-        title = name[0] ? name : other_profile ? view->list.request.query : "Your profile";
-    }
-
-    const char *image = other_profile ? view->viewed_profile.artwork
-                        : profile     ? own_profile->artwork
-                                      : view->details.item.artwork;
-    Color tint = profile ? DARK_ART_TINT : DARK_COVER_ALBUM;
+    const char *image = view->details.item.artwork;
+    Color tint = album ? DARK_COVER_ALBUM : DARK_ART_TINT;
 
     artwork_color(image, &tint);
 
@@ -267,13 +245,12 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     canvas->gradient(canvas->context, (Rect){bounds.x, y, bounds.w, hero}, 0, tint, mid);
     canvas->gradient(canvas->context, (Rect){bounds.x, y + hero, bounds.w, 110}, 0, mid, DARK_BODY);
 
-    if (album || profile) {
+    if (album) {
         float side = hero - 48;
-        cover(canvas, image, (Rect){x, y + 24, side, side}, profile ? ICON_USER : ICON_ALBUM);
+        cover(canvas, image, (Rect){x, y + 24, side, side}, ICON_ALBUM);
         float left = x + side + 24;
         float available = bounds.x + bounds.w - 24 - left;
-        const char *kind_text = profile                                                 ? "Profile"
-                                : !strcmp(view->details.item.album_type, "single")      ? "Single"
+        const char *kind_text = !strcmp(view->details.item.album_type, "single")      ? "Single"
                                 : !strcmp(view->details.item.album_type, "compilation") ? "Compilation"
                                                                                         : "Album";
 
@@ -312,15 +289,9 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
                 skeleton_block(canvas, (Rect){left, y + hero - 22, available * .38f, 10}, 4);
             }
         }
-
-        if (profile) {
-            label(canvas, kind_text, (Rect){left, y + hero - 104, available, 20}, 13, true, DARK_TEXT);
-            label(canvas, title, (Rect){left, y + hero - 80, available, 58},
-                  strlen(title) > 28 || available < 400 ? 30 : 42, true, DARK_TEXT);
-        }
     }
 
-    if (!album && !profile) {
+    if (!album) {
         float side = hero - 48;
         cover(canvas, image, (Rect){x, y + 24, side, side}, ICON_USER);
         float left = x + side + 24;
@@ -338,7 +309,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         }
     }
 
-    if (!profile) {
+    {
         Rect play = scene->hits[HIT_DETAIL_PLAY].rect;
         canvas->box(canvas->context, play, play.h / 2,
                     color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, scene->hover[HIT_DETAIL_PLAY]));
@@ -384,7 +355,7 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
         canvas->box(canvas->context, (Rect){x, header + 24, width, 1}, 0, DARK_BORDER);
     }
 
-    if (!album && !profile) {
+    if (!album) {
         Rect liked = scene->hits[HIT_ARTIST_LIKES].rect;
         char liked_label[80];
 
@@ -428,16 +399,6 @@ void collection_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             canvas->box(canvas->context, rect, 16, bg);
             canvas->text(canvas->context, filters[i], rect, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
                          active ? 0 : DARK_TEXT);
-        }
-    }
-
-    if (profile) {
-        label(canvas, "Public playlists", (Rect){x, y + releases_y(scene, view), width, 34}, 24, true,
-              DARK_TEXT);
-
-        if (view->list.loaded && !view->list.count && !view->list.more) {
-            label(canvas, "No public playlists.", (Rect){x, y + scene->main_origin, width, 22}, 13, false,
-                  DARK_MUTED);
         }
     }
 

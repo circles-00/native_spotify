@@ -488,35 +488,75 @@ void content_handle_browse(Spotify *spotify, const Job *job) {
     if (request.kind == BROWSE_PROFILE_PLAYLISTS && !append) {
         ProfileInfo profile = {0};
         bool other_user = request.query[0] != 0;
+        bool known = false;
 
-        if (!spotify_user_profile(spotify, other_user ? request.query : NULL, &profile)) {
+        if (!other_user) {
             platform_lock();
+            known = app_state.view.profile.loaded && app_state.view.profile.id[0];
 
-            if (browse_current_locked(job)) {
-                finish_browse_locked(false, spotify->message);
+            if (known) {
+                profile = app_state.view.profile;
             }
 
             platform_unlock();
-            return;
+        } else {
+            known = app_profile_social_profile(request.query, &profile);
         }
 
-        copy_utf8(request.owner_id, sizeof(request.owner_id), profile.id);
+        if (other_user && !known && friends_available() && bridge_built() && bridge_has_login() &&
+            !app_profile_social_backed_off(request.query)) {
+            BridgeProfileCounts bridge = {0};
+            char bridge_error[160] = {0};
 
-        platform_lock();
-
-        if (browse_current_locked(job)) {
-            if (other_user) {
-                copy_utf8(app_state.view.viewed_profile.name, sizeof(app_state.view.viewed_profile.name),
-                          profile.name);
-                copy_utf8(app_state.view.viewed_profile.artwork,
-                          sizeof(app_state.view.viewed_profile.artwork), profile.artwork);
-            } else {
-                app_state.view.profile = profile;
+            if (bridge_profile_counts(request.query, &bridge, bridge_error, sizeof(bridge_error))) {
+                profile = (ProfileInfo){.loaded = true};
+                copy_utf8(profile.id, sizeof(profile.id), bridge.id[0] ? bridge.id : request.query);
+                copy_utf8(profile.name, sizeof(profile.name), bridge.name[0] ? bridge.name : profile.id);
+                copy_utf8(profile.artwork, sizeof(profile.artwork), bridge.image);
+                known = true;
+                app_profile_social_seed_for_session(request.query, &profile, &bridge, job->session);
             }
         }
 
-        platform_unlock();
-        app_wake();
+        bool header_known = false;
+
+        if (known) {
+            header_known = true;
+        } else if (spotify_user_profile(spotify, other_user ? request.query : NULL, &profile)) {
+            header_known = true;
+        }
+
+        // NOTE: The profile header is cosmetic; a failed Web API lookup must not block bridge playlists.
+        if (!header_known && other_user) {
+            copy_utf8(request.owner_id, sizeof(request.owner_id), request.query);
+        }
+
+        if (header_known) {
+            copy_utf8(request.owner_id, sizeof(request.owner_id), profile.id);
+
+            platform_lock();
+
+            if (browse_current_locked(job)) {
+                if (other_user) {
+                    copy_utf8(app_state.view.viewed_profile.id, sizeof(app_state.view.viewed_profile.id),
+                              request.query);
+                    copy_utf8(app_state.view.viewed_profile.name, sizeof(app_state.view.viewed_profile.name),
+                              profile.name);
+                    copy_utf8(app_state.view.viewed_profile.artwork,
+                              sizeof(app_state.view.viewed_profile.artwork), profile.artwork);
+                } else if (!known) {
+                    app_state.view.profile = profile;
+                }
+            }
+
+            platform_unlock();
+
+            if (!known || other_user) {
+                app_wake();
+            }
+        }
+
+        app_profile_social_request_for_session(other_user ? request.query : profile.id, job->session);
     }
 
     BrowsePage page;
@@ -537,6 +577,10 @@ void content_handle_browse(Spotify *spotify, const Job *job) {
                 ok = false;
             }
         } else {
+            if (request.kind == BROWSE_PROFILE_PLAYLISTS) {
+                content_keep_known_artwork_locked(page.items, page.count);
+            }
+
             app_collection_store(&request, &page, append);
             app_store_library(&request, &page);
         }

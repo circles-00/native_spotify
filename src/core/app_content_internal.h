@@ -10,6 +10,8 @@ bool content_store_library_playlists_locked(const BrowsePage *page, unsigned sta
 
 bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page, bool fresh,
                         unsigned session);
+void content_keep_known_artwork_locked(CatalogItem *staged, unsigned count);
+unsigned content_refresh_cached_playlist_covers(CatalogItem *items, unsigned count);
 void content_handle_library(Spotify *spotify, const Job *job);
 
 void content_publish_artist_likes(void);

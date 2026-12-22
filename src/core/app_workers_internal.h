@@ -18,6 +18,7 @@ bool worker_engine_ready(void);
 void worker_playback_followup(Spotify *spotify, const Playback *playback, unsigned flags, unsigned session);
 void worker_run_lyrics(const Job *job);
 void worker_run_friends(const Job *job);
+void worker_run_profile(const Job *job);
 void worker_run_messages(const Job *job);
 void worker_run_chat(const Job *job);
 void worker_run_credits(const Job *job);

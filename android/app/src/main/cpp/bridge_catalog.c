@@ -2,6 +2,8 @@
 #include "app.h"
 #include "collection.h"
 #include "core.h"
+#include "profile_social.h"
+#include "profile_top.h"
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_search(JNIEnv *env, jobject self, jstring query,
                                                                     jint filter) {
@@ -19,9 +21,79 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_browse(JNIEnv *env,
     (void)env;
     (void)self;
     bool allowed = kind == BROWSE_SAVED_TRACKS || kind == BROWSE_SAVED_ALBUMS || kind == BROWSE_PLAYLISTS ||
-                   kind == BROWSE_FOLLOWED_ARTISTS || kind == BROWSE_PROFILE_PLAYLISTS;
+                   kind == BROWSE_FOLLOWED_ARTISTS || kind == BROWSE_PROFILE_PLAYLISTS ||
+                   kind == BROWSE_PROFILE_FOLLOWERS || kind == BROWSE_PROFILE_FOLLOWING ||
+                   kind == BROWSE_TOP_ARTISTS || kind == BROWSE_TOP_TRACKS;
 
     return allowed && app_browse((BrowseKind)kind, NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_browseProfile(JNIEnv *env, jobject self,
+                                                                           jstring user) {
+    (void)self;
+    char name[64];
+
+    if (!bridge_text(env, user, name, sizeof(name)) || (name[0] && !browse_user_id_valid(name))) {
+        return JNI_FALSE;
+    }
+
+    return app_browse(BROWSE_PROFILE_PLAYLISTS, name[0] ? name : NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_profilePeopleFilter(JNIEnv *env, jobject self,
+                                                                                 jint filter) {
+    (void)env;
+    (void)self;
+
+    if (filter < PROFILE_PEOPLE_FILTER_ALL || filter > PROFILE_PEOPLE_FILTER_FRIENDS) {
+        return JNI_FALSE;
+    }
+
+    return app_profile_people_set_filter((ProfilePeopleFilter)filter) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_browseProfilePeople(JNIEnv *env, jobject self,
+                                                                                 jint kind, jstring user) {
+    (void)self;
+    char name[64];
+
+    if ((kind != BROWSE_PROFILE_FOLLOWERS && kind != BROWSE_PROFILE_FOLLOWING) ||
+        !bridge_text(env, user, name, sizeof(name)) || (name[0] && !browse_user_id_valid(name))) {
+        return JNI_FALSE;
+    }
+
+    return app_browse((BrowseKind)kind, name[0] ? name : NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_profileTopRequest(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    app_profile_top_request();
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_profileTopOpen(JNIEnv *env, jobject self,
+                                                                              jint kind) {
+    (void)env;
+    (void)self;
+
+    if (kind != BROWSE_TOP_ARTISTS && kind != BROWSE_TOP_TRACKS) {
+        return JNI_FALSE;
+    }
+
+    app_profile_top_open((BrowseKind)kind);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_profilePreviewsRequest(JNIEnv *env, jobject self,
+                                                                                     jstring user) {
+    (void)self;
+    char name[64];
+
+    if (!bridge_text(env, user, name, sizeof(name)) || !name[0] || !browse_user_id_valid(name)) {
+        return JNI_FALSE;
+    }
+
+    return app_profile_previews_request(name) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_open(JNIEnv *env, jobject self, jstring json) {

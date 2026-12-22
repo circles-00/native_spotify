@@ -4,6 +4,13 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+unsigned content_refresh_cached_playlist_covers(CatalogItem *items, unsigned count) {
+    return bridge_refresh_playlist_covers(items, count);
+}
+
 bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page, bool fresh,
                         unsigned session) {
     platform_lock();
@@ -15,6 +22,11 @@ bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePa
 
     bool cached = current && !fresh &&
                   browse_cache_get(&app_state.browse_cache, request, platform_milliseconds(), page);
+
+    if (cached && (request->kind == BROWSE_PLAYLISTS || request->kind == BROWSE_PROFILE_PLAYLISTS)) {
+        content_keep_known_artwork_locked(page->items, page->count);
+    }
+
     platform_unlock();
 
     if (cached) {
@@ -36,14 +48,45 @@ bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePa
 }
 
 // NOTE: spclient can answer before a playlist's built cover is ready; the cover shown so far stays.
-static void keep_known_artwork_locked(CatalogItem *staged, unsigned count) {
+void content_keep_known_artwork_locked(CatalogItem *staged, unsigned count) {
     for (unsigned i = 0; i < count; ++i) {
         if (staged[i].artwork[0]) {
             continue;
         }
 
+        bool found = false;
+
         for (unsigned j = 0; app_state.playlists && j < app_state.view.playlists.count; ++j) {
             const CatalogItem *known = &app_state.playlists[j];
+
+            if (!known->artwork[0] || strcmp(known->id, staged[i].id)) {
+                continue;
+            }
+
+            copy_utf8(staged[i].artwork, sizeof(staged[i].artwork), known->artwork);
+            found = true;
+            break;
+        }
+
+        for (unsigned j = 0; app_state.collection && !found && j < app_state.collection_count; ++j) {
+            const CatalogItem *known = &app_state.collection[j];
+
+            if (known->kind != ITEM_PLAYLIST || !known->artwork[0]) {
+                continue;
+            }
+
+            if (!strcmp(known->id, staged[i].id)) {
+                copy_utf8(staged[i].artwork, sizeof(staged[i].artwork), known->artwork);
+                break;
+            }
+        }
+
+        for (unsigned j = 0; !found && j < app_state.view.library[2].count; ++j) {
+            const CatalogItem *known = &app_state.view.library[2].items[j];
+
+            if (known->kind != ITEM_PLAYLIST || !known->artwork[0]) {
+                continue;
+            }
 
             if (!strcmp(known->id, staged[i].id)) {
                 copy_utf8(staged[i].artwork, sizeof(staged[i].artwork), known->artwork);
@@ -51,6 +94,8 @@ static void keep_known_artwork_locked(CatalogItem *staged, unsigned count) {
             }
         }
     }
+
+    content_refresh_cached_playlist_covers(staged, count);
 }
 
 static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session, bool force) {
@@ -134,7 +179,7 @@ static bool refresh_library_playlists_atomic(Spotify *spotify, unsigned session,
         }
 
         if (staged_count > 0) {
-            keep_known_artwork_locked(staged, staged_count);
+            content_keep_known_artwork_locked(staged, staged_count);
             app_sort_playlists_locked(staged, staged_count);
         }
 

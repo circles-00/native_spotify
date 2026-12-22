@@ -319,9 +319,6 @@ fn collect_playlists(value: &Value, seen: &mut HashSet<String>, out: &mut Vec<Va
 }
 
 async fn home_section(session: &Session, section: &str) -> Result<Value, String> {
-    let (access_token, client_token) = desktop_auth_tokens(session).await?;
-    let http = desktop_http_client()?;
-
     // NOTE: sp_t is a device identifier; Spotify rejects the query without one, any stable hex works.
     let device_id = session.device_id().to_string();
 
@@ -340,6 +337,13 @@ async fn home_section(session: &Session, section: &str) -> Result<Value, String>
         },
     });
 
+    pathfinder(session, body).await
+}
+
+pub(super) async fn pathfinder(session: &Session, body: Value) -> Result<Value, String> {
+    let (access_token, client_token) = desktop_auth_tokens(session).await?;
+    let http = desktop_http_client()?;
+
     let response = http
         .post(PATHFINDER_URL)
         .header("Authorization", format!("Bearer {access_token}"))
@@ -357,7 +361,7 @@ async fn home_section(session: &Session, section: &str) -> Result<Value, String>
     let root = response
         .json::<Value>()
         .await
-        .map_err(|err| format!("Invalid Made for you response: {err}"))?;
+        .map_err(|err| format!("Invalid Pathfinder response: {err}"))?;
 
     // NOTE: GraphQL reports failures (for example an expired persisted query) inside a 200 response.
     if let Some(message) = root
@@ -366,7 +370,7 @@ async fn home_section(session: &Session, section: &str) -> Result<Value, String>
         .and_then(|error| error.get("message"))
         .and_then(Value::as_str)
     {
-        return Err(format!("Spotify home query failed: {message}"));
+        return Err(format!("Spotify query failed: {message}"));
     }
 
     Ok(root)

@@ -3,10 +3,10 @@
 
 #include "api.h"
 
-// NOTE: Where the user's playlist list and a playlist's songs come from. The spclient source (the
-// librespot bridge) answers while the bridge is signed in, so it does not spend the Web API rate
-// limit; otherwise, or when it fails, the public Web API answers. Callers use the playlist_source_*
-// functions and never pick a source themselves.
+// NOTE: Where the user's playlist list, their profile's public playlists and a playlist's songs
+// come from. The spclient source (the librespot bridge) answers while the bridge is signed in, so
+// it does not spend the Web API rate limit; otherwise, or when it fails, the public Web API answers.
+// Callers use the playlist_source_* functions and never pick a source themselves.
 
 #define PLAYLIST_SOURCE_COUNT 2
 #define PLAYLIST_SOURCE_LIBRARY_LIMIT 250
@@ -14,7 +14,8 @@
 typedef struct {
     const char *name;
     bool (*available)(void);
-    // One BROWSE_PLAYLISTS page of the user's playlists.
+    // One BROWSE_PLAYLISTS page of the user's playlists, or one page of their own profile's
+    // public playlists (BROWSE_PROFILE_PLAYLISTS with an empty query).
     bool (*library_page)(Spotify *spotify, const BrowseRequest *request, BrowsePage *page);
     // One page of a BROWSE_PLAYLIST_TRACKS request.
     bool (*tracks_page)(Spotify *spotify, const BrowseRequest *request, TrackPage *page);
@@ -42,5 +43,9 @@ bool playlist_sources_tracks_page(const PlaylistSource *const *sources, unsigned
 bool playlist_sources_snapshot(const PlaylistSource *const *sources, unsigned count, Spotify *spotify,
                                const char *id, char *out, size_t capacity,
                                char artwork[ARTWORK_URL_CAPACITY]);
+
+// NOTE: Builds one profile page of public playlists owned by the signed-in account from a rootlist.
+bool playlist_spclient_profile_page(const CatalogItem *items, unsigned count, const char *account,
+                                    const BrowseRequest *request, BrowsePage *page);
 
 #endif

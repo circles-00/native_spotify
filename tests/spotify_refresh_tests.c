@@ -220,11 +220,89 @@ static void test_connect_order(void) {
     yyjson_doc_free(doc);
 }
 
+static void test_cover_refresh_in_place(void) {
+    static Job jobs[LANE_COUNT][16];
+    static CatalogItem items[2];
+
+    for (unsigned i = 0; i < LANE_COUNT; ++i) {
+        app_state.workers[i] = (Worker){.running = true, .capacity = 16, .jobs = jobs[i]};
+    }
+
+    items[0] = (CatalogItem){.kind = ITEM_PLAYLIST};
+    snprintf(items[0].id, sizeof(items[0].id), "0000000000000000000001");
+    copy_utf8(items[0].artwork, sizeof(items[0].artwork), "https://i.scdn.co/image/custom");
+    items[1] = (CatalogItem){.kind = ITEM_PLAYLIST};
+    snprintf(items[1].id, sizeof(items[1].id), "0000000000000000000002");
+
+    CHECK(!bridge_apply_playlist_cover(&items[0], "https://mosaic.scdn.co/640/a1b2c3d4"));
+    CHECK(!strcmp(items[0].artwork, "https://i.scdn.co/image/custom"));
+    CHECK(!bridge_apply_playlist_cover(&items[1], "http://invalid"));
+    CHECK(!items[1].artwork[0]);
+    CHECK(bridge_apply_playlist_cover(&items[1], "https://mosaic.scdn.co/640/a1b2c3d4"));
+    CHECK(!strcmp(items[1].artwork, "https://mosaic.scdn.co/640/a1b2c3d4"));
+
+    View *view = &app_state.view;
+    view->authenticated = true;
+    view->connecting = false;
+    view->list = (ListView){.loaded = true,
+                            .revision = 4,
+                            .next_offset = 20,
+                            .request = {.kind = BROWSE_PROFILE_PLAYLISTS, .offset = 10}};
+    copy_utf8(view->list.request.query, sizeof(view->list.request.query), "friend");
+    copy_utf8(view->list.filter, sizeof(view->list.filter), "mix");
+    view->playlists = (ListView){0};
+    app_state.collection = items;
+    app_state.collection_count = 2;
+    app_state.collection_capacity = 0;
+    app_state.playlist_covers_generation = bridge_playlist_covers_generation() + 7;
+    app_state.next_content_refresh_ms = 0;
+    app_state.sync.next_ms = UINT64_MAX;
+    Worker *content = &app_state.workers[LANE_CONTENT];
+    Worker *friends = &app_state.workers[LANE_FRIENDS];
+    unsigned revision = view->list.revision;
+
+    for (unsigned tick = 0; tick < 20; ++tick) {
+        app_tick(true);
+        CHECK(!worker_queued_action(content, ACTION_REFRESH));
+        CHECK(!worker_queued_action(content, ACTION_LIBRARY));
+    }
+
+    unsigned social_jobs = 0;
+
+    for (unsigned i = 0; i < friends->count; ++i) {
+        if (friends->jobs[(friends->head + i) % friends->capacity].action == ACTION_PROFILE_SOCIAL) {
+            ++social_jobs;
+        }
+    }
+
+    CHECK(social_jobs == 1);
+
+    CHECK(view->list.request.offset == 10);
+    CHECK(view->list.next_offset == 20);
+    CHECK(!strcmp(view->list.request.query, "friend"));
+    CHECK(!strcmp(view->list.filter, "mix"));
+    CHECK(view->list.revision == revision);
+    CHECK(app_state.playlist_covers_generation == bridge_playlist_covers_generation());
+    CHECK(!strcmp(items[0].artwork, "https://i.scdn.co/image/custom"));
+    CHECK(!strcmp(items[1].artwork, "https://mosaic.scdn.co/640/a1b2c3d4"));
+
+    for (unsigned i = 0; i < LANE_COUNT; ++i) {
+        app_state.workers[i] = (Worker){0};
+    }
+
+    app_state.collection = NULL;
+    app_state.collection_count = 0;
+    view->authenticated = false;
+    view->list = (ListView){0};
+    app_state.sync.next_ms = 0;
+}
+
 int main(void) {
     test_shared_cooldowns();
     test_queue_wakeups();
     test_normal_queue_refresh();
     test_queue_submission();
     test_connect_order();
+    test_cover_refresh_in_place();
     return 0;
 }

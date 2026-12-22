@@ -5,19 +5,23 @@
 #include "credits.h"
 #include "friends.h"
 #include "lyrics.h"
+#include "profile_social.h"
+#include "profile_top.h"
 #include "qr.h"
 #include "yyjson.h"
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 static void add_item(yyjson_mut_doc *doc, yyjson_mut_val *array, const CatalogItem *item) {
     yyjson_mut_val *object = yyjson_mut_arr_add_obj(doc, array);
     yyjson_mut_obj_add_int(doc, object, "kind", item->kind);
-    yyjson_mut_obj_add_str(doc, object, "id", item->id);
-    yyjson_mut_obj_add_str(doc, object, "title", item->title);
-    yyjson_mut_obj_add_str(doc, object, "detail", item->detail);
-    yyjson_mut_obj_add_str(doc, object, "guests", item->guest_artists);
-    yyjson_mut_obj_add_str(doc, object, "artwork", item->artwork);
+    // The top-item accessors reuse a thread-local item before the document is written.
+    yyjson_mut_obj_add_strcpy(doc, object, "id", item->id);
+    yyjson_mut_obj_add_strcpy(doc, object, "title", item->title);
+    yyjson_mut_obj_add_strcpy(doc, object, "detail", item->detail);
+    yyjson_mut_obj_add_strcpy(doc, object, "guests", item->guest_artists);
+    yyjson_mut_obj_add_strcpy(doc, object, "artwork", item->artwork);
     yyjson_mut_obj_add_bool(doc, object, "playable", item_can_play(item));
     yyjson_mut_obj_add_uint(doc, object, "durationMs", item->duration_known ? item->duration_ms : 0);
     yyjson_mut_obj_add_bool(doc, object, "explicit", item->explicit_content);
@@ -25,12 +29,12 @@ static void add_item(yyjson_mut_doc *doc, yyjson_mut_val *array, const CatalogIt
     yyjson_mut_obj_add_bool(doc, object, "likeUnknown", item->like_unknown);
     yyjson_mut_obj_add_uint(doc, object, "trackNumber", item->track_number);
     yyjson_mut_obj_add_uint(doc, object, "discNumber", item->disc_number);
-    yyjson_mut_obj_add_str(doc, object, "artistId", item->artist_id);
-    yyjson_mut_obj_add_str(doc, object, "albumId", item->album_id);
-    yyjson_mut_obj_add_str(doc, object, "albumTitle", item->album_title);
-    yyjson_mut_obj_add_str(doc, object, "releaseDate", item->release_date);
-    yyjson_mut_obj_add_str(doc, object, "albumType", item->album_type);
-    yyjson_mut_obj_add_str(doc, object, "ownerId", item->owner_id);
+    yyjson_mut_obj_add_strcpy(doc, object, "artistId", item->artist_id);
+    yyjson_mut_obj_add_strcpy(doc, object, "albumId", item->album_id);
+    yyjson_mut_obj_add_strcpy(doc, object, "albumTitle", item->album_title);
+    yyjson_mut_obj_add_strcpy(doc, object, "releaseDate", item->release_date);
+    yyjson_mut_obj_add_strcpy(doc, object, "albumType", item->album_type);
+    yyjson_mut_obj_add_strcpy(doc, object, "ownerId", item->owner_id);
 }
 
 static void add_items(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *key, const CatalogItem *items,
@@ -107,6 +111,151 @@ static void add_profile(yyjson_mut_doc *doc, yyjson_mut_val *root, const Profile
     yyjson_mut_obj_add_str(doc, object, "name", profile->name);
     yyjson_mut_obj_add_str(doc, object, "artwork", profile->artwork);
     yyjson_mut_obj_add_bool(doc, object, "loaded", profile->loaded);
+}
+
+static void add_viewed_profile(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "viewedProfile");
+    yyjson_mut_obj_add_str(doc, object, "id", view->viewed_profile.id);
+    yyjson_mut_obj_add_str(doc, object, "name", view->viewed_profile.name);
+    yyjson_mut_obj_add_str(doc, object, "artwork", view->viewed_profile.artwork);
+    yyjson_mut_obj_add_bool(doc, object, "loaded",
+                            view->viewed_profile.id[0] || view->viewed_profile.name[0] ||
+                                view->viewed_profile.artwork[0]);
+}
+
+// Preview arrays and full-list chunks expire before yyjson writes the snapshot.
+static void add_profile_people(yyjson_mut_doc *doc, yyjson_mut_val *array, const ProfilePerson *people,
+                               unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
+        yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, array);
+        yyjson_mut_obj_add_int(doc, entry, "kind", people[i].kind);
+        yyjson_mut_obj_add_strcpy(doc, entry, "user", people[i].user);
+        yyjson_mut_obj_add_strcpy(doc, entry, "name", people[i].name);
+        yyjson_mut_obj_add_strcpy(doc, entry, "image", people[i].image);
+    }
+}
+
+static void add_profile_social(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    const ProfileSocialState *social = &view->profile_social;
+    yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "profileSocial");
+    yyjson_mut_obj_add_str(doc, object, "user", social->user);
+    yyjson_mut_obj_add_bool(doc, object, "loaded", social->loaded);
+    yyjson_mut_obj_add_bool(doc, object, "loading", social->loading);
+    yyjson_mut_obj_add_bool(doc, object, "followersKnown", social->followers_known);
+    yyjson_mut_obj_add_uint(doc, object, "followers", social->followers_known ? social->followers : 0);
+    yyjson_mut_obj_add_bool(doc, object, "followingKnown", social->following_known);
+    yyjson_mut_obj_add_uint(doc, object, "following", social->following_known ? social->following : 0);
+    yyjson_mut_obj_add_str(doc, object, "error", social->error);
+    yyjson_mut_obj_add_uint(doc, object, "revision", social->revision);
+
+    const ProfilePeopleView *people = &view->profile_people;
+    yyjson_mut_val *list = yyjson_mut_obj_add_obj(doc, root, "profilePeople");
+    yyjson_mut_obj_add_int(doc, list, "kind", people->kind);
+    yyjson_mut_obj_add_str(doc, list, "user", people->user);
+    yyjson_mut_obj_add_bool(doc, list, "loaded", people->loaded);
+    yyjson_mut_obj_add_bool(doc, list, "loading", people->loading);
+    yyjson_mut_obj_add_bool(doc, list, "hasArtists", people->has_artists);
+    yyjson_mut_obj_add_bool(doc, list, "hasFriends", people->has_friends);
+    yyjson_mut_obj_add_uint(doc, list, "total", people->total);
+    yyjson_mut_obj_add_int(doc, list, "filter", people->filter);
+    yyjson_mut_obj_add_uint(doc, list, "filteredTotal", people->filtered_total);
+    yyjson_mut_obj_add_str(doc, list, "error", people->error);
+    yyjson_mut_obj_add_uint(doc, list, "revision", people->revision);
+
+    yyjson_mut_val *items = yyjson_mut_obj_add_arr(doc, list, "people");
+    ProfilePerson chunk[32];
+    bool active =
+        people->loaded && people->user[0] && !strcmp(people->user, view->list.request.query) &&
+        ((view->list.request.kind == BROWSE_PROFILE_FOLLOWERS &&
+          people->kind == PROFILE_PEOPLE_FOLLOWERS) ||
+         (view->list.request.kind == BROWSE_PROFILE_FOLLOWING &&
+          people->kind == PROFILE_PEOPLE_FOLLOWING));
+
+    for (unsigned first = 0; active && people->loaded;) {
+        unsigned count = app_profile_people_rows(chunk, first, 32);
+
+        if (!count) {
+            break;
+        }
+
+        add_profile_people(doc, items, chunk, count);
+        first += count;
+
+        if (count < 32) {
+            break;
+        }
+    }
+}
+
+#define PROFILE_PREVIEW_PEOPLE 4
+
+static void add_profile_previews(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    const char *user = "";
+
+    if (view->list.request.kind == BROWSE_PROFILE_PLAYLISTS) {
+        user = view->list.request.query[0] ? view->list.request.query : view->profile.id;
+    }
+
+    yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "profilePreviews");
+    yyjson_mut_obj_add_str(doc, object, "user", user);
+
+    ProfilePerson followers[PROFILE_PREVIEW_PEOPLE];
+    ProfilePerson following[PROFILE_PREVIEW_PEOPLE];
+    unsigned follower_count = 0;
+    unsigned following_count = 0;
+
+    if (user[0]) {
+        follower_count +=
+            app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, user, followers, PROFILE_PREVIEW_PEOPLE);
+        following_count +=
+            app_profile_previews_people(PROFILE_PEOPLE_FOLLOWING, user, following, PROFILE_PREVIEW_PEOPLE);
+    }
+
+    add_profile_people(doc, yyjson_mut_obj_add_arr(doc, object, "followers"), followers, follower_count);
+    add_profile_people(doc, yyjson_mut_obj_add_arr(doc, object, "following"), following, following_count);
+    yyjson_mut_obj_add_bool(doc, object, "followersBackedOff",
+                            user[0] && app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWERS, user));
+    yyjson_mut_obj_add_bool(doc, object, "followingBackedOff",
+                            user[0] && app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWING, user));
+}
+
+static void add_profile_top(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
+    const ProfileTopState *top = &view->profile_top;
+    yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "profileTop");
+    yyjson_mut_obj_add_bool(doc, object, "loading", top->loading);
+    yyjson_mut_obj_add_bool(doc, object, "loaded", top->loaded);
+    yyjson_mut_obj_add_uint(doc, object, "revision", top->revision);
+    yyjson_mut_obj_add_str(doc, object, "error", top->error);
+    yyjson_mut_obj_add_uint(doc, object, "artistCount", top->artist_count);
+    yyjson_mut_obj_add_uint(doc, object, "trackCount", top->track_count);
+
+    yyjson_mut_val *artists = yyjson_mut_obj_add_arr(doc, object, "artists");
+    yyjson_mut_val *tracks = yyjson_mut_obj_add_arr(doc, object, "tracks");
+    BrowseKind kind = view->list.request.kind;
+    bool own = kind == BROWSE_PROFILE_PLAYLISTS && !view->list.request.query[0];
+
+    if (!own && kind != BROWSE_TOP_ARTISTS && kind != BROWSE_TOP_TRACKS) {
+        return;
+    }
+
+    unsigned artist_limit = top->artist_count < PROFILE_TOP_LIMIT ? top->artist_count : PROFILE_TOP_LIMIT;
+    unsigned track_limit = top->track_count < PROFILE_TOP_LIMIT ? top->track_count : PROFILE_TOP_LIMIT;
+
+    for (unsigned i = 0; top->loaded && i < artist_limit; ++i) {
+        const CatalogItem *item = app_profile_top_artist(i);
+
+        if (item) {
+            add_item(doc, artists, item);
+        }
+    }
+
+    for (unsigned i = 0; top->loaded && i < track_limit; ++i) {
+        const CatalogItem *item = app_profile_top_track(i);
+
+        if (item) {
+            add_item(doc, tracks, item);
+        }
+    }
 }
 
 static void add_playback(yyjson_mut_doc *doc, yyjson_mut_val *root, const View *view) {
@@ -406,6 +555,10 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
     yyjson_mut_obj_add_uint(doc, root, "librarySort", (uint64_t)view->library_sort);
     yyjson_mut_obj_add_bool(doc, root, "libraryByYou", view->library_by_you);
     add_profile(doc, root, &view->profile);
+    add_viewed_profile(doc, root, view);
+    add_profile_social(doc, root, view);
+    add_profile_previews(doc, root, view);
+    add_profile_top(doc, root, view);
 
     yyjson_mut_val *library = yyjson_mut_obj_add_arr(doc, root, "library");
 

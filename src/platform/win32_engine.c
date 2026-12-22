@@ -72,14 +72,66 @@ bool platform_read_file(const char *path, char *out, size_t capacity) {
     return true;
 }
 
-// Writes the whole text to a temporary file beside the target and replaces the
-// original with it, so readers see either the old or the new content.
-bool platform_write_file(const char *path, const char *text) {
+bool platform_read_bytes(const char *path, void **data, size_t *size, size_t limit) {
+    if (!data || !size) {
+        return false;
+    }
+
+    *data = NULL;
+    *size = 0;
+    wchar_t name[PLATFORM_PATH_CAPACITY];
+
+    if (!wide_path(path, name, PLATFORM_PATH_CAPACITY)) {
+        return false;
+    }
+
+    HANDLE file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    LARGE_INTEGER file_size;
+    bool ok = GetFileSizeEx(file, &file_size) && file_size.QuadPart > 0 &&
+              (unsigned long long)file_size.QuadPart <= (unsigned long long)limit;
+    size_t length = ok ? (size_t)file_size.QuadPart : 0;
+    unsigned char *buffer = ok ? malloc(length) : NULL;
+    size_t offset = 0;
+    ok = ok && buffer;
+
+    while (ok && offset < length) {
+        size_t remaining = length - offset;
+        DWORD requested = remaining > MAXDWORD ? MAXDWORD : (DWORD)remaining;
+        DWORD received = 0;
+
+        if (!ReadFile(file, buffer + offset, requested, &received, NULL) || !received) {
+            ok = false;
+            break;
+        }
+
+        offset += received;
+    }
+
+    ok = CloseHandle(file) && ok;
+
+    if (!ok) {
+        free(buffer);
+        return false;
+    }
+
+    *data = buffer;
+    *size = length;
+    return true;
+}
+
+// Writes bytes to a temporary file beside the target and replaces the original
+// with it, so readers see either the old or the new content.
+bool platform_write_bytes(const char *path, const void *data, size_t size) {
     static volatile LONG sequence;
     wchar_t name[PLATFORM_PATH_CAPACITY];
     wchar_t temporary[PLATFORM_PATH_CAPACITY];
 
-    if (!wide_path(path, name, PLATFORM_PATH_CAPACITY)) {
+    if ((!data && size) || !wide_path(path, name, PLATFORM_PATH_CAPACITY)) {
         return false;
     }
 
@@ -97,9 +149,8 @@ bool platform_write_file(const char *path, const char *text) {
         return false;
     }
 
-    size_t size = strlen(text);
     DWORD written = 0;
-    BOOL ok = size <= MAXDWORD && WriteFile(file, text, (DWORD)size, &written, NULL) && written == size;
+    BOOL ok = size <= MAXDWORD && WriteFile(file, data, (DWORD)size, &written, NULL) && written == size;
 
     if (ok) {
         ok = FlushFileBuffers(file);
@@ -116,6 +167,10 @@ bool platform_write_file(const char *path, const char *text) {
     }
 
     return ok;
+}
+
+bool platform_write_file(const char *path, const char *text) {
+    return platform_write_bytes(path, text, strlen(text));
 }
 
 bool platform_download(const char *url, const char *path, size_t limit) {

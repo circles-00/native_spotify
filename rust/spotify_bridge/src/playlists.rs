@@ -42,25 +42,28 @@ fn call_timeout(timeout_ms: c_uint) -> Duration {
 }
 
 /// The cover of a playlist: a sized picture when Spotify lists one, otherwise its image ID.
-fn picture_url(attributes: &ListAttributes) -> String {
-    for wanted in ["default", "large"] {
-        let sized = attributes
-            .picture_size
-            .iter()
-            .find(|size| size.target_name() == wanted && size.url().starts_with("https://"));
+pub(super) fn picture_url(attributes: &ListAttributes) -> String {
+    for wanted in [Some("default"), Some("large"), None] {
+        for size in &attributes.picture_size {
+            if wanted.is_some_and(|name| name != size.target_name()) {
+                continue;
+            }
 
-        if let Some(found) = sized {
-            return found.url().to_string();
+            let url = playlist_mosaic::image_url(size.url());
+
+            if !url.is_empty() {
+                return url;
+            }
         }
     }
 
-    let any_sized = attributes
-        .picture_size
-        .iter()
-        .find(|size| size.url().starts_with("https://"));
-
-    if let Some(found) = any_sized {
-        return found.url().to_string();
+    if attributes.picture().len() == 80 {
+        let ids: Vec<_> = attributes
+            .picture()
+            .chunks_exact(20)
+            .map(bytes_to_hex)
+            .collect();
+        return playlist_mosaic::image_url(&format!("spotify:mosaic:{}", ids.join(":")));
     }
 
     if attributes.picture().is_empty() {
@@ -360,11 +363,20 @@ async fn fetch_playlist(
     }
 
     let attributes = content.attributes.clone().unwrap_or_default();
+    let mut image = picture_url(&attributes);
+
+    if image.is_empty() && from == 0 {
+        let albums: Vec<_> = tracks_json
+            .iter()
+            .filter_map(|track| track.get("artwork")?.as_str().map(str::to_owned))
+            .collect();
+        image = playlist_mosaic::cover_from(&albums);
+    }
 
     Ok(json!({
         "revision": revision_hex(&content),
         "name": attributes.name(),
-        "image": picture_url(&attributes),
+        "image": image,
         "owner_id": content.owner_username(),
         "total": content.length().max(0),
         "scanned": scanned,

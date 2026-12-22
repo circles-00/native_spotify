@@ -9,6 +9,10 @@ static bool needs_resnapshot(const Scene *scene, const View *view) {
     return scene->first_row < view->list.first ||
            (scene->first_row + ROW_SLOTS > view->list.first + view->list.rows_count &&
             view->list.first + view->list.rows_count < view->list.count) ||
+           scene->first_row < view->profile_people.first ||
+           (scene->first_row + ROW_SLOTS > view->profile_people.first + view->profile_people.rows_count &&
+            view->profile_people.first + view->profile_people.rows_count <
+                (view->profile_people.loaded ? view->profile_people.filtered_total : 0)) ||
            scene->library_first < view->playlists.first ||
            (scene->library_first + 24 > view->playlists.first + view->playlists.rows_count &&
             view->playlists.first + view->playlists.rows_count < view->playlists.count);
@@ -214,10 +218,10 @@ void ui_controller_draw(UiController *controller, float width, float height, Can
     scene_draw(&controller->scene, view, canvas);
     uint64_t scope = ui_controller_artwork_scope(&controller->scene, view);
 
-    // NOTE: Covers stay cached while the same page scrolls; leaving it frees the ones not on screen.
+    // NOTE: Covers stay in the bounded artwork cache across pages so going back shows them
+    // without another download; the cache evicts the oldest off-screen entries when full.
     if (scope != controller->artwork_scope) {
         controller->artwork_scope = scope;
-        artwork_leave_view();
     }
 }
 
@@ -230,7 +234,7 @@ bool ui_controller_tick(UiController *controller, uint64_t now) {
 }
 
 void ui_controller_scroll(UiController *controller, float x, float y, int direction, uint64_t now) {
-    ui_controller_wheel(controller, x, y, (float)direction, 3, false, now);
+    ui_controller_wheel(controller, x, y, (float)direction, UI_WHEEL_LINES, false, now);
 }
 
 void ui_controller_wheel(UiController *controller, float x, float y, float notches, unsigned lines, bool page,

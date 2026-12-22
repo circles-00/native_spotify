@@ -1,5 +1,6 @@
 #include "app_workers_internal.h"
 #include "cache_ttl.h"
+#include "profile_social.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -497,6 +498,11 @@ static void run_job(Worker *worker, const Job *job) {
         return;
     }
 
+    if (job->action == ACTION_PROFILE_SOCIAL || job->action == ACTION_PROFILE_PEOPLE) {
+        worker_run_profile(job);
+        return;
+    }
+
     Spotify *spotify = &worker->spotify;
     spotify->last_status = 0;
 
@@ -539,6 +545,11 @@ static void run_job(Worker *worker, const Job *job) {
 
         if (job->action == ACTION_TOGGLE_LIKE) {
             app_finish_song_like(job, connect_message);
+            return;
+        }
+
+        if (job->action == ACTION_PROFILE_TOP) {
+            app_profile_top_abort(job, connect_message);
             return;
         }
 

@@ -53,6 +53,8 @@ bool spotify_song(Spotify *spotify, const char *id, CatalogItem *item);
 unsigned spotify_tracks_by_id(Spotify *spotify, const char ids[][23], unsigned count, CatalogItem *out);
 bool spotify_profile(Spotify *spotify, ProfileInfo *profile);
 bool spotify_user_profile(Spotify *spotify, const char *id, ProfileInfo *profile);
+bool spotify_top_artists(Spotify *spotify, CatalogItem *out, unsigned limit, unsigned *count);
+bool spotify_top_tracks(Spotify *spotify, CatalogItem *out, unsigned limit, unsigned *count);
 bool spotify_enqueue(Spotify *spotify, const Playback *target, const CatalogItem *item);
 bool spotify_play_radio(Spotify *spotify, const Playback *target, const CatalogItem *seed, bool play_first);
 typedef struct {

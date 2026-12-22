@@ -4,6 +4,7 @@
 #include "share_dialog.h"
 #include "create_dialog.h"
 #include "search_scene.h"
+#include "profile_people_scene.h"
 
 #include <string.h>
 
@@ -300,6 +301,25 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
 
     if (id >= HIT_ROW_FIRST && id <= HIT_ROW_LAST) {
         unsigned index = scene->first_row + (unsigned)(id - HIT_ROW_FIRST);
+
+        if (profile_people_page(scene->section)) {
+            const ProfilePerson *person = profile_person_row(&view->profile_people, index);
+
+            if (person &&
+                (person->kind == PROFILE_PERSON_ARTIST || person->kind == PROFILE_PERSON_PLAYLIST)) {
+                CatalogItem item = {.kind =
+                                        person->kind == PROFILE_PERSON_ARTIST ? ITEM_ARTIST : ITEM_PLAYLIST};
+                copy_utf8(item.id, sizeof(item.id), person->user);
+                copy_utf8(item.title, sizeof(item.title), person->name);
+                copy_utf8(item.artwork, sizeof(item.artwork), person->image);
+                scene_open_collection(scene, &item);
+            } else if (person) {
+                scene_open_section_query(scene, BROWSE_PROFILE_PLAYLISTS, person->user);
+            }
+
+            return;
+        }
+
         const CatalogItem *item = list_row(&view->list, index);
 
         if (!item || !app_select((int)index)) {
@@ -447,6 +467,7 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
 
         if (route->home) {
             scene->home = true;
+            scene->profile_playlists_full = false;
             scene->pending_browse = false;
             scene->search_due = 0;
             scene->home_page = route->home_page;
@@ -465,8 +486,15 @@ void scene_activate(Scene *scene, const View *view, HitId id) {
             scene_open_local_page(scene, BROWSE_SETTINGS);
         } else if (route->kind == BROWSE_MIX_BUILDER) {
             scene_open_mix_builder(scene, view);
+        } else if (profile_people_page(route->kind)) {
+            scene_open_section_query(scene, route->kind, route->query[0] ? route->query : NULL);
+        } else if (route->kind == BROWSE_PROFILE_PLAYLISTS && route->profile_playlists_full) {
+            scene_open_section_query(scene, route->kind, route->query[0] ? route->query : NULL);
+            scene->profile_playlists_full = true;
         } else if (route->kind == BROWSE_PROFILE_PLAYLISTS && route->query[0]) {
             scene_open_section_query(scene, route->kind, route->query);
+        } else if (route->kind == BROWSE_TOP_ARTISTS || route->kind == BROWSE_TOP_TRACKS) {
+            scene_open_section(scene, route->kind);
         } else if (route->item.id[0]) {
             scene_open_collection(scene, &route->item);
         } else {

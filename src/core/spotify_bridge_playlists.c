@@ -15,8 +15,83 @@ extern int spotify_bridge_rootlist(unsigned timeout_ms, char **json_out, char *e
 extern int spotify_bridge_playlist(const char *playlist_id, unsigned from, unsigned length, int resolve,
                                    unsigned timeout_ms, char **json_out, char *error_out,
                                    size_t error_capacity);
+extern unsigned spotify_bridge_playlist_covers_generation(void);
+extern int spotify_bridge_playlist_covers_pending(void);
+extern int spotify_bridge_playlist_cached_cover(const char *playlist_id, char *out, size_t capacity);
 extern void spotify_bridge_free_string(char *ptr);
 #endif
+
+unsigned bridge_playlist_covers_generation(void) {
+#ifdef HAVE_SPOTIFY_BRIDGE
+    return spotify_bridge_playlist_covers_generation();
+#else
+    return 0;
+#endif
+}
+
+bool bridge_playlist_covers_pending(void) {
+#ifdef HAVE_SPOTIFY_BRIDGE
+    return spotify_bridge_playlist_covers_pending() != 0;
+#else
+    return false;
+#endif
+}
+
+bool bridge_playlist_cached_cover(const char *playlist_id, char artwork[ARTWORK_URL_CAPACITY]) {
+    if (!artwork) {
+        return false;
+    }
+
+    artwork[0] = 0;
+
+#ifdef HAVE_SPOTIFY_BRIDGE
+    if (!playlist_id || !spotify_id_valid(playlist_id)) {
+        return false;
+    }
+
+    char cover[ARTWORK_URL_CAPACITY] = {0};
+
+    if (!spotify_bridge_playlist_cached_cover(playlist_id, cover, sizeof(cover)) ||
+        !artwork_url_valid(cover)) {
+        return false;
+    }
+
+    copy_utf8(artwork, ARTWORK_URL_CAPACITY, cover);
+    return artwork[0] != 0;
+#else
+    (void)playlist_id;
+    return false;
+#endif
+}
+
+bool bridge_apply_playlist_cover(CatalogItem *item, const char *image) {
+    if (!item || item->kind != ITEM_PLAYLIST || item->artwork[0] || !image ||
+        !artwork_url_valid(image)) {
+        return false;
+    }
+
+    copy_utf8(item->artwork, sizeof(item->artwork), image);
+    return item->artwork[0] != 0;
+}
+
+unsigned bridge_refresh_playlist_covers(CatalogItem *items, unsigned count) {
+    unsigned changed = 0;
+
+    for (unsigned i = 0; items && i < count; ++i) {
+        if (items[i].kind != ITEM_PLAYLIST || items[i].artwork[0]) {
+            continue;
+        }
+
+        char cover[ARTWORK_URL_CAPACITY] = {0};
+
+        if (bridge_playlist_cached_cover(items[i].id, cover) &&
+            bridge_apply_playlist_cover(&items[i], cover)) {
+            ++changed;
+        }
+    }
+
+    return changed;
+}
 
 static void set_error(char *error, size_t capacity, const char *text) {
     if (error && capacity) {
@@ -40,17 +115,32 @@ static unsigned json_count(yyjson_val *object, const char *key) {
     return (unsigned)yyjson_get_uint(value);
 }
 
-unsigned bridge_parse_rootlist(const char *json, CatalogItem *out, unsigned limit) {
+static unsigned parse_rootlist(const char *json, CatalogItem *out, unsigned limit, char *account,
+                               size_t account_capacity) {
+    if (account && account_capacity) {
+        account[0] = 0;
+    }
+
     if (!json || !out || !limit) {
         return 0;
     }
 
     yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
-    yyjson_val *playlists = yyjson_obj_get(yyjson_doc_get_root(doc), "playlists");
+
+    if (!doc) {
+        return 0;
+    }
+
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    yyjson_val *playlists = yyjson_obj_get(root, "playlists");
     unsigned count = 0;
     size_t index;
     size_t max;
     yyjson_val *entry;
+
+    if (account && account_capacity) {
+        copy_utf8(account, account_capacity, json_str(root, "user"));
+    }
 
     yyjson_arr_foreach(playlists, index, max, entry) {
         if (count >= limit) {
@@ -81,6 +171,15 @@ unsigned bridge_parse_rootlist(const char *json, CatalogItem *out, unsigned limi
 
     yyjson_doc_free(doc);
     return count;
+}
+
+unsigned bridge_parse_rootlist(const char *json, CatalogItem *out, unsigned limit) {
+    return parse_rootlist(json, out, limit, NULL, 0);
+}
+
+unsigned bridge_parse_rootlist_account(const char *json, CatalogItem *out, unsigned limit, char *account,
+                                       size_t account_capacity) {
+    return parse_rootlist(json, out, limit, account, account_capacity);
 }
 
 bool bridge_parse_playlist_page(const char *json, BridgePlaylistPage *out) {
@@ -122,8 +221,12 @@ bool bridge_parse_playlist_page(const char *json, BridgePlaylistPage *out) {
     return true;
 }
 
-unsigned bridge_rootlist(CatalogItem *out, unsigned limit, unsigned timeout_ms, char *error,
-                         size_t error_capacity) {
+static unsigned fetch_rootlist(CatalogItem *out, unsigned limit, char *account, size_t account_capacity,
+                               unsigned timeout_ms, char *error, size_t error_capacity) {
+    if (account && account_capacity) {
+        account[0] = 0;
+    }
+
     if (!out || !limit) {
         set_error(error, error_capacity, "Invalid Spotify playlists request.");
         return 0;
@@ -147,16 +250,28 @@ unsigned bridge_rootlist(CatalogItem *out, unsigned limit, unsigned timeout_ms, 
         return 0;
     }
 
-    unsigned count = bridge_parse_rootlist(json, out, limit);
+    unsigned count = bridge_parse_rootlist_account(json, out, limit, account, account_capacity);
     spotify_bridge_free_string(json);
 
     return count;
 #else
+    (void)account;
+    (void)account_capacity;
     (void)timeout_ms;
     set_error(error, error_capacity, "The Spotify bridge is not part of this build.");
 
     return 0;
 #endif
+}
+
+unsigned bridge_rootlist(CatalogItem *out, unsigned limit, unsigned timeout_ms, char *error,
+                         size_t error_capacity) {
+    return fetch_rootlist(out, limit, NULL, 0, timeout_ms, error, error_capacity);
+}
+
+unsigned bridge_rootlist_account(CatalogItem *out, unsigned limit, char *account, size_t account_capacity,
+                                 unsigned timeout_ms, char *error, size_t error_capacity) {
+    return fetch_rootlist(out, limit, account, account_capacity, timeout_ms, error, error_capacity);
 }
 
 bool bridge_playlist_page(const char *playlist_id, unsigned from, unsigned length, bool resolve,

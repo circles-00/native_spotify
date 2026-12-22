@@ -51,6 +51,9 @@ add_library(core STATIC
   src/core/api_radio.c
   src/core/spotify_bridge.c
   src/core/spotify_bridge_playlists.c
+  src/core/spotify_bridge_profile.c
+  src/core/app_profile_social.c
+  src/core/profile_top.c
   src/core/playlist_source.c
   src/core/playlist_source_spclient.c
   src/core/playlist_source_webapi.c
@@ -171,6 +174,11 @@ add_library(presentation STATIC
   src/ui/lyrics_scene.c
   src/ui/mini_player.c
   src/ui/collection_scene.c
+  src/ui/profile_scene.c
+  src/ui/profile_scene_pin.c
+  src/ui/profile_top_scene.c
+  src/ui/profile_playlist_scene.c
+  src/ui/profile_people_scene.c
   src/ui/settings_scene.c
   src/ui/builder_scene.c
   src/ui/builder_layout.c
@@ -181,6 +189,7 @@ add_library(presentation STATIC
   src/ui/raster_shapes.c
   src/ui/raster_image.c
   src/ui/artwork_cache.c
+  src/ui/artwork_disk.c
   src/ui/artwork_store.c
   "${EMBEDDED_INTER_REGULAR}"
   "${EMBEDDED_INTER_BOLD}"
@@ -480,6 +489,10 @@ if(BUILD_TESTING)
   target_link_libraries(playlist_cache_tests PRIVATE core)
   add_test(NAME playlist_cache_tests COMMAND playlist_cache_tests)
 
+  add_executable(profile_top_tests tests/profile_top_tests.c)
+  target_link_libraries(profile_top_tests PRIVATE core)
+  add_test(NAME profile_top_tests COMMAND profile_top_tests)
+
   add_executable(spotify_refresh_tests tests/spotify_refresh_tests.c)
   target_link_libraries(spotify_refresh_tests PRIVATE core)
   add_test(NAME spotify_refresh_tests COMMAND spotify_refresh_tests)
@@ -507,6 +520,10 @@ if(BUILD_TESTING)
   add_executable(artwork_store_tests tests/artwork_store_tests.c)
   target_link_libraries(artwork_store_tests PRIVATE presentation)
   add_test(NAME artwork_store_tests COMMAND artwork_store_tests)
+
+  add_executable(artwork_disk_tests tests/artwork_disk_tests.c tests/test_storage.c)
+  target_link_libraries(artwork_disk_tests PRIVATE presentation)
+  add_test(NAME artwork_disk_tests COMMAND artwork_disk_tests)
 
   add_executable(engine_tests tests/engine_tests.c)
   target_link_libraries(engine_tests PRIVATE core)
@@ -543,7 +560,30 @@ if(BUILD_TESTING)
   add_test(NAME interaction_tests COMMAND interaction_tests)
   set_tests_properties(interaction_tests PROPERTIES TIMEOUT 15)
 
-  foreach(target announcement_tests spotify_refresh_tests app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests engine_tests interaction_tests scene_draw_tests)
+  add_executable(profile_scene_tests tests/profile_scene_tests.c tests/test_storage.c ${NATIVE_UI})
+  target_link_libraries(profile_scene_tests PRIVATE presentation)
+
+  if(WIN32)
+    target_link_libraries(profile_scene_tests PRIVATE gdi32 user32 msimg32 dwmapi)
+
+    if(MSVC)
+      target_link_options(profile_scene_tests PRIVATE /STACK:8388608)
+    else()
+      target_link_options(profile_scene_tests PRIVATE -Wl,--stack,8388608)
+    endif()
+  else()
+    target_link_libraries(profile_scene_tests PRIVATE PkgConfig::UI)
+
+    if(HAVE_WAYLAND_BACKEND)
+      target_compile_definitions(profile_scene_tests PRIVATE HAVE_WAYLAND=1)
+      target_link_libraries(profile_scene_tests PRIVATE wayland_protocols)
+    endif()
+  endif()
+
+  add_test(NAME profile_scene_tests COMMAND profile_scene_tests)
+  set_tests_properties(profile_scene_tests PROPERTIES TIMEOUT 20)
+
+  foreach(target announcement_tests spotify_refresh_tests app_dispatch_tests core_tests content_tests browse_tests player_tests artwork_tests shazam_tests artwork_store_tests artwork_disk_tests engine_tests interaction_tests scene_draw_tests profile_top_tests profile_scene_tests)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
     else()

@@ -17,7 +17,7 @@ static int first_slot(const BrowseRequest *request) {
     case BROWSE_FOLLOWED_ARTISTS:
         return 3;
     case BROWSE_PROFILE_PLAYLISTS:
-        return request->query[0] ? -1 : 4;
+        return request->query[0] ? BROWSE_CACHE_LIBRARY_SLOTS : 4;
     case BROWSE_ALBUM_TRACKS:
     case BROWSE_PLAYLIST_TRACKS:
     case BROWSE_ARTIST_ALBUMS:
@@ -28,9 +28,11 @@ static int first_slot(const BrowseRequest *request) {
 }
 
 static bool same_request(const BrowseRequest *left, const BrowseRequest *right) {
+    bool owner_same = left->kind == BROWSE_PROFILE_PLAYLISTS || !strcmp(left->owner_id, right->owner_id);
+
     return left->kind == right->kind && left->filter == right->filter && left->offset == right->offset &&
-           !strcmp(left->id, right->id) && !strcmp(left->query, right->query) &&
-           !strcmp(left->owner_id, right->owner_id) && !strcmp(left->after, right->after);
+           !strcmp(left->id, right->id) && !strcmp(left->query, right->query) && owner_same &&
+           !strcmp(left->after, right->after);
 }
 
 bool browse_cache_get(BrowseCache *cache, const BrowseRequest *request, uint64_t now_ms, BrowsePage *page) {

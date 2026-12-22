@@ -58,12 +58,13 @@ Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **wit
 
 | Feature | What you get |
 | --- | --- |
-| **Native desktop** | Win32/GDI on Windows, Wayland (X11 fallback) + Cairo/Pango on Linux. Media keys, HiDPI scaling, zoom, detachable mini player. |
+| **Native desktop** | Win32/GDI on Windows, Wayland (X11 fallback) + Cairo/Pango on Linux. Media keys, HiDPI scaling, zoom, detachable mini player. Layered memory and persistent disk caching keeps artwork fast and stable across pages and restarts. |
 | **Android** | Jetpack Compose with in-app audio, MediaSession controls, Now Playing and Sleep Timer. Full-screen lyrics keep the display awake. |
 | **Discovery & Mixtapes** | Discover Weekly, Release Radar, Daily Mixes, Song Radio and a **Mixtape Builder** with presets and playlist export. |
 | **Lyrics & Credits** | Live-synced lyrics via [LRCLIB](https://lrclib.net/) and **Song Credits**. |
 | **Library** | Search, playlist editing and Spotify Connect device switching. Android remembers your scroll position when you go back. |
 | **Queue** | Watching another device through Spotify Connect keeps this app’s pending songs on this device. The Android mini player follows updates even after you close Queue. |
+| **Profiles** | Browse public playlists on your profile and others. Your own profile shows **Top artists this month** and **Top tracks this month**, only visible to you, with **Show all** on desktop and **See all** on Android. Playing a monthly top track queues the remaining playable tracks in rank order. The bridge uses album art for playlists without a cover, combining four distinct albums when available. With the optional Spotify bridge, profiles also show follower and following counts and previews with the same **Show all** or **See all** entry points into the full people lists. |
 | **Listening Activity** | Live Friend Activity with one-click playback. |
 | **Jam** *(experimental)* | Host a Jam, invite by link or QR code, and see who queued each song. |
 | **Messages** *(experimental)* | Spotify conversations, shares and song previews. |
@@ -91,7 +92,7 @@ Betas are published for every change on `main` as GitHub prereleases. See [docs/
 ## Start listening
 
 1. In the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), create an app (needs Premium) with **Web API** and the redirect URI `http://127.0.0.1:43821/callback`.
-2. Paste the **Client ID** into Native Spotify and choose **Continue with Spotify**.
+2. Paste the **Client ID** into Native Spotify and choose **Continue with Spotify**. Monthly artists and tracks use the optional Spotify bridge first. If the Web API fallback reports a permission error, reconnect once to grant access to your top items.
 3. **Desktop:** choose **Play on this computer** to set up [Spotify Soloist](https://developer.spotify.com/documentation/soloist), then pair **Native Spotify** from an official Spotify app on the same network.
 4. **Android:** tap any song to play on **Native Spotify Phone** (needs Android System WebView with Widevine DRM).
 

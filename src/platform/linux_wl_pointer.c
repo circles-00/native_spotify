@@ -482,7 +482,7 @@ static void on_pointer_frame(void *data, struct wl_pointer *pointer) {
     float x = 0.0f;
     float y = 0.0f;
     linux_wl_surface_to_scene(app, ptr->x, ptr->y, &x, &y);
-    ui_controller_wheel(&app->controller, x, y, notches, 3, false, linux_milliseconds());
+    ui_controller_wheel(&app->controller, x, y, notches, UI_WHEEL_LINES, false, linux_milliseconds());
     app->dirty = true;
 }
 

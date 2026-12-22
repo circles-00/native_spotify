@@ -1,4 +1,5 @@
 #include "scene_actions_internal.h"
+#include "profile_people_scene.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,7 @@ void scene_record_route(Scene *scene, const SceneRoute *route) {
     if (current->home == route->home && current->home_page == route->home_page &&
         (route->home ||
          (current->kind == route->kind && current->filter == route->filter &&
+          current->profile_playlists_full == route->profile_playlists_full &&
           !strcmp(current->query, route->query) && !strcmp(current->item.id, route->item.id)))) {
         return;
     }
@@ -55,11 +57,12 @@ void scene_open_section_query(Scene *scene, BrowseKind kind, const char *query) 
 
     scene_record_route(scene, &route);
     scene->category_list = false;
+    scene->profile_playlists_full = false;
     scene->home = false;
     scene->last_click = HIT_NONE;
     scene->section = kind;
     scene->collection_artwork[0] = 0;
-    scene->pending_browse = true;
+    scene->pending_browse = !profile_people_page(kind);
     scene->first_row = 0;
     scene->main_scroll = (Scroll){0};
     scene->popular_expanded = false;
@@ -94,6 +97,7 @@ void scene_search(Scene *scene) {
     copy_utf8(route.query, sizeof(route.query), scene->query);
     scene_record_route(scene, &route);
     scene->home = false;
+    scene->profile_playlists_full = false;
     scene->section = BROWSE_SEARCH;
     scene->collection_artwork[0] = 0;
     scene->pending_browse = true;
@@ -119,6 +123,7 @@ void scene_open_collection(Scene *scene, const CatalogItem *item) {
     snprintf(scene->collection_artwork, sizeof(scene->collection_artwork), "%s", item->artwork);
     scene->section = request.kind;
     scene->home = false;
+    scene->profile_playlists_full = false;
     scene->pending_browse = true;
     scene->entrance = 1;
     scene->retain_content = false;
@@ -138,6 +143,7 @@ void scene_open_artist_likes(Scene *scene, const CatalogItem *artist) {
     scene_record_route(scene, &(SceneRoute){.kind = BROWSE_ARTIST_LIKES, .item = *artist});
     scene->section = BROWSE_ARTIST_LIKES;
     scene->home = false;
+    scene->profile_playlists_full = false;
     scene->pending_browse = true;
     scene->first_row = 0;
     scene->main_scroll = (Scroll){0};
@@ -152,6 +158,7 @@ void scene_open_local_page(Scene *scene, BrowseKind kind) {
     scene->search_history_open = false;
     scene_record_route(scene, &(SceneRoute){.kind = kind});
     scene->home = false;
+    scene->profile_playlists_full = false;
     scene->last_click = HIT_NONE;
     scene->section = kind;
     scene->collection_artwork[0] = 0;
@@ -175,6 +182,7 @@ void scene_open_song_radio(Scene *scene, const CatalogItem *song) {
     scene_record_route(scene, &(SceneRoute){.kind = BROWSE_SONG_RADIO, .item = *song});
     scene->section = BROWSE_SONG_RADIO;
     scene->home = false;
+    scene->profile_playlists_full = false;
     scene->pending_browse = true;
     scene->first_row = 0;
     scene->main_scroll = (Scroll){0};
@@ -202,6 +210,7 @@ void scene_open_custom_mix(Scene *scene, unsigned index, const CatalogItem *item
     scene_record_route(scene, &(SceneRoute){.kind = BROWSE_SONG_RADIO, .item = *item});
     scene->section = BROWSE_SONG_RADIO;
     scene->home = false;
+    scene->profile_playlists_full = false;
     scene->pending_browse = false;
     scene->first_row = 0;
     scene->main_scroll = (Scroll){0};
@@ -212,6 +221,37 @@ void scene_open_custom_mix(Scene *scene, unsigned index, const CatalogItem *item
     scene->entrance = 1;
     copy_utf8(scene->collection, sizeof(scene->collection), item->title);
     copy_utf8(scene->collection_artwork, sizeof(scene->collection_artwork), item->artwork);
+}
+
+void scene_open_profile_playlists(Scene *scene, const View *view) {
+    if (view->list.request.kind != BROWSE_PROFILE_PLAYLISTS) {
+        return;
+    }
+
+    SceneRoute route = {.kind = BROWSE_PROFILE_PLAYLISTS, .profile_playlists_full = true};
+
+    if (view->list.request.query[0]) {
+        copy_utf8(route.query, sizeof(route.query), view->list.request.query);
+    }
+
+    scene_record_route(scene, &route);
+    scene->category_list = false;
+    scene->search_due = 0;
+    scene->search_history_open = false;
+    scene->profile_playlists_full = true;
+    scene->home = false;
+    scene->pending_browse = false;
+    scene->last_click = HIT_NONE;
+    scene->section = BROWSE_PROFILE_PLAYLISTS;
+    scene->collection_artwork[0] = 0;
+    scene->first_row = 0;
+    scene->main_scroll = (Scroll){0};
+    scene->main_origin = 0;
+    scene->main_row_height = 0;
+    scene->main_columns = 0;
+    scene->entrance = 1;
+    scene->retain_content = false;
+    app_viewport(0);
 }
 
 static void reset_library_scroll(Scene *scene) {
@@ -253,6 +293,7 @@ void scene_activate_navigation(Scene *scene, const View *view, HitId id) {
 
         scene_record_route(scene, &(SceneRoute){.home = true});
         scene->home_page = 0;
+        scene->profile_playlists_full = false;
         scene->home = true;
         scene->pending_browse = false;
         scene->main_scroll = (Scroll){0};

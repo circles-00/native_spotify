@@ -9,10 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-// NOTE: The user's playlist list and playlist songs go through playlist_source.c, which prefers
-// spclient over the Web API; the api_web_* functions below are its Web API source.
+// NOTE: The user's playlist list, profile playlist listing and playlist songs go through
+// playlist_source.c, which prefers spclient over the Web API; the api_web_* functions below are its
+// Web API source.
 bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *page) {
-    if (browse->kind == BROWSE_PLAYLISTS) {
+    if (browse->kind == BROWSE_PLAYLISTS || browse->kind == BROWSE_PROFILE_PLAYLISTS) {
         return playlist_source_library_page(spotify, browse, page);
     }
 
@@ -535,4 +536,95 @@ bool spotify_user_profile(Spotify *spotify, const char *id, ProfileInfo *profile
 
 bool spotify_profile(Spotify *spotify, ProfileInfo *profile) {
     return spotify_user_profile(spotify, NULL, profile);
+}
+
+bool top_items_parse(const char *json, ItemKind kind, CatalogItem *out, unsigned limit, unsigned *count) {
+    if (!json || !out || !count || (kind != ITEM_ARTIST && kind != ITEM_TRACK) || !limit || limit > 50) {
+        return false;
+    }
+
+    *count = 0;
+    yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
+
+    if (!doc) {
+        return false;
+    }
+
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    bool root_object = yyjson_is_obj(root);
+    yyjson_val *items = root_object ? yyjson_obj_get(root, "items") : NULL;
+    if (!items && root_object) {
+        items = yyjson_obj_get(root, kind == ITEM_ARTIST ? "artists" : "tracks");
+    }
+
+    bool valid = root_object && yyjson_is_arr(items);
+
+    if (valid) {
+        size_t index;
+        size_t max;
+        yyjson_val *value;
+
+        yyjson_arr_foreach(items, index, max, value) {
+            if (*count >= limit) {
+                break;
+            }
+
+            CatalogItem item;
+
+            if (!yyjson_is_obj(value) || !catalog_item_parse(value, kind, &item)) {
+                continue;
+            }
+
+            if (kind == ITEM_TRACK) {
+                yyjson_val *liked = yyjson_obj_get(value, "liked");
+
+                if (yyjson_is_bool(liked)) {
+                    item.liked = yyjson_get_bool(liked);
+                }
+            }
+
+            out[(*count)++] = item;
+        }
+    }
+
+    yyjson_doc_free(doc);
+    return valid;
+}
+
+static bool spotify_top_items(Spotify *spotify, const char *type, ItemKind kind, CatalogItem *out,
+                              unsigned limit, unsigned *count) {
+    if (count) {
+        *count = 0;
+    }
+
+    if (!spotify || !out || !count || !limit || limit > 50 || !spotify_ensure_token(spotify)) {
+        return false;
+    }
+
+    char url[160];
+    snprintf(url, sizeof(url),
+             "https://api.spotify.com/v1/me/top/%s?time_range=short_term&limit=%u&offset=0", type, limit);
+    HttpResponse response = {0};
+
+    if (!api_request_url(spotify, url, &response)) {
+        return false;
+    }
+
+    bool ok = top_items_parse(response.body, kind, out, limit, count);
+    api_response_free(&response);
+
+    if (!ok) {
+        *count = 0;
+        snprintf(spotify->message, sizeof(spotify->message), "Invalid top %s response; try again.", type);
+    }
+
+    return ok;
+}
+
+bool spotify_top_artists(Spotify *spotify, CatalogItem *out, unsigned limit, unsigned *count) {
+    return spotify_top_items(spotify, "artists", ITEM_ARTIST, out, limit, count);
+}
+
+bool spotify_top_tracks(Spotify *spotify, CatalogItem *out, unsigned limit, unsigned *count) {
+    return spotify_top_items(spotify, "tracks", ITEM_TRACK, out, limit, count);
 }

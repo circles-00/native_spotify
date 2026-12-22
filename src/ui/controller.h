@@ -3,6 +3,9 @@
 
 #include "scene.h"
 
+// NOTE: Linux desktops expose no portable wheel-lines setting, so use fewer than the usual 3.
+#define UI_WHEEL_LINES 2
+
 typedef enum {
     UI_CURSOR_ARROW,
     UI_CURSOR_HAND,

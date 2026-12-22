@@ -469,6 +469,9 @@ void app_load_startup_cache_locked(void) {
                 }
 
                 load_sidebar_locked(root);
+                content_keep_known_artwork_locked(app_state.view.library[2].items,
+                                                 app_state.view.library[2].count);
+                content_keep_known_artwork_locked(app_state.playlists, app_state.view.playlists.count);
             }
 
             yyjson_doc_free(doc);

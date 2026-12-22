@@ -231,6 +231,7 @@ void worker_run_friends(const Job *job) {
         app_messages_clear_locked();
         app_chat_clear_locked();
         app_jam_clear_locked();
+        app_profile_social_clear_locked();
         app_state.view.friends = (Friends){
             .state = friends_available() ? FRIENDS_NEEDS_LOGIN : FRIENDS_ERROR,
             .revision = app_state.view.friends.revision + 1,

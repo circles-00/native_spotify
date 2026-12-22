@@ -63,6 +63,10 @@
 - Do not weaken a warning, delete a test, or suppress a check just to make the
   build green without explaining why the rule does not apply.
 
+## OpenCode Go workers
+
+When the user requests a swarm or OpenCode workers, follow [the swarm rules](docs/SWARM.md).
+
 # Repository Search
 - Use CodeGraph as the primary tool for exploring, searching, and understanding the repository.
 - Prefer CodeGraph for locating symbols, tracing dependencies, identifying references, and understanding relationships between files.

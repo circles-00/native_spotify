@@ -1,3 +1,4 @@
+#include "app_content_internal.h"
 #include "app_session_internal.h"
 #include "cache_ttl.h"
 
@@ -313,6 +314,46 @@ bool app_queue_poll_locked(uint64_t now, bool playback_due, bool live, bool chan
     return true;
 }
 
+bool app_apply_playlist_covers_locked(unsigned covers_generation) {
+    if (covers_generation == app_state.playlist_covers_generation) {
+        return false;
+    }
+
+    app_state.playlist_covers_generation = covers_generation;
+    bool changed = false;
+
+    if (app_state.view.library_loaded[2] && app_state.view.library[2].count) {
+        changed = content_refresh_cached_playlist_covers(app_state.view.library[2].items,
+                                                         app_state.view.library[2].count) > 0;
+    }
+
+    BrowseKind kind = app_state.view.list.request.kind;
+
+    if (app_state.view.list.loaded &&
+        (kind == BROWSE_PLAYLISTS || kind == BROWSE_PROFILE_PLAYLISTS) &&
+        app_state.collection && app_state.collection_count) {
+        unsigned updated =
+            content_refresh_cached_playlist_covers(app_state.collection, app_state.collection_count);
+
+        if (updated) {
+            ++app_state.view.list.revision;
+            changed = true;
+        }
+    }
+
+    if (app_state.view.playlists.loaded && app_state.playlists && app_state.view.playlists.count) {
+        unsigned updated =
+            content_refresh_cached_playlist_covers(app_state.playlists, app_state.view.playlists.count);
+
+        if (updated) {
+            ++app_state.view.playlists.revision;
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
 int app_tick_with_progress(bool visible, bool publish_progress) {
     platform_lock();
 
@@ -448,12 +489,30 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
                  app_state.view.list.request.kind == BROWSE_QUEUE && !app_state.view.list.loading;
     bool panel_queue = !queue && refresh_queue && (app_state.queue_visible || jam);
 
+    if (app_apply_playlist_covers_locked(bridge_playlist_covers_generation())) {
+        paint = true;
+    }
+
     bool refresh_announcements = app_poll_announcements_locked(now, &deadline, &paint);
 
     Job chat_job;
     bool fetch_chat = app_chat_poll_locked(now, &deadline, &chat_job);
 
+    char retry_social_user[64] = {0};
+    bool retry_social = app_profile_social_retry_locked(now, &deadline, retry_social_user);
+    char retry_people_user[64] = {0};
+    int retry_people_kind = 0;
+    bool retry_people = app_profile_people_retry_locked(now, &deadline, &retry_people_kind, retry_people_user);
+
     platform_unlock();
+
+    if (retry_social) {
+        app_profile_social_request(retry_social_user);
+    }
+
+    if (retry_people) {
+        app_profile_people_open((ProfilePeopleKind)retry_people_kind, retry_people_user);
+    }
 
     if (send_seek) {
         app_submit_command(seek_job);

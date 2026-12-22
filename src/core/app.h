@@ -10,6 +10,8 @@
 #include "friends.h"
 #include "credits.h"
 #include "collection.h"
+#include "profile_social.h"
+#include "profile_top.h"
 #include "recommend.h"
 #include "spotify_bridge.h"
 
@@ -69,7 +71,10 @@ typedef enum {
     ACTION_SAVE_DISMISSALS,
     ACTION_LIKED_SYNC,
     ACTION_JAM,
-    ACTION_QUEUE_CLEAR_SHARED
+    ACTION_QUEUE_CLEAR_SHARED,
+    ACTION_PROFILE_SOCIAL,
+    ACTION_PROFILE_PEOPLE,
+    ACTION_PROFILE_TOP
 } Action;
 
 #define LIST_WINDOW 64
@@ -245,9 +250,13 @@ typedef struct {
     CollectionInfo details;
     ProfileInfo profile;
     struct {
+        char id[128];
         char name[256];
-        char artwork[ARTWORK_URL_CAPACITY];
+        char artwork[ARTWORK_IMAGE_URL_CAPACITY];
     } viewed_profile;
+    ProfileSocialState profile_social;
+    ProfilePeopleView profile_people;
+    ProfileTopState profile_top;
     ListView list;
     // The open playlist owner's display name, shown as "by whom" in its header.
     char list_owner[64];

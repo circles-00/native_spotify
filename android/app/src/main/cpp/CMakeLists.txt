@@ -35,6 +35,9 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/api_radio.c
     ${repo}/src/core/spotify_bridge.c
     ${repo}/src/core/spotify_bridge_playlists.c
+    ${repo}/src/core/spotify_bridge_profile.c
+    ${repo}/src/core/app_profile_social.c
+    ${repo}/src/core/profile_top.c
     ${repo}/src/core/playlist_source.c
     ${repo}/src/core/playlist_source_spclient.c
     ${repo}/src/core/playlist_source_webapi.c

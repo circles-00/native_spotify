@@ -143,6 +143,12 @@ typedef struct {
     RecPreviewTrack *rec_preview_tracks;
     unsigned rec_seed_seq;
     RecSeedItem *rec_seed_items;
+    ProfilePerson *profile_people_items;
+    ProfilePeopleCacheEntry profile_people_cache[PROFILE_CACHE_SLOTS];
+    ProfileSocialCacheEntry profile_social_cache[PROFILE_CACHE_SLOTS];
+    uint64_t profile_cache_clock;
+    unsigned profile_social_seq;
+    unsigned profile_people_seq;
     CustomHomeMix *custom_home_mixes;
     char library_filter[SEARCH_CAPACITY];
     CatalogItem *collection;
@@ -192,6 +198,8 @@ typedef struct {
     bool like_status_inflight;
     uint64_t like_status_retry_ms;
     unsigned viewport_first;
+    // Rust playlist cover generation already applied to the current playlist view.
+    unsigned playlist_covers_generation;
     CatalogItem *playlists;
     unsigned playlist_capacity;
     PlaylistUsage *playlist_usage;
@@ -212,6 +220,8 @@ typedef struct {
     bool friends_visible;
     uint64_t lyrics_next_request_ms;
     uint64_t next_friends_ms;
+    uint64_t next_profile_social_ms;
+    uint64_t next_profile_people_ms;
     char radio_guarded_uri[128];
     DetailCacheEntry detail_cache[DETAIL_CACHE_LIMIT];
     AppWake wake;
@@ -281,6 +291,21 @@ void app_save_startup_cache(void);
 bool app_startup_cache_fresh_locked(int64_t now);
 void app_run_content(Spotify *spotify, const Job *job);
 void app_run_player(Spotify *spotify, const Job *job);
+void app_run_profile_top(Spotify *spotify, const Job *job);
+void app_profile_top_abort(const Job *job, const char *error);
+const CatalogItem *app_profile_top_tracks_locked(unsigned *count);
+void app_profile_top_apply_locked(const CatalogItem *artists, unsigned artist_count,
+                                  const CatalogItem *tracks, unsigned track_count, uint64_t now);
+void app_profile_top_failed_locked(const char *error, bool rate_limited, uint64_t now);
+
+// Worker responses and layout requests carry their session so stale work is dropped under the lock.
+bool app_profile_social_request_for_session(const char *user, unsigned session);
+void app_profile_social_failure_for_session(const char *user, const char *error, unsigned session);
+void app_profile_social_seed_for_session(const char *user, const ProfileInfo *profile,
+                                         const ProfileCounts *counts, unsigned session);
+bool app_profile_previews_request_for_session(const char *user, unsigned session);
+bool app_profile_social_retry_locked(uint64_t now, uint64_t *deadline, char user[64]);
+bool app_profile_people_retry_locked(uint64_t now, uint64_t *deadline, int *kind, char user[64]);
 
 Lane app_lane_for(Action action);
 bool app_player_command(Action action);
@@ -297,6 +322,8 @@ void app_run_clear_shared_queue(const Job *job);
 bool app_queue_live_locked(void);
 bool app_playback_changed_locked(void);
 bool app_queue_poll_locked(uint64_t now, bool playback_due, bool live, bool changed);
+// Applies background-built playlist covers to open lists in place, without network requests.
+bool app_apply_playlist_covers_locked(unsigned covers_generation);
 bool app_fetch_queue(Spotify *spotify, Queue *queue, const Job *job);
 bool app_queue_from_push_locked(Queue *queue, yyjson_val *root);
 void app_jam_connect_locked(const char *playing, yyjson_val *next);

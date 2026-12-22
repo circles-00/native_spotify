@@ -137,6 +137,29 @@ typedef enum {
     HIT_DETAIL_ARTIST,
     HIT_DETAIL_LINK,
     HIT_DETAIL_ALL,
+    HIT_PROFILE_FOLLOWERS,
+    HIT_PROFILE_FOLLOWING,
+    HIT_PROFILE_FILTER_ALL,
+    HIT_PROFILE_FILTER_ARTISTS,
+    HIT_PROFILE_FILTER_FRIENDS,
+    HIT_PROFILE_COUNT_PLAYLISTS,
+    HIT_PROFILE_TOP_ARTIST_FIRST,
+    HIT_PROFILE_TOP_ARTIST_LAST = HIT_PROFILE_TOP_ARTIST_FIRST + 5,
+    HIT_PROFILE_TOP_TRACK_FIRST,
+    HIT_PROFILE_TOP_TRACK_LAST = HIT_PROFILE_TOP_TRACK_FIRST + 5,
+    HIT_PROFILE_TOP_TRACK_LIKE_FIRST,
+    HIT_PROFILE_TOP_TRACK_LIKE_LAST = HIT_PROFILE_TOP_TRACK_LIKE_FIRST + 5,
+    HIT_PROFILE_FOLLOWER_FIRST,
+    HIT_PROFILE_FOLLOWER_LAST = HIT_PROFILE_FOLLOWER_FIRST + 5,
+    HIT_PROFILE_FOLLOWING_FIRST,
+    HIT_PROFILE_FOLLOWING_LAST = HIT_PROFILE_FOLLOWING_FIRST + 5,
+    HIT_PROFILE_PLAYLIST_FIRST,
+    HIT_PROFILE_PLAYLIST_LAST = HIT_PROFILE_PLAYLIST_FIRST + 5,
+    HIT_PROFILE_SHOW_ALL_TOP_ARTISTS,
+    HIT_PROFILE_SHOW_ALL_TOP_TRACKS,
+    HIT_PROFILE_SHOW_ALL_PLAYLISTS,
+    HIT_PROFILE_SHOW_ALL_FOLLOWERS,
+    HIT_PROFILE_SHOW_ALL_FOLLOWING,
     HIT_PROFILE,
     HIT_POPULAR_FIRST,
     HIT_POPULAR_LAST = HIT_POPULAR_FIRST + 9,
@@ -380,6 +403,7 @@ typedef struct {
     bool home;
     unsigned home_page;
     bool category_list;
+    bool profile_playlists_full;
     float home_offset;
     BrowseKind kind;
     SearchFilter filter;
@@ -499,6 +523,9 @@ typedef struct {
     float main_origin;
     float main_row_height;
     unsigned main_columns;
+    float sticky_offset;
+    float profile_playlists_y;
+    bool profile_playlists_full;
     float scroll_grab;
     unsigned popular_selected;
     bool popular_expanded;

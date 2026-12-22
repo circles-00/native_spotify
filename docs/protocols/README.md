@@ -8,6 +8,9 @@ the page in the same change when the code changes.
 | --- | --- | --- |
 | [Listening Activity](listening-activity.md) | Spotify `spclient` and Dealer websocket | `rust/spotify_bridge/src/lib.rs`, `src/core/friends.c` |
 | [Messages](messages.md) | Spotify `speechless` (protobuf over HTTP) | `rust/spotify_bridge/src/messages.rs`, `message_wire.rs` |
+| [Playlists](playlists.md) | Spotify `spclient` rootlist and playlist endpoints | `rust/spotify_bridge/src/playlists.rs`, `src/core/playlist_source_spclient.c` |
+| [Profile](profile.md) | Spotify `user-profile-view` counts and followers/following lists | `rust/spotify_bridge/src/profile.rs`, `src/core/app_profile_social.c` |
+| [Top artists and tracks](top.md) | Spotify public Web API `me/top` endpoints | `src/core/api_catalog.c`, `src/core/profile_top.c` |
 | [Song identification](shazam.md) | Shazam `amp.shazam.com` tag endpoint | `src/core/shazam.c`, `android/.../Shazam.kt` |
 | [Jams and the shared queue](jams.md) | Spotify `social-connect`, URL dispenser and Connect state (`connect-state/v1`) | `rust/spotify_bridge/src/jam.rs`, `jam_feed.rs`, `src/core/app_jam.c`, `app_shared_queue.c` |
 

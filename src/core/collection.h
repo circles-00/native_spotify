@@ -27,7 +27,7 @@ typedef struct {
 typedef struct {
     char id[128];
     char name[256];
-    char artwork[ARTWORK_URL_CAPACITY];
+    char artwork[ARTWORK_IMAGE_URL_CAPACITY];
     bool loaded;
 } ProfileInfo;
 

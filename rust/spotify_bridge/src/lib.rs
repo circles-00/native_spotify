@@ -50,6 +50,8 @@ mod message_wire;
 mod messages;
 mod playlist_mosaic;
 mod playlists;
+mod profile;
+mod profile_top;
 mod profile_cache;
 mod stations;
 mod tracks;
@@ -558,6 +560,23 @@ async fn post_spclient_json(session: &Session, url: &str, body: &[u8]) -> Result
         .map_err(|err| format!("Failed to read response: {err}"))
 }
 
+fn http_status_error(resp: &reqwest::Response) -> String {
+    let status = resp.status();
+
+    if status.as_u16() == 429 {
+        if let Some(seconds) = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+        {
+            return format!("Spotify returned 429 retry after {seconds}s");
+        }
+    }
+
+    format!("Spotify returned {status}")
+}
+
 async fn get_spclient(session: &Session, path: &str, accept: &str) -> Result<Vec<u8>, String> {
     let (access_token, client_token) = desktop_auth_tokens(session).await?;
     let http = desktop_http_client()?;
@@ -573,7 +592,7 @@ async fn get_spclient(session: &Session, path: &str, accept: &str) -> Result<Vec
         .map_err(|err| format!("Request failed: {err}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Spotify returned {}", resp.status()));
+        return Err(http_status_error(&resp));
     }
 
     resp.bytes()
@@ -1500,6 +1519,8 @@ pub extern "C" fn spotify_bridge_set_profile_cache_dir(dir: *const c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let path = cstr_to_string(dir).filter(|p| !p.is_empty()).map(PathBuf::from);
 
+        playlist_mosaic::set_cache_dir(path.clone());
+
         if let Ok(mut guard) = PROFILE_DIR.lock() {
             *guard = path;
         }
@@ -1513,6 +1534,19 @@ pub extern "C" fn spotify_bridge_set_open_url(callback: Option<OpenUrlCallback>)
             *guard = callback;
         }
     }));
+}
+
+pub(crate) fn notify_core() {
+    let callback = state().ok().and_then(|mutex| {
+        mutex
+            .lock()
+            .ok()
+            .and_then(|guard| guard.sub.lock().ok().and_then(|sub| sub.notify))
+    });
+
+    if let Some(notify) = callback {
+        notify();
+    }
 }
 
 #[no_mangle]

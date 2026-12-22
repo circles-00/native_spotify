@@ -24,6 +24,12 @@ internal object NativeCore {
     external fun refresh()
     external fun search(query: String, filter: Int): Boolean
     external fun browse(kind: Int): Boolean
+    external fun browseProfile(user: String): Boolean
+    external fun browseProfilePeople(kind: Int, user: String): Boolean
+    external fun profilePeopleFilter(filter: Int): Boolean
+    external fun profileTopRequest()
+    external fun profileTopOpen(kind: Int): Boolean
+    external fun profilePreviewsRequest(user: String): Boolean
     external fun open(item: String): Boolean
     external fun toggleLike(item: String): Boolean
     external fun artistLikes(item: String): Boolean
@@ -314,6 +320,40 @@ internal data class CoreProfile(
     val id: String = "", val name: String = "", val artwork: String = "", val loaded: Boolean = false,
 )
 
+internal data class ProfilePersonInfo(
+    val user: String = "", val name: String = "", val image: String = "",
+    val kind: Int = BuildConfig.PROFILE_PERSON_PROFILE,
+)
+
+internal data class ProfileSocialInfo(
+    val user: String = "", val loaded: Boolean = false, val loading: Boolean = false,
+    val followersKnown: Boolean = false, val followers: Long = 0,
+    val followingKnown: Boolean = false, val following: Long = 0,
+    val error: String = "", val revision: Int = 0,
+)
+
+internal data class ProfilePeopleInfo(
+    val kind: Int = 0, val user: String = "", val loaded: Boolean = false, val loading: Boolean = false,
+    val hasArtists: Boolean = false, val hasFriends: Boolean = false,
+    val total: Int = 0, val filter: Int = BuildConfig.PROFILE_PEOPLE_FILTER_ALL, val filteredTotal: Int = 0,
+    val error: String = "", val revision: Int = 0,
+    val people: List<ProfilePersonInfo> = emptyList(),
+)
+
+internal data class ProfilePreviewsInfo(
+    val user: String = "",
+    val followers: List<ProfilePersonInfo> = emptyList(),
+    val following: List<ProfilePersonInfo> = emptyList(),
+    val followersBackedOff: Boolean = false,
+    val followingBackedOff: Boolean = false,
+)
+
+internal data class ProfileTopInfo(
+    val loading: Boolean = false, val loaded: Boolean = false, val revision: Int = 0, val error: String = "",
+    val artistCount: Int = 0, val trackCount: Int = 0,
+    val artists: List<Item> = emptyList(), val tracks: List<Item> = emptyList(),
+)
+
 internal data class RecPreviewTrackInfo(
     val id: String, val title: String, val detail: String, val artwork: String,
     val durationMs: Int, val playable: Boolean, val explicit: Boolean, val liked: Boolean,
@@ -343,7 +383,13 @@ internal data class CoreState(
     val started: Boolean = false, val authenticated: Boolean = false, val connecting: Boolean = false,
     val loadingIntro: Boolean = true, val playbackPreparing: Boolean = false, val status: String = "", val clientId: String = "", val session: Int = 0, val searchRadio: Boolean = false, val recProvider: Int = 0,
     val librarySort: Int = 0, val libraryByYou: Boolean = false,
-    val profile: CoreProfile = CoreProfile(), val savedTracks: Page = Page(), val savedAlbums: Page = Page(),
+    val profile: CoreProfile = CoreProfile(),
+    val viewedProfile: CoreProfile = CoreProfile(),
+    val profileSocial: ProfileSocialInfo = ProfileSocialInfo(),
+    val profilePeople: ProfilePeopleInfo = ProfilePeopleInfo(),
+    val profilePreviews: ProfilePreviewsInfo = ProfilePreviewsInfo(),
+    val profileTop: ProfileTopInfo = ProfileTopInfo(),
+    val savedTracks: Page = Page(), val savedAlbums: Page = Page(),
     val playlistsPage: Page = Page(), val recent: List<Item> = emptyList(), val recentLoaded: Boolean = false,
     val recentPermissionRequired: Boolean = false,
     val dailyMixes: List<Item> = emptyList(), val discoverMixes: List<Item> = emptyList(),
@@ -367,6 +413,13 @@ internal data class CoreState(
 )
 
 private fun JSONArray?.objects(): List<JSONObject> = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
+
+private fun JSONArray?.profilePeople(): List<ProfilePersonInfo> = objects().map {
+    ProfilePersonInfo(
+        it.optString("user"), it.optString("name"), it.optString("image"),
+        it.optInt("kind", BuildConfig.PROFILE_PERSON_PROFILE),
+    )
+}
 
 internal fun itemFromJson(json: String): Item? = runCatching { JSONObject(json).item() }.getOrNull()
 
@@ -479,6 +532,11 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
     val library = root.optJSONArray("library").objects().map { it.page() }
     val details = root.optJSONObject("details") ?: JSONObject()
     val profile = root.optJSONObject("profile") ?: JSONObject()
+    val viewedProfile = root.optJSONObject("viewedProfile") ?: JSONObject()
+    val social = root.optJSONObject("profileSocial") ?: JSONObject()
+    val people = root.optJSONObject("profilePeople") ?: JSONObject()
+    val previews = root.optJSONObject("profilePreviews") ?: JSONObject()
+    val top = root.optJSONObject("profileTop") ?: JSONObject()
 
     return CoreState(
         started = true,
@@ -499,6 +557,50 @@ internal fun parseSnapshot(json: String, now: Long = clock()): CoreState {
         libraryByYou = root.optBoolean("libraryByYou"),
         profile = CoreProfile(profile.optString("id"), profile.optString("name"), profile.optString("artwork"),
             profile.optBoolean("loaded")),
+        viewedProfile = CoreProfile(viewedProfile.optString("id"), viewedProfile.optString("name"),
+            viewedProfile.optString("artwork"), viewedProfile.optBoolean("loaded")),
+        profileSocial = ProfileSocialInfo(
+            user = social.optString("user"),
+            loaded = social.optBoolean("loaded"),
+            loading = social.optBoolean("loading"),
+            followersKnown = social.optBoolean("followersKnown"),
+            followers = social.optLong("followers"),
+            followingKnown = social.optBoolean("followingKnown"),
+            following = social.optLong("following"),
+            error = social.optString("error"),
+            revision = social.optInt("revision"),
+        ),
+        profilePeople = ProfilePeopleInfo(
+            kind = people.optInt("kind"),
+            user = people.optString("user"),
+            loaded = people.optBoolean("loaded"),
+            loading = people.optBoolean("loading"),
+            hasArtists = people.optBoolean("hasArtists"),
+            hasFriends = people.optBoolean("hasFriends"),
+            total = people.optInt("total"),
+            filter = people.optInt("filter", BuildConfig.PROFILE_PEOPLE_FILTER_ALL),
+            filteredTotal = people.optInt("filteredTotal"),
+            error = people.optString("error"),
+            revision = people.optInt("revision"),
+            people = people.optJSONArray("people").profilePeople(),
+        ),
+        profilePreviews = ProfilePreviewsInfo(
+            user = previews.optString("user"),
+            followers = previews.optJSONArray("followers").profilePeople(),
+            following = previews.optJSONArray("following").profilePeople(),
+            followersBackedOff = previews.optBoolean("followersBackedOff"),
+            followingBackedOff = previews.optBoolean("followingBackedOff"),
+        ),
+        profileTop = ProfileTopInfo(
+            loading = top.optBoolean("loading"),
+            loaded = top.optBoolean("loaded"),
+            revision = top.optInt("revision"),
+            error = top.optString("error"),
+            artistCount = top.optInt("artistCount"),
+            trackCount = top.optInt("trackCount"),
+            artists = top.items("artists"),
+            tracks = top.items("tracks"),
+        ),
         savedTracks = library.getOrElse(0) { Page() },
         savedAlbums = library.getOrElse(1) { Page() },
         playlistsPage = library.getOrElse(2) { Page() },
@@ -681,6 +783,12 @@ internal object Core {
     fun refresh() = send { NativeCore.refresh() }
     fun search(query: String, filter: Int) = send { NativeCore.search(query, filter) }
     fun browse(kind: Int) = send { NativeCore.browse(kind) }
+    fun browseProfile(user: String) = send { NativeCore.browseProfile(user) }
+    fun browseProfilePeople(kind: Int, user: String) = send { NativeCore.browseProfilePeople(kind, user) }
+    fun profilePeopleFilter(filter: Int) = send { NativeCore.profilePeopleFilter(filter) }
+    fun profileTopRequest() = send { NativeCore.profileTopRequest() }
+    fun profileTopOpen(kind: Int) = send { NativeCore.profileTopOpen(kind) }
+    fun profilePreviewsRequest(user: String) = send { NativeCore.profilePreviewsRequest(user) }
     fun open(item: Item) = send { NativeCore.open(item.json) }
     fun toggleLike(item: Item) = send { NativeCore.toggleLike(item.json) }
     fun artistLikes(item: Item) = send { NativeCore.artistLikes(item.json) }

@@ -18,43 +18,41 @@ bool app_selected_item(CatalogItem *item) {
 
 static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse, bool use_list);
 
-// NOTE: Spotify plays a popular song inside the artist context, so the rest of the top tracks
-// follow it. The Web API cannot start an artist context at a chosen track, so send the popular
-// tracks from the chosen one onward as the play list instead. Needs the platform lock.
-static unsigned queue_popular_locked(const CatalogItem *item, const BrowseRequest *browse, Job *job,
-                                     CatalogItem *order) {
+// These lists have no Spotify context URI. Keep the displayed queue and playback IDs in sync.
+static const CatalogItem *queue_ranked_locked(const CatalogItem *item, const BrowseRequest *browse, Job *job,
+                                              unsigned *count) {
     const CollectionInfo *details = &app_state.view.details;
+    const CatalogItem *tracks = NULL;
+    unsigned length = 0;
 
-    bool artist_page = browse->kind == BROWSE_ARTIST_ALBUMS && item->kind == ITEM_TRACK &&
-                       details->item.kind == ITEM_ARTIST && !strcmp(details->item.id, browse->id);
-
-    if (!artist_page) {
-        return 0;
+    if (item->kind != ITEM_TRACK) {
+        return NULL;
     }
 
-    unsigned start = details->popular_count;
+    if (browse->kind == BROWSE_ARTIST_ALBUMS && details->item.kind == ITEM_ARTIST &&
+        !strcmp(details->item.id, browse->id)) {
+        tracks = details->popular;
+        length = details->popular_count;
+    } else if (browse->kind == BROWSE_TOP_TRACKS ||
+               (browse->kind == BROWSE_PROFILE_PLAYLISTS && !browse->query[0])) {
+        tracks = app_profile_top_tracks_locked(&length);
+    }
 
-    for (unsigned i = 0; i < details->popular_count; ++i) {
-        if (!strcmp(details->popular[i].id, item->id)) {
-            start = i;
-            break;
+    unsigned first = 0;
+
+    while (first < length && strcmp(tracks[first].id, item->id)) {
+        ++first;
+    }
+
+    for (unsigned i = first; i < length && job->track_count < SONG_RADIO_LIMIT; ++i) {
+        if (item_can_play(&tracks[i])) {
+            memcpy(job->track_ids[job->track_count++], tracks[i].id, sizeof(tracks[i].id));
         }
+
+        ++*count;
     }
 
-    unsigned count = 0;
-
-    for (unsigned i = start; i < details->popular_count && job->track_count < SONG_RADIO_LIMIT; ++i) {
-        const CatalogItem *track = &details->popular[i];
-
-        if (!item_can_play(track)) {
-            continue;
-        }
-
-        memcpy(job->track_ids[job->track_count++], track->id, sizeof(track->id));
-        order[count++] = *track;
-    }
-
-    return count;
+    return first < length ? tracks + first : NULL;
 }
 
 static bool play_item_in_context(const CatalogItem *item, bool use_list) {
@@ -100,10 +98,10 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
         copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.profile.id);
     }
 
-    CatalogItem popular[sizeof(app_state.view.details.popular) / sizeof(app_state.view.details.popular[0])];
-    unsigned popular_count = queue_popular_locked(item, browse, &job, popular);
+    unsigned ranked_count = 0;
+    const CatalogItem *ranked = queue_ranked_locked(item, browse, &job, &ranked_count);
 
-    if (use_list && item->kind == ITEM_TRACK && !collection && !popular_count &&
+    if (use_list && item->kind == ITEM_TRACK && !collection && !ranked &&
         (kind == BROWSE_SONG_RADIO || kind == BROWSE_SAVED_TRACKS || kind == BROWSE_ARTIST_LIKES ||
          (kind == BROWSE_PLAYLIST_TRACKS && arranged))) {
         bool found = false;
@@ -128,10 +126,11 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
     if (app_state.view.authenticated && (local || remote || preparing || job.target.has_device)) {
         app_replace_up_next_locked();
         app_explicit_play_locked(job.item.id);
-        app_capture_play_order_locked(&job);
 
-        if (popular_count) {
-            app_capture_play_order_items_locked(popular, popular_count);
+        if (ranked) {
+            app_capture_play_order_items_locked(ranked, ranked_count);
+        } else {
+            app_capture_play_order_locked(&job);
         }
 
         if (job.item.kind == ITEM_PLAYLIST && spotify_id_valid(job.item.id)) {

@@ -12,7 +12,7 @@
     "streaming user-read-playback-state user-read-currently-playing user-modify-playback-state "             \
     "user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private "           \
     "playlist-modify-public user-read-recently-played user-follow-read user-follow-modify "                  \
-    "user-library-modify user-read-private"
+    "user-library-modify user-read-private user-top-read"
 
 typedef struct {
     char verifier[44];

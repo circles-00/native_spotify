@@ -178,6 +178,11 @@ static void handle_queue(Spotify *spotify, const Job *job) {
 }
 
 void app_run_content(Spotify *spotify, const Job *job) {
+    if (job->action == ACTION_PROFILE_TOP) {
+        app_run_profile_top(spotify, job);
+        return;
+    }
+
     if (job->action == ACTION_LIKES) {
         content_handle_likes(spotify, job);
         return;

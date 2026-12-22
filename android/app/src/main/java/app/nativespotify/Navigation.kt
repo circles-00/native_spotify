@@ -79,7 +79,24 @@ internal data class Destination(val screen: String, val request: String = "", va
             request == "open" && target != null -> Core.open(target)
             request == "likes" && target != null -> Core.artistLikes(target)
             request == "radio" && target != null -> Core.songRadio(target)
-            request.startsWith("browse:") -> request.removePrefix("browse:").toIntOrNull()?.let(Core::browse)
+            request.startsWith("profile:") -> {
+                val user = request.removePrefix("profile:")
+                if (user.isNotEmpty()) Core.browseProfile(user)
+            }
+            request.startsWith("browseProfile:") -> {
+                val parsed = parsePeopleDestination(request)
+
+                if (parsed != null) {
+                    Core.browseProfilePeople(parsed.first, parsed.second)
+                }
+            }
+            request.startsWith("browse:") -> request.removePrefix("browse:").toIntOrNull()?.let { kind ->
+                if (kind == BuildConfig.BROWSE_TOP_ARTISTS || kind == BuildConfig.BROWSE_TOP_TRACKS) {
+                    Core.profileTopOpen(kind)
+                } else {
+                    Core.browse(kind)
+                }
+            }
         }
     }
 }

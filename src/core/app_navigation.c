@@ -6,13 +6,39 @@
 
 bool app_begin_browse(Job job) {
     BrowsePage page;
+    char profile_social_user[64] = {0};
     platform_lock();
 
     if (job.browse.kind == BROWSE_PROFILE_PLAYLISTS) {
-        memset(&app_state.view.viewed_profile, 0, sizeof(app_state.view.viewed_profile));
+        bool keep_header = job.browse.query[0] && !strcmp(app_state.view.viewed_profile.id, job.browse.query);
+
+        if (!keep_header) {
+            memset(&app_state.view.viewed_profile, 0, sizeof(app_state.view.viewed_profile));
+        }
 
         if (!job.browse.query[0] && app_state.view.profile.loaded) {
             copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.profile.id);
+        } else if (job.browse.query[0]) {
+            ProfileInfo cached = {0};
+
+            if (app_profile_social_profile_locked(job.browse.query, &cached) ||
+                app_profile_person_profile_locked(job.browse.query, &cached)) {
+                copy_utf8(app_state.view.viewed_profile.id, sizeof(app_state.view.viewed_profile.id),
+                          job.browse.query);
+                copy_utf8(app_state.view.viewed_profile.name, sizeof(app_state.view.viewed_profile.name),
+                          cached.name);
+                copy_utf8(app_state.view.viewed_profile.artwork,
+                          sizeof(app_state.view.viewed_profile.artwork), cached.artwork);
+                copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), cached.id);
+            } else if (keep_header && app_state.view.viewed_profile.id[0]) {
+                copy_utf8(job.browse.owner_id, sizeof(job.browse.owner_id), app_state.view.viewed_profile.id);
+            }
+        }
+
+        const char *social = job.browse.query[0] ? job.browse.query : job.browse.owner_id;
+
+        if (browse_user_id_valid(social)) {
+            copy_utf8(profile_social_user, sizeof(profile_social_user), social);
         }
     }
 
@@ -121,30 +147,36 @@ bool app_begin_browse(Job job) {
         job.value = 1;
     }
 
+    bool profile_cache =
+        job.browse.kind != BROWSE_PROFILE_PLAYLISTS || job.browse.query[0] || app_state.view.profile.loaded;
     bool cached = app_state.view.authenticated && !full_list && job.browse.kind != BROWSE_SONG_RADIO &&
-                  (job.browse.kind != BROWSE_PROFILE_PLAYLISTS ||
-                   (!job.browse.query[0] && app_state.view.profile.loaded)) &&
+                  profile_cache &&
                   browse_cache_get(&app_state.browse_cache, &job.browse, platform_milliseconds(), &page);
 
     if (cached) {
+        if (job.browse.kind == BROWSE_PLAYLISTS || job.browse.kind == BROWSE_PROFILE_PLAYLISTS) {
+            content_keep_known_artwork_locked(page.items, page.count);
+        }
+
         cached = app_collection_store(&job.browse, &page, false);
         app_state.view.list.loading = !cached;
     }
 
+    bool request_social = profile_social_user[0] != 0;
+
     platform_unlock();
 
-    if (cached) {
+    if (cached || app_submit(job)) {
         if (details) {
             app_submit((Job){.action = ACTION_DETAILS, .browse = job.browse});
         }
 
-        app_wake();
-        return true;
-    }
+        if (request_social) {
+            app_profile_social_request(profile_social_user);
+        }
 
-    if (app_submit(job)) {
-        if (details) {
-            app_submit((Job){.action = ACTION_DETAILS, .browse = job.browse});
+        if (job.browse.kind == BROWSE_PROFILE_PLAYLISTS && !job.browse.query[0]) {
+            app_profile_top_request();
         }
 
         app_wake();
@@ -165,6 +197,17 @@ bool app_begin_browse(Job job) {
 }
 
 static bool browse(BrowseKind kind, const char *query, SearchFilter filter) {
+    if (kind == BROWSE_PROFILE_FOLLOWERS || kind == BROWSE_PROFILE_FOLLOWING) {
+        ProfilePeopleKind people =
+            kind == BROWSE_PROFILE_FOLLOWERS ? PROFILE_PEOPLE_FOLLOWERS : PROFILE_PEOPLE_FOLLOWING;
+        return app_profile_people_open(people, query);
+    }
+
+    if (kind == BROWSE_TOP_ARTISTS || kind == BROWSE_TOP_TRACKS) {
+        app_profile_top_open(kind);
+        return true;
+    }
+
     Job job = {.action = ACTION_BROWSE, .browse = {.kind = kind, .filter = filter}};
     char url[1200];
 

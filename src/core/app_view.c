@@ -134,8 +134,11 @@ void app_reset_session(void) {
     app_state.playlists = NULL;
     app_state.playlist_capacity = 0;
     memset(&app_state.view.playlists, 0, sizeof(app_state.view.playlists));
+    app_profile_social_clear_locked();
+    app_profile_top_clear_locked();
     ++app_state.browse_seq;
     app_state.viewport_first = 0;
+    app_state.playlist_covers_generation = bridge_playlist_covers_generation();
     app_state.library_first = 0;
     app_state.view.list.selected = -1;
     app_state.view.engine_device_id[0] = 0;
@@ -276,6 +279,23 @@ void app_snapshot_into(View *out) {
 
     out->list.first = first;
     out->list.rows_count = rows;
+
+    unsigned people_total = out->profile_people.loaded ? out->profile_people.filtered_total : 0;
+    unsigned people_first = app_state.viewport_first;
+
+    if (people_first > people_total) {
+        people_first = people_total;
+    }
+
+    unsigned people_rows = 0;
+
+    if (people_total && app_state.profile_people_items) {
+        people_rows = app_profile_people_visible_rows_locked(out->profile_people.rows, people_first,
+                                                             PROFILE_PEOPLE_WINDOW);
+    }
+
+    out->profile_people.first = people_rows ? people_first : 0;
+    out->profile_people.rows_count = people_rows;
 
     bool in_liked_songs = out->list.request.kind == BROWSE_SAVED_TRACKS;
 

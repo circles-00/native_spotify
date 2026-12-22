@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app.h"
+#include "app_content_internal.h"
 #include "app_internal.h"
+#include "app_workers_internal.h"
 #include "test_storage.h"
 #include "app_chat_internal.h"
 #include "share_dialog.h"
@@ -16,6 +18,7 @@
 #include "ui/scene_draw_internal.h"
 #include "ui/scene_internal.h"
 #include "ui/panel_chat.h"
+#include "ui/profile_people_scene.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -2435,7 +2438,7 @@ static TEST_NOINLINE void test_rendering(void) {
                  i + 1);
     }
 
-    for (unsigned state = 0; state < 32; ++state) {
+    for (unsigned state = 0; state < 33; ++state) {
         unsigned width = state == 9                                               ? 1600
                          : state == 2 || state == 5 || state == 10 || state == 11 ? 960
                                                                                   : 1280;
@@ -2512,6 +2515,16 @@ static TEST_NOINLINE void test_rendering(void) {
             }
 
             view.profile = (ProfileInfo){.loaded = true, .id = "user123", .name = "Native Listener"};
+        }
+
+        if (state == 18) {
+            view.friends.connected = true;
+            view.profile_social = (ProfileSocialState){.loaded = true,
+                                                       .followers_known = true,
+                                                       .following_known = true,
+                                                       .followers = 24,
+                                                       .following = 26};
+            copy_utf8(view.profile_social.user, sizeof(view.profile_social.user), "user123");
         }
 
         if (state == 7 || state == 8) {
@@ -2612,6 +2625,27 @@ static TEST_NOINLINE void test_rendering(void) {
             view.list.loaded = true;
         }
 
+        if (state == 32) {
+            scene.home = false;
+            scene.section = BROWSE_PROFILE_FOLLOWERS;
+            view.profile_people = (ProfilePeopleView){.kind = PROFILE_PEOPLE_FOLLOWERS,
+                                                      .loaded = true,
+                                                      .has_artists = true,
+                                                      .has_friends = true,
+                                                      .total = 3,
+                                                      .filtered_total = 3,
+                                                      .rows_count = 3};
+            snprintf(view.profile_people.user, sizeof(view.profile_people.user), "user123");
+
+            for (unsigned i = 0; i < 3; ++i) {
+                ProfilePerson *person = &view.profile_people.rows[i];
+                snprintf(person->user, sizeof(person->user), "person%u", i + 1);
+                snprintf(person->name, sizeof(person->name), "Fixture person %u", i + 1);
+                snprintf(person->image, sizeof(person->image), "https://i.scdn.co/image/%u", i + 1);
+                person->kind = i == 1 ? PROFILE_PERSON_ARTIST : PROFILE_PERSON_PROFILE;
+            }
+        }
+
         if (state == 31) {
             scene.add_song_open = true;
             scene.add_song_query[0] = 0;
@@ -2665,10 +2699,25 @@ static TEST_NOINLINE void test_rendering(void) {
             CHECK(!scene.hits[HIT_BUILDER_GENERATE].enabled);
         }
 
+        if (state == 18) {
+            CHECK(scene.hits[HIT_PROFILE_FOLLOWERS].enabled);
+            CHECK(scene.hits[HIT_PROFILE_FOLLOWING].enabled);
+        }
+
         if (state == 28) {
             CHECK(!scene.hits[HIT_ADD_SONG_ROW_FIRST].enabled);
             CHECK(scene.hits[HIT_ADD_SONG_ROW_FIRST].rect.h > 0);
             CHECK(!scene.hits[HIT_ADD_SONG_ROW_FIRST + 5].enabled);
+        }
+
+        if (state == 32) {
+            CHECK(scene.hits[HIT_ROW_FIRST].enabled && scene.hits[HIT_ROW_FIRST + 2].enabled);
+            CHECK(scene.hits[HIT_PROFILE_FILTER_ALL].enabled &&
+                  scene.hits[HIT_PROFILE_FILTER_ARTISTS].enabled &&
+                  scene.hits[HIT_PROFILE_FILTER_FRIENDS].enabled);
+            Rect pill = scene.hits[HIT_PROFILE_FILTER_ARTISTS].rect;
+            CHECK(scene_hit(&scene, pill.x + pill.w / 2, pill.y + pill.h / 2) == HIT_PROFILE_FILTER_ARTISTS);
+            CHECK(!strcmp(view.profile_people.rows[0].name, "Fixture person 1"));
         }
 
         if (state == 22) {
@@ -4334,6 +4383,695 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
     free(view);
 }
 
+static TEST_NOINLINE void test_profile_people_partial_row_is_clickable(void) {
+    Scene scene;
+    scene_init(&scene);
+    View *view = calloc(1, sizeof(*view));
+    CHECK(view != NULL);
+    scene.home = false;
+    scene.section = BROWSE_PROFILE_FOLLOWERS;
+    scene.content = (Rect){0, 54, 1000, 420};
+    view->authenticated = true;
+    view->profile_people = (ProfilePeopleView){.kind = PROFILE_PEOPLE_FOLLOWERS,
+                                               .loaded = true,
+                                               .has_artists = true,
+                                               .has_friends = true,
+                                               .total = 10,
+                                               .filtered_total = 10};
+    profile_people_scene_layout(&scene, view);
+
+    Rect second = scene.hits[HIT_ROW_FIRST + 5].rect;
+    CHECK(second.y < scene.content.y + scene.content.h &&
+          second.y + second.h > scene.content.y + scene.content.h);
+    CHECK(scene.hits[HIT_ROW_FIRST + 5].enabled);
+    CHECK(scene_hit(&scene, second.x + second.w / 2, second.y + 10) == HIT_ROW_FIRST + 5);
+    free(view);
+}
+
+static TEST_NOINLINE void test_profile_social_loading_and_revisit(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    Worker *friends = &app_state.workers[LANE_FRIENDS];
+    wait_for_worker(friends);
+    app_reset_session();
+
+    platform_lock();
+    friends->running = true;
+    friends->head = 0;
+    friends->count = 0;
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    app_state.view.profile.loaded = true;
+    copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
+    copy_utf8(app_state.view.profile.name, sizeof(app_state.view.profile.name), "Listener");
+    platform_unlock();
+
+    // Opening a profile starts one social request and one preview request; revisiting does not queue another.
+    CHECK(app_profile_social_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 2);
+    Job social_job = friends->jobs[friends->head];
+    Job preview_job = friends->jobs[(friends->head + 1) % LANE_CAPACITY];
+    platform_unlock();
+    CHECK(social_job.action == ACTION_PROFILE_SOCIAL && !strcmp(social_job.browse.query, "listener"));
+    CHECK(preview_job.action == ACTION_PROFILE_PEOPLE && (preview_job.value & (1u << 31)) != 0 &&
+          !strcmp(preview_job.browse.query, "listener"));
+    CHECK(!app_profile_social_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 2);
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    app_reset_session();
+
+    uint64_t now = platform_milliseconds();
+    BrowseRequest profile_request = {.kind = BROWSE_PROFILE_PLAYLISTS};
+    BrowsePage page = {.limit = BROWSE_PAGE_SIZE};
+    platform_lock();
+    friends->running = true;
+    friends->head = 0;
+    friends->count = 0;
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    app_state.view.profile.loaded = true;
+    copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
+    copy_utf8(app_state.view.profile.name, sizeof(app_state.view.profile.name), "Listener");
+    ProfileSocialCacheEntry *social = &app_state.profile_social_cache[0];
+    social->used = true;
+    social->fetched_ms = now;
+    social->last_used = ++app_state.profile_cache_clock;
+    social->followers_known = true;
+    social->following_known = true;
+    social->followers = 24;
+    social->following = 26;
+    copy_utf8(social->user, sizeof(social->user), "listener");
+    copy_utf8(social->id, sizeof(social->id), "listener");
+    copy_utf8(social->name, sizeof(social->name), "Listener");
+    browse_cache_store(&app_state.browse_cache, &profile_request, &page, now);
+    platform_unlock();
+
+    View *snapshot = malloc(sizeof(*snapshot));
+    CHECK(snapshot != NULL);
+    CHECK(app_browse(BROWSE_PROFILE_PLAYLISTS, NULL));
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job cached_preview = friends->jobs[friends->head];
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    CHECK(cached_preview.action == ACTION_PROFILE_PEOPLE && (cached_preview.value & (1u << 31)) != 0);
+    app_snapshot_into(snapshot);
+    CHECK(snapshot->profile_social.loaded && !snapshot->profile_social.loading);
+    CHECK(snapshot->profile_social.followers == 24 && snapshot->profile_social.following == 26);
+    CHECK(!strcmp(snapshot->profile_social.user, "listener"));
+
+    // A genuine 429 backoff survives switching to another profile and blocks the revisit.
+    app_profile_social_failure("friend", "Spotify returned 429");
+    CHECK(app_profile_social_backed_off("friend"));
+    CHECK(strstr(app_state.view.profile_social.error, "rate limiting") != NULL);
+    app_profile_social_failure("other", "Spotify returned 500");
+    CHECK(app_profile_social_backed_off("friend"));
+    CHECK(!app_profile_social_request("friend"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    platform_unlock();
+
+    ProfilePerson *people = calloc(3, sizeof(*people));
+    CHECK(people != NULL);
+    snprintf(people[0].user, sizeof(people[0].user), "first");
+    snprintf(people[0].name, sizeof(people[0].name), "First");
+    people[0].kind = PROFILE_PERSON_PROFILE;
+    snprintf(people[1].user, sizeof(people[1].user), "artist");
+    snprintf(people[1].name, sizeof(people[1].name), "Artist");
+    people[1].kind = PROFILE_PERSON_ARTIST;
+    snprintf(people[2].user, sizeof(people[2].user), "third");
+    snprintf(people[2].name, sizeof(people[2].name), "Third");
+    people[2].kind = PROFILE_PERSON_PROFILE;
+
+    now = platform_milliseconds();
+    platform_lock();
+    ProfilePeopleCacheEntry *list = &app_state.profile_people_cache[0];
+    list->used = true;
+    list->kind = PROFILE_PEOPLE_FOLLOWERS;
+    list->filter = PROFILE_PEOPLE_FILTER_ALL;
+    list->fetched_ms = now;
+    list->last_used = ++app_state.profile_cache_clock;
+    list->count = 3;
+    list->people = people;
+    copy_utf8(list->user, sizeof(list->user), "listener");
+    copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
+    platform_unlock();
+
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    platform_unlock();
+    CHECK(app_profile_people_set_filter(PROFILE_PEOPLE_FILTER_ARTISTS));
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWING, "listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    platform_unlock();
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+
+    app_snapshot_into(snapshot);
+    CHECK(snapshot->profile_people.kind == PROFILE_PEOPLE_FOLLOWERS);
+    CHECK(snapshot->profile_people.loaded && !snapshot->profile_people.loading);
+    CHECK(snapshot->profile_people.filter == PROFILE_PEOPLE_FILTER_ARTISTS);
+    CHECK(snapshot->profile_people.total == 3 && snapshot->profile_people.filtered_total == 1);
+    CHECK(snapshot->profile_people.rows_count == 1 &&
+          !strcmp(snapshot->profile_people.rows[0].user, "artist"));
+    CHECK(snapshot->profile_people.first == 0 && snapshot->list.count == 0);
+
+    platform_lock();
+    friends->running = false;
+    friends->active = false;
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    free(snapshot);
+    app_reset_session();
+}
+
+static TEST_NOINLINE void test_profile_social_retry(void) {
+    app_reset_session();
+    platform_lock();
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    app_state.view.list.request.kind = BROWSE_PROFILE_PLAYLISTS;
+    copy_utf8(app_state.view.list.request.query, sizeof(app_state.view.list.request.query), "listener");
+    app_state.next_profile_social_ms = 0;
+    platform_unlock();
+
+    uint64_t now = platform_milliseconds();
+    uint64_t deadline = now + 30000;
+    char user[64] = {0};
+
+    CHECK(app_profile_social_retry_locked(now, &deadline, user));
+    CHECK(!strcmp(user, "listener"));
+
+    deadline = now + 30000;
+    CHECK(!app_profile_social_retry_locked(now, &deadline, user));
+    CHECK(deadline == app_state.next_profile_social_ms);
+
+    platform_lock();
+    app_state.view.profile_social.loaded = true;
+    copy_utf8(app_state.view.profile_social.user, sizeof(app_state.view.profile_social.user), "listener");
+    app_state.next_profile_social_ms = 0;
+    platform_unlock();
+    deadline = now + 30000;
+    CHECK(!app_profile_social_retry_locked(now, &deadline, user));
+
+    app_profile_social_failure("friend", "Spotify returned 429");
+    platform_lock();
+    copy_utf8(app_state.view.list.request.query, sizeof(app_state.view.list.request.query), "friend");
+    app_state.view.profile_social = (ProfileSocialState){0};
+    app_state.next_profile_social_ms = 0;
+    platform_unlock();
+    deadline = now + 30000;
+    CHECK(!app_profile_social_retry_locked(now, &deadline, user));
+    CHECK(deadline <= now + PROFILE_RETRY_LIMIT_MS + 1);
+
+    uint64_t before = platform_milliseconds();
+    app_profile_social_failure("slowuser", "Spotify returned 429 retry after 120s");
+    uint64_t after = platform_milliseconds();
+    platform_lock();
+    copy_utf8(app_state.view.list.request.query, sizeof(app_state.view.list.request.query), "slowuser");
+    app_state.view.profile_social = (ProfileSocialState){0};
+    app_state.next_profile_social_ms = 0;
+    platform_unlock();
+    deadline = UINT64_MAX;
+    CHECK(!app_profile_social_retry_locked(after, &deadline, user));
+    CHECK(deadline >= before + 120000 && deadline <= after + 120000);
+    app_reset_session();
+}
+
+static TEST_NOINLINE void test_profile_people_retry(void) {
+    app_reset_session();
+    platform_lock();
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    app_state.view.list.request.kind = BROWSE_PROFILE_FOLLOWERS;
+    copy_utf8(app_state.view.list.request.query, sizeof(app_state.view.list.request.query), "listener");
+    app_state.next_profile_people_ms = 0;
+    platform_unlock();
+
+    uint64_t now = platform_milliseconds();
+    uint64_t deadline = now + 30000;
+    int kind = 0;
+    char user[64] = {0};
+
+    CHECK(app_profile_people_retry_locked(now, &deadline, &kind, user));
+    CHECK(kind == PROFILE_PEOPLE_FOLLOWERS && !strcmp(user, "listener"));
+
+    deadline = now + 30000;
+    CHECK(!app_profile_people_retry_locked(now, &deadline, &kind, user));
+    CHECK(deadline == app_state.next_profile_people_ms);
+
+    platform_lock();
+    app_state.view.profile_people.kind = PROFILE_PEOPLE_FOLLOWERS;
+    app_state.view.profile_people.loaded = true;
+    copy_utf8(app_state.view.profile_people.user, sizeof(app_state.view.profile_people.user), "listener");
+    app_state.next_profile_people_ms = 0;
+    platform_unlock();
+    deadline = now + 30000;
+    CHECK(!app_profile_people_retry_locked(now, &deadline, &kind, user));
+
+    platform_lock();
+    app_state.view.profile_people.loaded = false;
+    app_state.view.profile_people.retry_ms = now + PROFILE_RETRY_LIMIT_MS;
+    platform_unlock();
+    deadline = now + 30000;
+    CHECK(!app_profile_people_retry_locked(now, &deadline, &kind, user));
+    CHECK(deadline == app_state.view.profile_people.retry_ms);
+    CHECK(app_profile_people_retry_locked(now + PROFILE_RETRY_LIMIT_MS + 1, &deadline, &kind, user));
+    app_reset_session();
+}
+
+static TEST_NOINLINE void test_profile_people_backoff_retry(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    Worker *friends = &app_state.workers[LANE_FRIENDS];
+    wait_for_worker(friends);
+    app_reset_session();
+
+    platform_lock();
+    friends->running = true;
+    friends->head = 0;
+    friends->count = 0;
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
+    platform_unlock();
+
+    // An ordinary open with no active backoff queues a bridge request immediately.
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job job = friends->jobs[friends->head];
+    CHECK(job.action == ACTION_PROFILE_PEOPLE && job.browse.kind == BROWSE_PROFILE_FOLLOWERS);
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+
+    uint64_t now = platform_milliseconds();
+    ProfilePerson *people = calloc(2, sizeof(*people));
+    CHECK(people != NULL);
+    snprintf(people[0].user, sizeof(people[0].user), "first");
+    snprintf(people[0].name, sizeof(people[0].name), "First");
+    people[0].kind = PROFILE_PERSON_PROFILE;
+    snprintf(people[1].user, sizeof(people[1].user), "artist");
+    snprintf(people[1].name, sizeof(people[1].name), "Artist");
+    people[1].kind = PROFILE_PERSON_ARTIST;
+
+    platform_lock();
+    ProfilePeopleCacheEntry *cached = &app_state.profile_people_cache[0];
+    cached->used = true;
+    cached->kind = PROFILE_PEOPLE_FOLLOWERS;
+    cached->fetched_ms = now > PROFILE_CACHE_TTL_MS + 1 ? now - PROFILE_CACHE_TTL_MS - 1 : 1;
+    cached->last_used = ++app_state.profile_cache_clock;
+    cached->count = 2;
+    cached->people = people;
+    copy_utf8(cached->user, sizeof(cached->user), "listener");
+    app_state.view.profile_people = (ProfilePeopleView){
+        .kind = PROFILE_PEOPLE_FOLLOWERS,
+        .loading = false,
+        .loaded = false,
+        .retry_ms = now + PROFILE_RETRY_LIMIT_MS};
+    copy_utf8(app_state.view.profile_people.user, sizeof(app_state.view.profile_people.user), "listener");
+    platform_unlock();
+
+    // The 429 backoff shows the stale cached list and queues nothing.
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    CHECK(app_state.view.profile_people.loaded && !app_state.view.profile_people.loading);
+    CHECK(app_state.view.profile_people.total == 2);
+    CHECK(app_state.view.profile_people.retry_ms > now);
+    platform_unlock();
+
+    // Reopening during the same backoff still queues nothing.
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    platform_unlock();
+
+    // Once the backoff expires an ordinary open queues immediately again.
+    platform_lock();
+    app_state.view.profile_people.retry_ms = platform_milliseconds();
+    platform_unlock();
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    friends->running = false;
+    friends->active = false;
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    app_reset_session();
+}
+
+static void arm_profile_previews_test(Worker *friends) {
+    app_reset_session();
+    platform_lock();
+    friends->running = true;
+    friends->head = 0;
+    friends->count = 0;
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    platform_unlock();
+}
+
+static TEST_NOINLINE void test_profile_social_previews(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    const unsigned preview_flag = 1u << 31;
+    Worker *friends = &app_state.workers[LANE_FRIENDS];
+    wait_for_worker(friends);
+    arm_profile_previews_test(friends);
+
+    platform_lock();
+    app_state.view.list.request.kind = BROWSE_ALBUM_TRACKS;
+    copy_utf8(app_state.view.list.request.query, sizeof(app_state.view.list.request.query), "keep");
+    app_state.view.profile_people.kind = PROFILE_PEOPLE_FOLLOWING;
+    app_state.view.profile_people.loaded = true;
+    app_state.view.profile_people.total = 3;
+    app_state.view.profile_people.revision = 9;
+    copy_utf8(app_state.view.profile_people.user, sizeof(app_state.view.profile_people.user), "keep");
+    unsigned list_revision = app_state.view.list.revision;
+    unsigned people_seq = app_state.profile_people_seq;
+    platform_unlock();
+
+    // (a) An empty cache queues one composite preview job without touching the active page.
+    CHECK(app_profile_previews_request("listener"));
+    CHECK(app_profile_preview_loading(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    CHECK(!app_profile_preview_loading(PROFILE_PEOPLE_FOLLOWERS, "other"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job job = friends->jobs[friends->head];
+    CHECK(app_state.view.list.request.kind == BROWSE_ALBUM_TRACKS);
+    CHECK(!app_state.view.list.loading && app_state.view.list.revision == list_revision);
+    CHECK(!strcmp(app_state.view.list.request.query, "keep"));
+    CHECK(app_state.view.profile_people.kind == PROFILE_PEOPLE_FOLLOWING);
+    CHECK(app_state.view.profile_people.loaded && !app_state.view.profile_people.loading);
+    CHECK(app_state.view.profile_people.total == 3 && app_state.view.profile_people.revision == 9);
+    CHECK(!strcmp(app_state.view.profile_people.user, "keep"));
+    CHECK(app_state.profile_people_seq == people_seq);
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    CHECK(job.action == ACTION_PROFILE_PEOPLE && job.browse.kind == BROWSE_PROFILE_FOLLOWERS);
+    CHECK(!strcmp(job.browse.query, "listener") && (job.value & preview_flag) != 0);
+
+    ProfileCounts counts = {.followers_known = true, .following_known = true, .followers = 1, .following = 1};
+    app_profile_social_seed("listener", NULL, &counts);
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job seeded = friends->jobs[friends->head];
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    CHECK(seeded.action == ACTION_PROFILE_PEOPLE && (seeded.value & preview_flag) != 0 &&
+          !strcmp(seeded.browse.query, "listener"));
+
+    // (b) Two fresh cache entries queue nothing.
+    arm_profile_previews_test(friends);
+    uint64_t now = platform_milliseconds();
+    platform_lock();
+
+    for (unsigned i = 0; i < 2; ++i) {
+        ProfilePerson *people = calloc(1, sizeof(*people));
+        CHECK(people != NULL);
+        snprintf(people[0].user, sizeof(people[0].user), "person%u", i + 1);
+        ProfilePeopleCacheEntry *entry = &app_state.profile_people_cache[i];
+        *entry = (ProfilePeopleCacheEntry){.used = true,
+                                           .kind = i == 0 ? PROFILE_PEOPLE_FOLLOWERS : PROFILE_PEOPLE_FOLLOWING,
+                                           .fetched_ms = now,
+                                           .last_used = ++app_state.profile_cache_clock,
+                                           .count = 1,
+                                           .people = people};
+        copy_utf8(entry->user, sizeof(entry->user), "listener");
+    }
+
+    platform_unlock();
+    CHECK(app_profile_previews_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    platform_unlock();
+
+    // A cached result completing after Back cannot replace the newly opened profile.
+    Job late = {.action = ACTION_PROFILE_PEOPLE,
+                .session = app_state.view.session_revision,
+                .value = app_state.profile_people_seq,
+                .browse = {.kind = BROWSE_PROFILE_FOLLOWERS, .query = "listener"}};
+    app_state.view.profile_people.kind = PROFILE_PEOPLE_FOLLOWERS;
+    copy_utf8(app_state.view.profile_people.user, sizeof(app_state.view.profile_people.user), "listener");
+    app_state.view.list.request.kind = BROWSE_PROFILE_PLAYLISTS;
+    worker_run_profile(&late);
+    CHECK(app_state.view.list.request.kind == BROWSE_PROFILE_PLAYLISTS);
+    CHECK(app_state.view.profile_people.loaded);
+
+    // (c) A fresh kind plus a backed-off kind queues nothing and reports only that kind backed off.
+    arm_profile_previews_test(friends);
+    ProfilePerson *follower = calloc(1, sizeof(*follower));
+    CHECK(follower != NULL);
+    snprintf(follower[0].user, sizeof(follower[0].user), "follower");
+    now = platform_milliseconds();
+    platform_lock();
+    ProfilePeopleCacheEntry *fresh = &app_state.profile_people_cache[0];
+    *fresh = (ProfilePeopleCacheEntry){.used = true,
+                                       .kind = PROFILE_PEOPLE_FOLLOWERS,
+                                       .fetched_ms = now,
+                                       .last_used = ++app_state.profile_cache_clock,
+                                       .count = 1,
+                                       .people = follower};
+    copy_utf8(fresh->user, sizeof(fresh->user), "listener");
+    app_state.view.profile_people.kind = PROFILE_PEOPLE_FOLLOWING;
+    app_state.view.profile_people.retry_ms = now + PROFILE_RETRY_LIMIT_MS;
+    copy_utf8(app_state.view.profile_people.user, sizeof(app_state.view.profile_people.user), "listener");
+    platform_unlock();
+    CHECK(!app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    CHECK(app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWING, "listener"));
+    CHECK(app_profile_previews_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    platform_unlock();
+
+    // (d) The accessor reads bounded rows from either cache entry without a navigation.
+    arm_profile_previews_test(friends);
+    ProfilePerson *people = calloc(7, sizeof(*people));
+    CHECK(people != NULL);
+
+    for (unsigned i = 0; i < 7; ++i) {
+        snprintf(people[i].user, sizeof(people[i].user), "person%u", i + 1);
+        snprintf(people[i].name, sizeof(people[i].name), "Person %u", i + 1);
+        people[i].kind = PROFILE_PERSON_PROFILE;
+    }
+
+    now = platform_milliseconds();
+    platform_lock();
+    ProfilePeopleCacheEntry *entry = &app_state.profile_people_cache[0];
+    *entry = (ProfilePeopleCacheEntry){.used = true,
+                                       .kind = PROFILE_PEOPLE_FOLLOWERS,
+                                       .fetched_ms = now,
+                                       .last_used = ++app_state.profile_cache_clock,
+                                       .count = 7,
+                                       .people = people};
+    copy_utf8(entry->user, sizeof(entry->user), "listener");
+    platform_unlock();
+
+    ProfilePerson out[8] = {0};
+    CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "listener", out, 6) == 6);
+    CHECK(!strcmp(out[0].user, "person1") && !strcmp(out[5].user, "person6"));
+    CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "listener", out, 3) == 3);
+    CHECK(!strcmp(out[2].user, "person3"));
+    CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "listener", out, 8) == 7);
+    CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWING, "listener", out, 6) == 0);
+    CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "unknown", out, 6) == 0);
+    CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "listener", out, 0) == 0);
+
+    // A preview trigger never supersedes a queued full list request or invalidates its sequence.
+    arm_profile_previews_test(friends);
+    CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    CHECK(!app_profile_previews_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job full = friends->jobs[friends->head];
+    CHECK(full.action == ACTION_PROFILE_PEOPLE && (full.value & preview_flag) == 0);
+    CHECK(app_state.view.profile_people.loading);
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+
+    platform_lock();
+    unsigned old_session = app_state.view.session_revision;
+    platform_unlock();
+    arm_profile_previews_test(friends);
+    Job stale = {.action = ACTION_PROFILE_PEOPLE,
+                 .browse = {.kind = BROWSE_PROFILE_FOLLOWERS},
+                 .value = preview_flag,
+                 .session = old_session};
+    copy_utf8(stale.browse.query, sizeof(stale.browse.query), "listener");
+    worker_run_profile(&stale);
+    CHECK(!app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    CHECK(!app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWING, "listener"));
+
+    platform_lock();
+    friends->running = false;
+    friends->active = false;
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    app_reset_session();
+}
+
+static TEST_NOINLINE void test_profile_previews_dedup_and_submit_backoff(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    const unsigned preview_flag = 1u << 31;
+    Worker *friends = &app_state.workers[LANE_FRIENDS];
+    wait_for_worker(friends);
+    arm_profile_previews_test(friends);
+    unsigned capacity = friends->capacity;
+    CHECK(app_lane_for(ACTION_PROFILE_PEOPLE) == LANE_FRIENDS);
+
+    // Repeated layout requests for the same profile keep a single queued preview.
+    CHECK(app_profile_previews_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job first = friends->jobs[friends->head];
+    platform_unlock();
+    CHECK(first.action == ACTION_PROFILE_PEOPLE && (first.value & preview_flag) != 0);
+    CHECK(!app_profile_previews_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    platform_unlock();
+
+    // A newer profile supersedes the older pending preview instead of being dropped.
+    CHECK(app_profile_previews_request("other"));
+    platform_lock();
+    CHECK(friends->count == 1);
+    Job replaced = friends->jobs[friends->head];
+    platform_unlock();
+    CHECK(replaced.action == ACTION_PROFILE_PEOPLE && (replaced.value & preview_flag) != 0);
+    CHECK(!strcmp(replaced.browse.query, "other"));
+    CHECK((replaced.value & ~preview_flag) != (first.value & ~preview_flag));
+
+    // Failed scheduling records a short backoff and blocks repeated layout submissions.
+    platform_lock();
+    friends->count = 0;
+    friends->head = 0;
+    friends->capacity = 0;
+    platform_unlock();
+    CHECK(!app_profile_previews_request("listener"));
+    platform_lock();
+    friends->capacity = capacity;
+    CHECK(friends->count == 0);
+    platform_unlock();
+    CHECK(app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    CHECK(app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWING, "listener"));
+    CHECK(!app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWERS, "other"));
+    CHECK(!app_profile_previews_request("listener"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    platform_unlock();
+
+    arm_profile_previews_test(friends);
+    CHECK(!app_profile_previews_backed_off(PROFILE_PEOPLE_FOLLOWERS, "listener"));
+    platform_lock();
+    friends->running = false;
+    friends->active = false;
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    app_reset_session();
+}
+
+static TEST_NOINLINE void test_profile_fetch_session_guard(void) {
+    if (!friends_available()) {
+        return;
+    }
+
+    Worker *friends = &app_state.workers[LANE_FRIENDS];
+    wait_for_worker(friends);
+    app_reset_session();
+    unsigned stale_session = app_state.view.session_revision;
+    app_reset_session();
+
+    platform_lock();
+    friends->running = true;
+    friends->head = 0;
+    friends->count = 0;
+    app_state.view.authenticated = true;
+    app_state.view.friends.connected = true;
+    app_state.view.profile.loaded = true;
+    copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
+
+    uint64_t now = platform_milliseconds();
+    ProfileSocialCacheEntry *social = &app_state.profile_social_cache[0];
+    *social = (ProfileSocialCacheEntry){.used = true,
+                                        .fetched_ms = now,
+                                        .last_used = ++app_state.profile_cache_clock,
+                                        .followers_known = true,
+                                        .following_known = true,
+                                        .followers = 12,
+                                        .following = 7};
+    copy_utf8(social->user, sizeof(social->user), "friend");
+    copy_utf8(social->id, sizeof(social->id), "friend");
+    copy_utf8(social->name, sizeof(social->name), "Friend");
+    platform_unlock();
+
+    ProfileCounts counts = {.followers_known = true, .followers = 5};
+    app_profile_social_seed_for_session("staleuser", NULL, &counts, stale_session);
+    CHECK(!app_profile_social_request_for_session("friend", stale_session));
+    app_profile_social_failure_for_session("friend", "Spotify returned 429", stale_session);
+    CHECK(!app_profile_social_backed_off("friend"));
+    platform_lock();
+    CHECK(friends->count == 0);
+    CHECK(app_state.view.profile_social.user[0] == 0);
+
+    for (unsigned i = 0; i < PROFILE_CACHE_SLOTS; ++i) {
+        CHECK(!app_state.profile_social_cache[i].used ||
+              strcmp(app_state.profile_social_cache[i].user, "staleuser") != 0);
+    }
+
+    platform_unlock();
+
+    Spotify spotify = {0};
+    BrowseRequest profile = {.kind = BROWSE_PROFILE_PLAYLISTS};
+    copy_utf8(profile.query, sizeof(profile.query), "friend");
+    Job stale_job = {.action = ACTION_BROWSE,
+                     .browse = profile,
+                     .session = stale_session,
+                     .browse_seq = app_state.browse_seq};
+    content_handle_browse(&spotify, &stale_job);
+    platform_lock();
+    CHECK(friends->count == 0);
+    CHECK(app_state.view.viewed_profile.id[0] == 0);
+    CHECK(app_state.view.profile_social.user[0] == 0);
+    platform_unlock();
+
+    platform_lock();
+    friends->running = false;
+    friends->active = false;
+    friends->count = 0;
+    friends->head = 0;
+    platform_unlock();
+    app_reset_session();
+}
+
 static TEST_NOINLINE void test_memory_bounds(void) {
     CHECK(LIST_LIMIT <= 1500);
     CHECK(LIKES_LIMIT <= 500);
@@ -4344,8 +5082,10 @@ static TEST_NOINLINE void test_memory_bounds(void) {
     CHECK(TRACK_CACHE_ITEM_LIMIT <= 150);
     CHECK(DETAIL_CACHE_LIMIT <= 2);
     CHECK(sizeof(CatalogItem) <= 1600);
-    // NOTE: 24 bytes above the previous bound hold the sidebar, Home and playlist cache timestamps.
-    CHECK(sizeof(AppState) <= 1550024);
+    // NOTE: 24 bytes above the original bound held the sidebar, Home and playlist cache
+    // timestamps; the profile follower/following snapshot window with signed Facebook avatar
+    // URLs needs the rest, and the profile header/cache entries use the same 1024-byte URL bound.
+    CHECK(sizeof(AppState) <= 1641000);
 
     app_reset_session();
 
@@ -5257,6 +5997,14 @@ int main(void) {
     test_player_like_and_header_layout();
     test_intro_session_restore_and_player_links();
     test_controller_and_raster();
+    test_profile_people_partial_row_is_clickable();
+    test_profile_social_loading_and_revisit();
+    test_profile_social_retry();
+    test_profile_people_retry();
+    test_profile_people_backoff_retry();
+    test_profile_social_previews();
+    test_profile_previews_dedup_and_submit_backoff();
+    test_profile_fetch_session_guard();
     test_memory_bounds();
     test_native_text_editing();
     test_song_credits_dialog();

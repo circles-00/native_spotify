@@ -21,6 +21,8 @@ Lane app_lane_for(Action action) {
         return LANE_PLAYER;
     case ACTION_SYNC:
         return engine_has_local_playback() ? LANE_SYNC : LANE_STATE;
+    case ACTION_PROFILE_TOP:
+        return LANE_CONTENT;
     case ACTION_DEVICES:
     case ACTION_LIKE_STATUS:
     case ACTION_LIKED_SYNC:
@@ -42,6 +44,8 @@ Lane app_lane_for(Action action) {
     case ACTION_FRIENDS_LOGOUT:
     case ACTION_CREDITS_FETCH:
     case ACTION_CREDITS_LOGIN:
+    case ACTION_PROFILE_SOCIAL:
+    case ACTION_PROFILE_PEOPLE:
         return LANE_FRIENDS;
     default:
         return LANE_CONTENT;
@@ -84,7 +88,9 @@ bool worker_supersedes(Action queued, Action incoming) {
             incoming == ACTION_LYRICS || incoming == ACTION_FRIENDS_FETCH ||
             incoming == ACTION_CREDITS_FETCH || incoming == ACTION_PLAYBACK_FOLLOWUP ||
             incoming == ACTION_SYNC_WEB || incoming == ACTION_REC_BUILD ||
-            incoming == ACTION_REC_SEED_SEARCH || incoming == ACTION_REC_SEED_OPEN);
+            incoming == ACTION_REC_SEED_SEARCH || incoming == ACTION_REC_SEED_OPEN ||
+            incoming == ACTION_PROFILE_SOCIAL || incoming == ACTION_PROFILE_PEOPLE ||
+            incoming == ACTION_PROFILE_TOP);
 }
 
 bool app_command_pending(void) {

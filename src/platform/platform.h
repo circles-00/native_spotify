@@ -47,7 +47,9 @@ bool platform_data_dir(char *out, size_t capacity);
 bool platform_make_dir(const char *path);
 bool platform_file_exists(const char *path);
 bool platform_read_file(const char *path, char *out, size_t capacity);
+bool platform_read_bytes(const char *path, void **data, size_t *size, size_t limit);
 bool platform_write_file(const char *path, const char *text);
+bool platform_write_bytes(const char *path, const void *data, size_t size);
 bool platform_download(const char *url, const char *path, size_t limit);
 bool platform_extract(const char *archive, const char *directory);
 

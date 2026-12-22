@@ -7,6 +7,9 @@
 #include "search_scene.h"
 #include "settings_scene.h"
 #include "builder_scene.h"
+#include "profile_people_scene.h"
+#include "profile_scene.h"
+#include "profile_top_scene.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -73,7 +76,6 @@ static void layout_header(Scene *scene, const View *view) {
     if (playing_on.w > 0) {
         max_right = playing_on.x - 12.0f;
     }
-
 
     float available = max_right - min_left;
     float search_w = 380.0f;
@@ -489,8 +491,20 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
         app_viewport(scene->first_row);
     }
 
-    if (!scene->home && collection_page(scene->section)) {
+    if (!scene->home && collection_page(scene->section) && !profile_page(scene->section)) {
         collection_scene_layout(scene, view);
+    }
+
+    if (!scene->home && profile_people_page(scene->section)) {
+        profile_people_scene_layout(scene, view);
+    }
+
+    if (!scene->home && profile_page(scene->section)) {
+        profile_scene_layout(scene, view);
+    }
+
+    if (!scene->home && profile_top_page(scene->section)) {
+        profile_top_scene_layout(scene, view);
     }
 
     if (!scene->home && scene->section == BROWSE_SETTINGS) {
@@ -510,7 +524,9 @@ void scene_layout(Scene *scene, const View *view, float width, float height) {
     }
 
     if (!scene->home && scene->section != BROWSE_SEARCH && scene->section != BROWSE_SETTINGS &&
-        scene->section != BROWSE_MIX_BUILDER && !collection_page(scene->section)) {
+        scene->section != BROWSE_MIX_BUILDER && !collection_page(scene->section) &&
+        !profile_people_page(scene->section) && !profile_page(scene->section) &&
+        !profile_top_page(scene->section)) {
         scene_layout_main_list(scene, view);
     }
 

@@ -165,4 +165,81 @@ class CoreSnapshotTest {
         val state = parseSnapshot("""{"homeRefreshMask":5}""")
         assertEquals(5, state.homeRefreshMask)
     }
+
+    @Test
+    fun profileSocialAndPeopleParseFromSnapshot() {
+        val state = parseSnapshot(
+            """{"profileSocial":{"user":"listener","loaded":true,"followersKnown":true,"followers":24,""" +
+                """"followingKnown":true,"following":26,"revision":2},""" +
+                """"profilePeople":{"kind":${BuildConfig.PROFILE_PEOPLE_FOLLOWERS},"user":"listener",""" +
+                """"loaded":true,"hasArtists":true,"hasFriends":true,"total":2,""" +
+                """"filter":${BuildConfig.PROFILE_PEOPLE_FILTER_ARTISTS},""" +
+                """"filteredTotal":1,"revision":3,"people":[{"user":"alice","name":"Alice",""" +
+                """"image":"https://i.scdn.co/a","kind":${BuildConfig.PROFILE_PERSON_ARTIST}},""" +
+                """{"user":"bob","name":"Bob","image":"","kind":${BuildConfig.PROFILE_PERSON_PROFILE}}]}}""",
+        )
+
+        assertTrue(state.profileSocial.loaded)
+        assertEquals("listener", state.profileSocial.user)
+        assertEquals(24, state.profileSocial.followers)
+        assertEquals(26, state.profileSocial.following)
+        assertEquals(BuildConfig.PROFILE_PEOPLE_FOLLOWERS, state.profilePeople.kind)
+        assertTrue(state.profilePeople.hasArtists)
+        assertTrue(state.profilePeople.hasFriends)
+        assertEquals(2, state.profilePeople.total)
+        assertEquals(BuildConfig.PROFILE_PEOPLE_FILTER_ARTISTS, state.profilePeople.filter)
+        assertEquals(1, state.profilePeople.filteredTotal)
+        assertEquals("Alice", state.profilePeople.people[0].name)
+        assertEquals("alice", state.profilePeople.people[0].user)
+        assertEquals("https://i.scdn.co/a", state.profilePeople.people[0].image)
+        assertEquals(BuildConfig.PROFILE_PERSON_ARTIST, state.profilePeople.people[0].kind)
+        assertEquals(BuildConfig.PROFILE_PERSON_PROFILE, state.profilePeople.people[1].kind)
+    }
+
+    @Test
+    fun profilePreviewsAndTopParseFromSnapshot() {
+        val artist = """{"kind":${BuildConfig.ITEM_ARTIST},"id":"4Z8W4fKeB5YxbusRsdQVPb","title":"Radiohead",""" +
+            """"artwork":"https://i.scdn.co/artist","playable":true}"""
+        val state = parseSnapshot(
+            """{"profilePreviews":{"user":"listener","followers":[{"kind":${BuildConfig.PROFILE_PERSON_PROFILE},""" +
+                """"user":"alice","name":"Alice","image":"https://i.scdn.co/a"}],""" +
+                """"following":[{"kind":${BuildConfig.PROFILE_PERSON_ARTIST},"user":"artist","name":"Artist",""" +
+                """"image":""}],"followersBackedOff":true,"followingBackedOff":false},""" +
+                """"profileTop":{"loading":false,"loaded":true,"revision":4,"artistCount":1,"trackCount":1,""" +
+                """"artists":[$artist],"tracks":[$song]}}""",
+        )
+
+        assertEquals("listener", state.profilePreviews.user)
+        assertEquals("Alice", state.profilePreviews.followers.single().name)
+        assertEquals("artist", state.profilePreviews.following.single().user)
+        assertTrue(state.profilePreviews.followersBackedOff)
+        assertFalse(state.profilePreviews.followingBackedOff)
+        assertTrue(state.profileTop.loaded)
+        assertEquals(4, state.profileTop.revision)
+        assertEquals(1, state.profileTop.artistCount)
+        assertEquals(1, state.profileTop.trackCount)
+        assertEquals("Radiohead", state.profileTop.artists.single().title)
+        assertEquals("Let Down", state.profileTop.tracks.single().title)
+    }
+
+    @Test
+    fun profileTopParsesAllFiftyItems() {
+        val artists = (1..50).joinToString(",") {
+            """{"kind":${BuildConfig.ITEM_ARTIST},"id":"a$it","title":"Artist $it","artwork":"","playable":true}"""
+        }
+        val tracks = (1..50).joinToString(",") {
+            """{"kind":${BuildConfig.ITEM_TRACK},"id":"t$it","title":"Track $it","artwork":"","playable":true}"""
+        }
+        val state = parseSnapshot(
+            """{"profileTop":{"loaded":true,"artistCount":50,"trackCount":50,""" +
+                """"artists":[$artists],"tracks":[$tracks]}}""",
+        )
+
+        assertEquals(50, state.profileTop.artistCount)
+        assertEquals(50, state.profileTop.trackCount)
+        assertEquals(50, state.profileTop.artists.size)
+        assertEquals(50, state.profileTop.tracks.size)
+        assertEquals("Artist 50", state.profileTop.artists.last().title)
+        assertEquals("Track 50", state.profileTop.tracks.last().title)
+    }
 }

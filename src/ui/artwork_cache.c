@@ -1,12 +1,16 @@
 #include "artwork_cache.h"
+#include "artwork_disk.h"
 #include "artwork_store.h"
 #include "canvas.h"
 #include "dark_palette.h"
 #include "platform.h"
 #include "ui.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define ARTWORK_WORKERS 4
 
 static ArtworkStore store;
 static unsigned revision;
@@ -82,6 +86,30 @@ static void install(ArtworkEntry *entry, const ArtworkJob *job, void **downloade
     }
 }
 
+static bool disk_directory(char out[PLATFORM_PATH_CAPACITY]) {
+    static char cached[PLATFORM_PATH_CAPACITY];
+    static int state;
+
+    platform_lock();
+
+    if (!state) {
+        char data[PLATFORM_PATH_CAPACITY];
+        int length = platform_data_dir(data, sizeof(data))
+                         ? snprintf(cached, sizeof(cached), "%s/artwork-v1", data)
+                         : 0;
+        state = length > 0 && length < (int)sizeof(cached) ? 1 : -1;
+    }
+
+    bool ready = state > 0;
+
+    if (ready) {
+        memcpy(out, cached, sizeof(cached));
+    }
+
+    platform_unlock();
+    return ready;
+}
+
 static void load_artwork(void *argument) {
     (void)argument;
 
@@ -97,17 +125,36 @@ static void load_artwork(void *argument) {
 
         platform_unlock();
 
+        char disk_dir[PLATFORM_PATH_CAPACITY];
+        bool use_disk = disk_directory(disk_dir);
         void *downloaded = NULL;
         unsigned retry_after = 0;
-        bool ok = job.encoded != NULL;
+        bool from_disk = false;
 
-        if (!ok) {
-            ok = artwork_download(job.url, &downloaded, &job.encoded_size, &retry_after);
+        if (!job.encoded && use_disk) {
+            from_disk = artwork_disk_load(disk_dir, job.url, &downloaded, &job.encoded_size);
             job.encoded = downloaded;
         }
 
         Image image = {0};
-        ok = ok && artwork_decode(job.encoded, job.encoded_size, job.side, &image);
+        bool ok = job.encoded && artwork_decode(job.encoded, job.encoded_size, job.side, &image);
+
+        if (!ok && from_disk) {
+            free(downloaded);
+            downloaded = NULL;
+            job.encoded = NULL;
+            job.encoded_size = 0;
+        }
+
+        if (!job.encoded) {
+            ok = artwork_download(job.url, &downloaded, &job.encoded_size, &retry_after);
+            job.encoded = downloaded;
+            ok = ok && artwork_decode(job.encoded, job.encoded_size, job.side, &image);
+
+            if (ok && use_disk) {
+                artwork_disk_save(disk_dir, job.url, downloaded, job.encoded_size);
+            }
+        }
 
         if (job.encoded != downloaded) {
             free(job.encoded);
@@ -175,6 +222,16 @@ void artwork_pin(const char *url) {
     platform_unlock();
 }
 
+void artwork_retain(const char *url) {
+    if (!url || !url[0]) {
+        return;
+    }
+
+    platform_lock();
+    artwork_store_retain(&store, url);
+    platform_unlock();
+}
+
 void artwork_leave_view(void) {
     platform_lock();
     bool dropped = artwork_store_drop_offscreen(&store);
@@ -199,7 +256,7 @@ bool artwork_visit(const char *url, unsigned side, void (*paint)(void *, const I
     }
 
     Image image = entry->image;
-    bool start = workers < 2 && entry->state == ART_PENDING;
+    bool start = workers < ARTWORK_WORKERS && entry->state == ART_PENDING;
 
     if (start) {
         ++workers;

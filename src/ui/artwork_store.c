@@ -93,6 +93,14 @@ void artwork_store_pin(ArtworkStore *store, const char *url) {
     }
 }
 
+void artwork_store_retain(ArtworkStore *store, const char *url) {
+    ArtworkEntry *entry = find(store, url);
+
+    if (entry) {
+        entry->retained = true;
+    }
+}
+
 static void want(ArtworkEntry *entry, unsigned side, uint64_t now) {
     unsigned bucket = artwork_store_bucket(side);
 
@@ -144,7 +152,8 @@ ArtworkEntry *artwork_store_request(ArtworkStore *store, const char *url, unsign
             continue;
         }
 
-        if (!victim || candidate->used < victim->used) {
+        if (!victim || (victim->retained && !candidate->retained) ||
+            (candidate->retained == victim->retained && candidate->used < victim->used)) {
             victim = candidate;
         }
     }
@@ -220,13 +229,13 @@ size_t artwork_store_bytes(const ArtworkStore *store) {
     return total;
 }
 
-static ArtworkEntry *oldest(ArtworkStore *store, bool with_pixels) {
+static ArtworkEntry *oldest(ArtworkStore *store, bool with_pixels, bool allow_retained) {
     ArtworkEntry *victim = NULL;
 
     for (unsigned i = 0; i < ARTWORK_CACHE_LIMIT; ++i) {
         ArtworkEntry *entry = &store->entries[i];
 
-        if (!evictable(store, entry)) {
+        if (!evictable(store, entry) || (!allow_retained && entry->retained)) {
             continue;
         }
 
@@ -255,30 +264,34 @@ bool artwork_store_reserve(ArtworkStore *store, size_t bytes) {
 
     // NOTE: Off-screen covers first lose their pixels, which a local decode restores without
     // a download. Only then are their downloaded files dropped.
-    while (total + bytes > ARTWORK_MEMORY_LIMIT) {
-        ArtworkEntry *victim = oldest(store, true);
+    for (unsigned pass = 0; total + bytes > ARTWORK_MEMORY_LIMIT && pass < 2; ++pass) {
+        while (total + bytes > ARTWORK_MEMORY_LIMIT) {
+            ArtworkEntry *victim = oldest(store, true, pass == 1);
 
-        if (!victim) {
-            break;
-        }
+            if (!victim) {
+                break;
+            }
 
-        total -= image_bytes(&victim->image) + image_bytes(&victim->incoming);
-        entry_free_pixels(victim);
+            total -= image_bytes(&victim->image) + image_bytes(&victim->incoming);
+            entry_free_pixels(victim);
 
-        if (!victim->encoded) {
-            entry_free(victim);
+            if (!victim->encoded) {
+                entry_free(victim);
+            }
         }
     }
 
-    while (total + bytes > ARTWORK_MEMORY_LIMIT) {
-        ArtworkEntry *victim = oldest(store, false);
+    for (unsigned pass = 0; total + bytes > ARTWORK_MEMORY_LIMIT && pass < 2; ++pass) {
+        while (total + bytes > ARTWORK_MEMORY_LIMIT) {
+            ArtworkEntry *victim = oldest(store, false, pass == 1);
 
-        if (!victim) {
-            break;
+            if (!victim) {
+                break;
+            }
+
+            total -= entry_bytes(victim);
+            entry_free(victim);
         }
-
-        total -= entry_bytes(victim);
-        entry_free(victim);
     }
 
     return total + bytes <= ARTWORK_MEMORY_LIMIT;
@@ -306,7 +319,7 @@ bool artwork_store_drop_offscreen(ArtworkStore *store) {
     for (unsigned i = 0; i < ARTWORK_CACHE_LIMIT; ++i) {
         ArtworkEntry *entry = &store->entries[i];
 
-        if (!evictable(store, entry)) {
+        if (!evictable(store, entry) || entry->retained) {
             continue;
         }
 

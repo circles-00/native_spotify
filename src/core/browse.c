@@ -157,6 +157,14 @@ const char *browse_label(BrowseKind kind) {
         return "Artist albums";
     case BROWSE_PROFILE_PLAYLISTS:
         return "Profile";
+    case BROWSE_PROFILE_FOLLOWERS:
+        return "Followers";
+    case BROWSE_PROFILE_FOLLOWING:
+        return "Following";
+    case BROWSE_TOP_ARTISTS:
+        return "Top artists this month";
+    case BROWSE_TOP_TRACKS:
+        return "Top tracks this month";
     case BROWSE_FOLLOWED_ARTISTS:
         return "Followed artists";
     }

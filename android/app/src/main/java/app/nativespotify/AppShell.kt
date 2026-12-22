@@ -484,9 +484,23 @@ internal fun ComponentActivity.Shell(
                 }
                 var listMode by rememberSaveable(nav) { mutableStateOf(false) }
 
-                Column(Modifier.fillMaxSize().background(Palette.body).statusBarsPadding()
-                    .padding(horizontal = 16.dp)) {
-                    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                val profileScreen = nav.screen == "Profile"
+
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Palette.body)
+                        .statusBarsPadding()
+                        .padding(horizontal = if (profileScreen) 0.dp else 16.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .background(if (profileScreen) Palette.artTint else Palette.body)
+                            .padding(horizontal = if (profileScreen) 16.dp else 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (nav.depth > 0) {
                             IconButton(onClick = ::back) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -496,6 +510,7 @@ internal fun ComponentActivity.Shell(
                         }
                         val title = when {
                             nav.screen in setOf("Collection", "Artist", "Profile") -> ""
+                            nav.screen == "Top" -> "Top this month"
                             nav.screen.isNotEmpty() -> nav.screen
                             nav.tab == "Home" -> greeting()
                             nav.tab == "Library" -> "Your Library"
@@ -511,7 +526,11 @@ internal fun ComponentActivity.Shell(
                         }
                     }
 
-                    page.announcement?.let { AnnouncementBanner(it) }
+                    page.announcement?.let {
+                        Column(Modifier.padding(horizontal = if (profileScreen) 16.dp else 0.dp)) {
+                            AnnouncementBanner(it)
+                        }
+                    }
 
                     when (nav.screen) {
                         "Queue" -> QueueScreen(page, actions)
@@ -541,7 +560,42 @@ internal fun ComponentActivity.Shell(
                             logOut,
                             onDisconnectFriends = { confirmFriendsDisconnect = true },
                         )
-                        "Profile" -> ProfileScreen(page, actions, ::openItem)
+                        "Profile" -> ProfileScreen(
+                            page,
+                            actions,
+                            ::openItem,
+                            targetUser = nav.destination?.request
+                                ?.takeIf { it.startsWith("profile:") }
+                                ?.removePrefix("profile:")
+                                .orEmpty(),
+                            openFollowers = { user ->
+                                push(Destination("Followers", peopleRequest(BuildConfig.BROWSE_PROFILE_FOLLOWERS, user)))
+                            },
+                            openFollowing = { user ->
+                                push(Destination("Following", peopleRequest(BuildConfig.BROWSE_PROFILE_FOLLOWING, user)))
+                            },
+                            openTop = { kind ->
+                                push(Destination("Top", "browse:$kind"))
+                            },
+                        )
+                        "Followers", "Following" -> {
+                            val expected = parsePeopleDestination(nav.destination?.request.orEmpty())
+                            ProfilePeopleScreen(page, expected?.first ?: -1, expected?.second ?: "") { person ->
+                            when (person.kind) {
+                                BuildConfig.PROFILE_PERSON_ARTIST -> openItem(itemStub(
+                                    BuildConfig.ITEM_ARTIST, person.user, person.name, person.image,
+                                ))
+                                BuildConfig.PROFILE_PERSON_PLAYLIST -> openItem(itemStub(
+                                    BuildConfig.ITEM_PLAYLIST, person.user, person.name, person.image,
+                                ))
+                                else -> push(Destination("Profile", "profile:${person.user}"))
+                            }
+                            }
+                        }
+                        "Top" -> {
+                            val expected = parsePeopleDestination(nav.destination?.request.orEmpty())?.first ?: -1
+                            TopScreen(page, actions, ::openItem, expected)
+                        }
                         "Artist" -> ArtistScreen(page, actions, ::openItem, currentList,
                             openLikes = { push(Destination("Collection", "likes", it.json)) })
                         "Collection" -> CollectionScreen(page, actions, ::openItem, currentList, onDeleted = ::back)
@@ -585,6 +639,25 @@ internal fun ComponentActivity.Shell(
 
 private fun showing(destination: Destination, list: ListState): Boolean {
     val item = itemFromJson(destination.item)
+
+    if (destination.request.startsWith("profile:")) {
+        return list.kind == BuildConfig.BROWSE_PROFILE_PLAYLISTS &&
+            list.query == destination.request.removePrefix("profile:")
+    }
+
+    if (destination.request.startsWith("browseProfile:")) {
+        val parsed = parsePeopleDestination(destination.request)
+        return parsed != null && list.kind == parsed.first && list.query == parsed.second
+    }
+
+    if (destination.request == "browse:${BuildConfig.BROWSE_PROFILE_PLAYLISTS}") {
+        return list.kind == BuildConfig.BROWSE_PROFILE_PLAYLISTS && list.query.isBlank()
+    }
+
+    if (destination.request == "browse:${BuildConfig.BROWSE_PROFILE_FOLLOWERS}" ||
+        destination.request == "browse:${BuildConfig.BROWSE_PROFILE_FOLLOWING}") {
+        return false
+    }
 
     return when (destination.request) {
         "" -> true

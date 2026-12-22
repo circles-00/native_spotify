@@ -8,8 +8,8 @@
 #include <stdint.h>
 
 #define ARTWORK_URL_CAPACITY 256
-// NOTE: Room for signed Facebook CDN profile pictures; only the image loader and friend
-// avatars use it, so catalog structs keep the smaller capacity.
+// NOTE: Room for signed Facebook CDN profile pictures; used by profile headers,
+// avatars and the image loader while catalog structs keep the smaller capacity.
 #define ARTWORK_IMAGE_URL_CAPACITY 1024
 #define ARTWORK_SIDE_LIMIT 300
 #define ARTWORK_SOURCE_LIMIT 2048

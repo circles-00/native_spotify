@@ -32,6 +32,7 @@ typedef struct {
     uint64_t frame;
     uint64_t priority_frame;
     uint64_t retry_ms;
+    bool retained;
 } ArtworkEntry;
 
 typedef struct {
@@ -43,6 +44,7 @@ typedef struct {
 unsigned artwork_store_bucket(unsigned side);
 void artwork_store_clear(ArtworkStore *store);
 void artwork_store_pin(ArtworkStore *store, const char *url);
+void artwork_store_retain(ArtworkStore *store, const char *url);
 ArtworkEntry *artwork_store_request(ArtworkStore *store, const char *url, unsigned side, uint64_t now);
 void artwork_store_request_priority(ArtworkStore *store, const char *url, uint64_t now);
 unsigned artwork_store_next(const ArtworkStore *store);

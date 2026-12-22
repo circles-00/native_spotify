@@ -193,9 +193,61 @@ bool platform_read_file(const char *path, char *out, size_t capacity) {
     return true;
 }
 
-// Writes the whole text to a temporary file beside the target and renames it
-// over the original, so readers see either the old or the new content.
-bool platform_write_file(const char *path, const char *text) {
+bool platform_read_bytes(const char *path, void **data, size_t *size, size_t limit) {
+    if (!data || !size) {
+        return false;
+    }
+
+    *data = NULL;
+    *size = 0;
+    int file = open(path, O_RDONLY | O_CLOEXEC);
+
+    if (file < 0) {
+        return false;
+    }
+
+    struct stat info;
+    bool ok = !fstat(file, &info) && S_ISREG(info.st_mode) && info.st_size > 0 &&
+              (uintmax_t)info.st_size <= (uintmax_t)limit;
+    size_t length = ok ? (size_t)info.st_size : 0;
+    unsigned char *buffer = ok ? malloc(length) : NULL;
+    size_t offset = 0;
+    ok = ok && buffer;
+
+    while (ok && offset < length) {
+        ssize_t received = read(file, buffer + offset, length - offset);
+
+        if (received < 0 && errno == EINTR) {
+            continue;
+        }
+
+        if (received <= 0) {
+            ok = false;
+            break;
+        }
+
+        offset += (size_t)received;
+    }
+
+    ok = close(file) == 0 && ok;
+
+    if (!ok) {
+        free(buffer);
+        return false;
+    }
+
+    *data = buffer;
+    *size = length;
+    return true;
+}
+
+// Writes bytes to a temporary file beside the target and renames it over the
+// original, so readers see either the old or the new content.
+bool platform_write_bytes(const char *path, const void *data, size_t size) {
+    if (!data && size) {
+        return false;
+    }
+
     char temporary[PLATFORM_PATH_CAPACITY];
     int length = snprintf(temporary, sizeof(temporary), "%s.XXXXXX", path);
 
@@ -211,8 +263,8 @@ bool platform_write_file(const char *path, const char *text) {
         return false;
     }
 
-    const char *cursor = text;
-    size_t remaining = strlen(text);
+    const unsigned char *cursor = data;
+    size_t remaining = size;
     bool ok = true;
 
     while (ok && remaining > 0) {
@@ -246,4 +298,8 @@ bool platform_write_file(const char *path, const char *text) {
     }
 
     return ok;
+}
+
+bool platform_write_file(const char *path, const char *text) {
+    return platform_write_bytes(path, text, strlen(text));
 }

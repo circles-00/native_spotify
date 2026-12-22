@@ -6,11 +6,13 @@ plugins {
 
 fun cEnum(header: String, type: String): List<String> =
     providers.fileContents(layout.projectDirectory.file("../../src/$header")).asText.get()
-        .let { Regex("typedef enum \\{([^}]*)\\} $type;").find(it)?.groupValues?.get(1) ?: error("Missing enum $type") }
+        .let { Regex("""typedef enum\s*\{([^}]*)\}\s*$type;""").find(it)?.groupValues?.get(1) ?: error("Missing enum $type") }
         .split(',').map(String::trim).filter(String::isNotEmpty)
 val coreEnums = listOf("core/browse.h" to "BrowseKind", "core/browse.h" to "ItemKind", "core/browse.h" to "SearchFilter",
     "core/app.h" to "ListSort", "core/app.h" to "Action", "core/app.h" to "JamAction", "core/engine.h" to "EngineState", "core/core.h" to "RepeatMode",
-    "core/lyrics.h" to "LyricsState", "core/friends.h" to "FriendsState", "core/credits.h" to "CreditsState", "ui/canvas.h" to "Icon").map { (header, type) -> cEnum(header, type) }
+    "core/lyrics.h" to "LyricsState", "core/friends.h" to "FriendsState", "core/credits.h" to "CreditsState",
+    "core/profile_social.h" to "ProfilePeopleKind", "core/profile_social.h" to "ProfilePersonKind",
+    "core/profile_social.h" to "ProfilePeopleFilter", "ui/canvas.h" to "Icon").map { (header, type) -> cEnum(header, type) }
 val palette = providers.fileContents(layout.projectDirectory.file("../../src/ui/dark_palette.h")).asText.get()
 
 val appName = providers.fileContents(layout.projectDirectory.file("../../src/core/app_name.h")).asText.get()
