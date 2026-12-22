@@ -5,9 +5,11 @@ locally, and asks Shazam's private tag endpoint for a match. No audio leaves
 the device, only the signature.
 
 Code: `src/core/shazam.c` and `shazam_dsp.c` (signature, portable C),
-`android/.../Shazam.kt` (capture, requests, history), `ShazamTiming.kt`
-(checkpoints and rate limits), `ShazamService.kt` (foreground service).
-Recognition runs on Android only.
+`android/.../Shazam.kt` (capture, requests), `ShazamPlaylist.kt` and
+`ShazamPlaylistSync.kt` (history playlist parsing and sync, spclient first
+with Web API fallback through `bridge_spclient_playlists.c` and the Rust
+bridge `playlists.rs`), `ShazamTiming.kt` (checkpoints and rate limits),
+`ShazamService.kt` (foreground service). Recognition runs on Android only.
 
 ## Audio capture
 
@@ -110,6 +112,35 @@ When the match has no Spotify URI, the app searches the Web API
 (`/v1/search?type=track&limit=1`) for "title artist" in the background and
 fills it in.
 
+## Spotify history playlist
+
+After a match resolves to a track, Android saves it to the private playlist
+**Shazam History** (`public: false`, hidden from the profile but visible in
+the owner's library). The name is fixed. Reads and edits go through spclient
+first (the bridge session in [playlists](playlists.md)) and fall back to the
+Web API whenever the bridge is not built, not signed in, or a call fails.
+
+On first use the app finds the playlist in the spclient rootlist (owned by
+the bridge account, exact name) or, as the fallback, reads the current user
+(`/v1/me`) and pages through owned playlists (`/v1/me/playlists`). If none
+exists it creates one through spclient (then lists it in the rootlist hidden
+from the profile and confirms `public: false` through the Web API), or
+through the Web API (`POST /v1/me/playlists`) as the fallback.
+
+New matches are added at position 0 (spclient `ADD` with `add_first`, or
+`POST /playlists/{id}/items` with the `/tracks` fallback on 404 or 405), so
+the newest identification is first. The Identify history tab reads that
+playlist through spclient (each item's added timestamp, in milliseconds) or
+the Web API (`GET /playlists/{id}/items`, same `/tracks` fallback, using
+`added_at`), ignores local files and non-track items, and groups matches by
+date. Removing an entry removes that one copy by position through spclient
+(`REM` with `from_index`), or through the Web API (`DELETE
+/playlists/{id}/items`, removal by URI with `/tracks` fallback on 404 or
+405, trying the legacy position-aware `/tracks` form with `snapshot_id` for
+duplicates first). Undo re-adds the track. The Web API calls use the
+signed-in account's token and the playlist scopes in `AUTH_SCOPE`. Desktop
+sees the same playlist through its normal library loading.
+
 ## Timing
 
 One listen lasts up to 13.2 seconds. The fingerprint keeps growing while
@@ -132,5 +163,8 @@ is sent after 18 seconds.
 
 ## Storage
 
-Matches are saved to `shazam-history.json` in the app's private files
-directory, newest first, at most 200 entries.
+The Spotify playlist is the source of truth and is not capped at 200 entries.
+Android caches the last fetched playlist entries in `shazam-history.json` in
+the app's private files directory so the Identify history opens immediately
+and can show the last known list while offline. Opening Identify refreshes the
+cache from the playlist.

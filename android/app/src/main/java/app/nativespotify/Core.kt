@@ -55,6 +55,13 @@ internal object NativeCore {
     external fun playlistRemove(id: String): Boolean
     external fun playlistAddTrack(playlistId: String, trackId: String): Boolean
     external fun playlistRemoveTrack(playlistId: String, trackId: String): Boolean
+    external fun spclientAvailable(): Boolean
+    external fun spclientRootlist(): String?
+    external fun spclientPlaylistPage(playlistId: String, from: Int, length: Int): String?
+    external fun spclientCreatePlaylist(name: String, description: String): String?
+    external fun spclientRootlistAddFirst(playlistUri: String): Boolean
+    external fun spclientAddFirst(playlistId: String, trackUri: String): Boolean
+    external fun spclientRemoveAt(playlistId: String, trackUri: String, position: Int): Boolean
     external fun recSeedSearch(query: String, filter: Int): Boolean
     external fun recSeedOpen(itemJson: String): Boolean
     external fun recGenerate(configJson: String): Boolean

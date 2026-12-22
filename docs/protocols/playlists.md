@@ -73,15 +73,32 @@ Episodes and local files have no track ID. Track details are resolved from metad
 at a time (`RESOLVE_CONCURRENCY` is 12 overall with the metadata cache). A server that
 ignores `from` and returns the whole list has the requested window cut locally.
 
-Output JSON is `{"revision","name","image","owner_id","total","scanned","track_ids","tracks":[...]}`.
+Output JSON is `{"revision","name","image","owner_id","total","scanned","track_ids","items":[...],"tracks":[...]}`.
 `total` is the playlist length, `scanned` is how many playlist entries the window covered
 and `track_ids` counts the playable track IDs it produced. `tracks` has the same shape as
-the track metadata call.
+the track metadata call. `items` carries every window entry in order as
+`{"uri","timestamp_ms"}` (the time the item was added, in milliseconds), so callers can
+keep true positions and dates for songs the metadata lookup skipped.
+
+## Playlist edits (Shazam History)
+
+Android's Shazam History playlist is edited through spclient first, with the Web API as the
+fallback: create (`POST /playlist/v2/playlist` with an `UPDATE_LIST_ATTRIBUTES` op, then an
+`ADD` first op on the rootlist that lists it hidden from the profile), add at the start
+(`ADD` with `add_first` on `/playlist/v2/playlist/{id}/changes`), and remove one copy at a
+position (`REM` with `from_index` and `length` 1). Every change is a protobuf `ListChanges`
+based on the list's current revision (playlist `revision`, rootlist `revision`) with a
+`ChangeInfo` naming the signed-in user, sent once and never retried because a change is not
+idempotent. Because spclient carries no playlist visibility flag, a playlist created this
+way is also confirmed private through the Web API (`PUT /playlists/{id}` with
+`{"public": false}`) on a best-effort basis. Other playlist edits in the app (create,
+rename, add or remove songs from the library screens) still use the Web API.
 
 ## Failure handling
 
 Any bridge error, timeout, missing login or malformed protobuf returns a failure to the
 core, which asks the Web API source for the same page. A `429` is returned at once instead of
 sleeping to retry, so fallback pages and cached library/profile views stay responsive. The
-profile screen only falls back when the spclient listing is unavailable or fails. Playlist edits
-still use the Web API.
+profile screen only falls back when the spclient listing is unavailable or fails. The
+Shazam History edits above are spclient-first with the Web API fallback; other playlist
+edits still use the Web API.

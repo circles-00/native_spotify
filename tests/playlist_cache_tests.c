@@ -853,18 +853,27 @@ static void test_profile_people_window_and_bridge_gate(void) {
 
 static void test_bridge_playlist_page_parse(void) {
     const char *json = "{\"revision\":\"00ab\",\"name\":\"Mix\",\"owner_id\":\"spotify\",\"total\":120,"
-                       "\"scanned\":50,\"track_ids\":2,\"tracks\":["
+                       "\"scanned\":50,\"track_ids\":2,\"items\":["
+                       "{\"uri\":\"spotify:track:" SONG_ID "\",\"timestamp_ms\":1700000000000},"
+                       "{\"uri\":\"spotify:local:a:b:c:10\",\"timestamp_ms\":0}],\"tracks\":["
                        "{\"id\":\"" SONG_ID "\",\"isrc\":\"USABC2400001\",\"title\":\"Song\","
                        "\"artist\":\"Artist\",\"duration_ms\":1000}"
                        "]}";
     BridgePlaylistPage *page = calloc(1, sizeof(*page));
+    char created[23] = {0};
 
     CHECK(page != NULL);
     CHECK(bridge_parse_playlist_page(json, page));
     CHECK(!strcmp(page->revision, "00ab") && !strcmp(page->owner_id, "spotify"));
     CHECK(page->total == 120 && page->scanned == 50 && page->track_ids == 2);
     CHECK(page->count == 1 && !strcmp(page->items[0].isrc, "USABC2400001"));
+    CHECK(page->item_count == 2 && !strcmp(page->item_uris[0], "spotify:track:" SONG_ID));
+    CHECK(page->item_timestamps_ms[0] == 1700000000000LL && page->item_timestamps_ms[1] == 0);
     CHECK(!bridge_parse_playlist_page("[]", page));
+    CHECK(bridge_parse_playlist_create("{\"uri\":\"spotify:playlist:" SONG_ID "\",\"id\":\"" SONG_ID "\"}",
+                                       created) &&
+          !strcmp(created, SONG_ID));
+    CHECK(!bridge_parse_playlist_create("{\"id\":\"short\"}", created));
     free(page);
 }
 

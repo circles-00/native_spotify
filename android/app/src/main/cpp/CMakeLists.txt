@@ -9,6 +9,7 @@ add_library(native_spotify_android SHARED
     bridge_messages.c
     bridge_playback.c
     bridge_catalog.c
+    bridge_spclient_playlists.c
     bridge_recommend.c
     bridge_snapshot.c
     ${repo}/src/core/core.c

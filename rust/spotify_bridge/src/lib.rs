@@ -602,6 +602,39 @@ async fn get_spclient(session: &Session, path: &str, accept: &str) -> Result<Vec
         .map_err(|err| format!("Failed to read response: {err}"))
 }
 
+// NOTE: Playlist changes are sent once, never retried: a change is not idempotent, and resent
+// after the server applied it but its answer got lost, an add would land twice. The desktop
+// client declares this content type although the body is protobuf.
+async fn post_spclient_protobuf(
+    session: &Session,
+    path: &str,
+    body: &[u8],
+) -> Result<Vec<u8>, String> {
+    let (access_token, client_token) = desktop_auth_tokens(session).await?;
+    let http = desktop_http_client()?;
+    let url = format!("https://spclient.wg.spotify.com{path}");
+
+    let resp = http
+        .post(&url)
+        .header("Accept", "application/x-protobuf")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("Authorization", format!("Bearer {access_token}"))
+        .header("client-token", &client_token)
+        .body(body.to_vec())
+        .send()
+        .await
+        .map_err(|err| format!("Request failed: {err}"))?;
+
+    if !resp.status().is_success() {
+        return Err(http_status_error(&resp));
+    }
+
+    resp.bytes()
+        .await
+        .map(|b| b.to_vec())
+        .map_err(|err| format!("Failed to read response: {err}"))
+}
+
 fn build_subscriptions_body(usernames: &[String], connection_id: &str) -> Vec<u8> {
     let list: Vec<Value> = usernames
         .iter()

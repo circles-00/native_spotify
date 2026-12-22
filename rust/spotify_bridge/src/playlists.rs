@@ -11,15 +11,19 @@ use std::time::Duration;
 
 use futures_util::{stream, StreamExt};
 use librespot_core::Session;
-use librespot_protocol::playlist4_external::{ListAttributes, MetaItem, SelectedListContent};
-use protobuf::Message;
+use librespot_protocol::playlist4_external::{
+    Add, ChangeInfo, CreateListReply, Delta, Item, ItemAttributes, ListAttributes,
+    ListAttributesPartialState, ListChanges, MetaItem, Op, OpList, Rem, SelectedListContent,
+    UpdateListAttributes, op,
+};
+use protobuf::{Message, MessageField};
 use serde_json::{json, Value};
 
 use super::playlist_mosaic;
 use super::stations::{connected_session, hand_out_json};
 use super::{
-    bytes_to_hex, cstr_to_string, format_panic_payload, get_spclient, resolve_profile,
-    run_on_worker, state, tracks, write_c_buffer,
+    bytes_to_hex, cstr_to_string, format_panic_payload, get_spclient, post_spclient_protobuf,
+    resolve_profile, run_on_worker, state, tracks, write_c_buffer,
 };
 
 // NOTE: The rootlist window also counts folder markers, so it is larger than the app's 250 playlists.
@@ -303,6 +307,23 @@ async fn fetch_rootlist(session: Session) -> Result<String, String> {
     .to_string())
 }
 
+/// The window's items in list order, cut locally when the server ignored from/length and
+/// sent the whole list from position 0.
+fn window_items<'a>(
+    content: &'a SelectedListContent,
+    from: u32,
+    length: u32,
+) -> Vec<&'a Item> {
+    let Some(list) = content.contents.as_ref() else {
+        return Vec::new();
+    };
+
+    let whole = list.pos() == 0 && from > 0 && list.items.len() > length as usize;
+    let start = if whole { from as usize } else { 0 };
+
+    list.items.iter().skip(start).take(length as usize).collect()
+}
+
 /// Track IDs in a window of playlist items, with how many items the window covered.
 ///
 /// Episodes and local files have no track ID here and are skipped.
@@ -311,19 +332,7 @@ pub(super) fn window_track_ids(
     from: u32,
     length: u32,
 ) -> (Vec<String>, usize) {
-    let Some(list) = content.contents.as_ref() else {
-        return (Vec::new(), 0);
-    };
-
-    // NOTE: A server that ignores from/length sends the whole list from position 0; cut the window.
-    let whole = list.pos() == 0 && from > 0 && list.items.len() > length as usize;
-    let start = if whole { from as usize } else { 0 };
-    let window: Vec<_> = list
-        .items
-        .iter()
-        .skip(start)
-        .take(length as usize)
-        .collect();
+    let window = window_items(content, from, length);
     let ids = window
         .iter()
         .filter_map(|item| item.uri().strip_prefix("spotify:track:"))
@@ -332,6 +341,24 @@ pub(super) fn window_track_ids(
         .collect();
 
     (ids, window.len())
+}
+
+/// Every item in the window with the time it was added (milliseconds), in list order, so
+/// callers can keep positions and dates even for songs they could not describe.
+fn window_item_rows(content: &SelectedListContent, from: u32, length: u32) -> Vec<Value> {
+    window_items(content, from, length)
+        .iter()
+        .map(|item| {
+            json!({
+                "uri": item.uri(),
+                "timestamp_ms": item
+                    .attributes
+                    .as_ref()
+                    .map(|attributes| attributes.timestamp())
+                    .unwrap_or(0),
+            })
+        })
+        .collect()
 }
 
 async fn fetch_playlist(
@@ -381,6 +408,7 @@ async fn fetch_playlist(
         "total": content.length().max(0),
         "scanned": scanned,
         "track_ids": track_ids,
+        "items": window_item_rows(&content, from, length),
         "tracks": tracks_json,
     })
     .to_string())
@@ -493,6 +521,378 @@ pub extern "C" fn spotify_bridge_playlist(
             match tokio::time::timeout(limit, call).await {
                 Ok(result) => result,
                 Err(_) => Err("Spotify playlist timed out".to_string()),
+            }
+        });
+
+        finish_output(fetched, json_out, error_out, error_capacity)
+    }));
+
+    result.unwrap_or_else(|payload| {
+        write_c_buffer(error_out, error_capacity, &format_panic_payload(payload));
+        -1
+    })
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn uri_item(uri: &str) -> Item {
+    let mut item = Item::new();
+    item.set_uri(uri.to_string());
+    item
+}
+
+fn add_first_op(uri: &str) -> Op {
+    let mut add = Add::new();
+    add.set_from_index(0);
+    add.set_add_first(true);
+    add.items.push(uri_item(uri));
+
+    let mut op = Op::new();
+    op.set_kind(op::Kind::ADD);
+    op.add = MessageField::some(add);
+    op
+}
+
+fn remove_at_op(uri: &str, position: u32) -> Op {
+    let mut rem = Rem::new();
+    rem.set_from_index(position as i32);
+    rem.set_length(1);
+    rem.items.push(uri_item(uri));
+
+    let mut op = Op::new();
+    op.set_kind(op::Kind::REM);
+    op.rem = MessageField::some(rem);
+    op
+}
+
+fn create_ops(name: &str, description: &str) -> Vec<Op> {
+    let mut attributes = ListAttributes::new();
+    attributes.set_name(name.to_string());
+
+    if !description.is_empty() {
+        attributes.set_description(description.to_string());
+    }
+
+    let mut partial = ListAttributesPartialState::new();
+    partial.values = MessageField::some(attributes);
+
+    let mut update = UpdateListAttributes::new();
+    update.new_attributes = MessageField::some(partial);
+
+    let mut op = Op::new();
+    op.set_kind(op::Kind::UPDATE_LIST_ATTRIBUTES);
+    op.update_list_attributes = MessageField::some(update);
+    vec![op]
+}
+
+fn list_changes(revision: &[u8], user: &str, op: Op, timestamp_ms: i64) -> ListChanges {
+    let mut info = ChangeInfo::new();
+    info.set_user(user.to_string());
+    info.set_timestamp(timestamp_ms);
+
+    let mut delta = Delta::new();
+    delta.ops.push(op);
+    delta.info = MessageField::some(info);
+
+    let mut changes = ListChanges::new();
+    changes.set_base_revision(revision.to_vec());
+    changes.deltas.push(delta);
+    changes
+}
+
+async fn post_list_changes(
+    session: &Session,
+    path: &str,
+    changes: &ListChanges,
+) -> Result<SelectedListContent, String> {
+    let body = changes.write_to_bytes().map_err(|err| err.to_string())?;
+    let bytes = post_spclient_protobuf(session, &format!("{path}/changes"), &body).await?;
+
+    SelectedListContent::parse_from_bytes(&bytes)
+        .map_err(|err| format!("Invalid playlist response: {err}"))
+}
+
+async fn apply_change(session: &Session, path: &str, revision: &[u8], op: Op) -> Result<(), String> {
+    let changes = list_changes(revision, &session.username(), op, now_ms());
+    post_list_changes(session, path, &changes).await?;
+    Ok(())
+}
+
+async fn playlist_revision(session: &Session, id: &str) -> Result<Vec<u8>, String> {
+    let content = playlist_content(session, id, 0, 1).await?;
+
+    Ok(content.revision().to_vec())
+}
+
+async fn create_playlist(session: &Session, name: &str, description: &str) -> Result<String, String> {
+    let mut list = OpList::new();
+    list.ops = create_ops(name, description);
+
+    let body = list.write_to_bytes().map_err(|err| err.to_string())?;
+    let bytes = post_spclient_protobuf(session, "/playlist/v2/playlist", &body).await?;
+    let reply =
+        CreateListReply::parse_from_bytes(&bytes).map_err(|err| format!("Invalid create reply: {err}"))?;
+    let uri = reply.uri().to_string();
+
+    if playlist_id_from(&uri).is_none() {
+        return Err("Playlist create answered no playlist URI".to_string());
+    }
+
+    Ok(uri)
+}
+
+async fn add_first_to_playlist(session: &Session, id: &str, uri: &str) -> Result<(), String> {
+    let revision = playlist_revision(session, id).await?;
+    let path = format!("/playlist/v2/playlist/{id}");
+
+    apply_change(session, &path, &revision, add_first_op(uri)).await
+}
+
+async fn remove_from_playlist(
+    session: &Session,
+    id: &str,
+    uri: &str,
+    position: u32,
+) -> Result<(), String> {
+    let revision = playlist_revision(session, id).await?;
+    let path = format!("/playlist/v2/playlist/{id}");
+
+    apply_change(session, &path, &revision, remove_at_op(uri, position)).await
+}
+
+async fn add_first_to_rootlist(session: &Session, uri: &str) -> Result<(), String> {
+    let user = session.username();
+    let path = format!("/playlist/v2/user/{user}/rootlist?decorate=revision&from=0&length=1");
+    let bytes = get_spclient(session, &path, "application/x-protobuf").await?;
+    let content = SelectedListContent::parse_from_bytes(&bytes)
+        .map_err(|err| format!("Invalid rootlist: {err}"))?;
+
+    // NOTE: A newly listed playlist starts hidden from the profile.
+    let mut item = uri_item(uri);
+    let mut attributes = ItemAttributes::new();
+    attributes.set_public(false);
+    item.attributes = MessageField::some(attributes);
+
+    let mut add = Add::new();
+    add.set_from_index(0);
+    add.set_add_first(true);
+    add.items.push(item);
+
+    let mut change = Op::new();
+    change.set_kind(op::Kind::ADD);
+    change.add = MessageField::some(add);
+
+    let rootlist_path = format!("/playlist/v2/user/{user}/rootlist");
+
+    apply_change(session, &rootlist_path, content.revision(), change).await
+}
+
+fn valid_track_uri(uri: &str) -> bool {
+    uri.strip_prefix("spotify:track:")
+        .is_some_and(valid_playlist_id)
+}
+
+fn ok_json() -> String {
+    json!({ "ok": true }).to_string()
+}
+
+/// Creates an empty playlist owned by the signed-in user through spclient. The playlist is not
+/// in the user's library yet: list it with `spotify_bridge_rootlist_add_first`.
+///
+/// Output: `{"uri","id"}`. Returns 0 on success, -2 when not signed in, -1 on other failures.
+#[no_mangle]
+pub extern "C" fn spotify_bridge_playlist_create(
+    name: *const c_char,
+    description: *const c_char,
+    timeout_ms: c_uint,
+    json_out: *mut *mut c_char,
+    error_out: *mut c_char,
+    error_capacity: usize,
+) -> c_int {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if !begin_output(json_out, error_out, error_capacity) {
+            return -1;
+        }
+
+        let Some(name) = cstr_to_string(name).filter(|name| !name.is_empty()) else {
+            write_c_buffer(error_out, error_capacity, "Invalid playlist name");
+            return -1;
+        };
+        let description = cstr_to_string(description).unwrap_or_default();
+
+        let (runtime, session) = match connected_session(error_out, error_capacity) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+
+        let limit = call_timeout(timeout_ms);
+        let fetched = run_on_worker(&runtime, async move {
+            let call = async {
+                let uri = create_playlist(&session, &name, &description).await?;
+                let id = playlist_id_from(&uri).unwrap_or_default().to_string();
+
+                Ok::<String, String>(json!({ "uri": uri, "id": id }).to_string())
+            };
+
+            match tokio::time::timeout(limit, call).await {
+                Ok(result) => result,
+                Err(_) => Err("Spotify playlist create timed out".to_string()),
+            }
+        });
+
+        finish_output(fetched, json_out, error_out, error_capacity)
+    }));
+
+    result.unwrap_or_else(|payload| {
+        write_c_buffer(error_out, error_capacity, &format_panic_payload(payload));
+        -1
+    })
+}
+
+/// Adds a track at the start of a playlist through spclient, based on the playlist's current
+/// revision. Sent once: a retry could add the track twice.
+///
+/// Returns 0 on success, -2 when not signed in, -1 on other failures.
+#[no_mangle]
+pub extern "C" fn spotify_bridge_playlist_add_first(
+    playlist_id: *const c_char,
+    track_uri: *const c_char,
+    timeout_ms: c_uint,
+    json_out: *mut *mut c_char,
+    error_out: *mut c_char,
+    error_capacity: usize,
+) -> c_int {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if !begin_output(json_out, error_out, error_capacity) {
+            return -1;
+        }
+
+        let Some(id) = cstr_to_string(playlist_id).filter(|id| valid_playlist_id(id)) else {
+            write_c_buffer(error_out, error_capacity, "Invalid playlist ID");
+            return -1;
+        };
+        let Some(uri) = cstr_to_string(track_uri).filter(|uri| valid_track_uri(uri)) else {
+            write_c_buffer(error_out, error_capacity, "Invalid track URI");
+            return -1;
+        };
+
+        let (runtime, session) = match connected_session(error_out, error_capacity) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+
+        let limit = call_timeout(timeout_ms);
+        let fetched = run_on_worker(&runtime, async move {
+            let call = add_first_to_playlist(&session, &id, &uri);
+
+            match tokio::time::timeout(limit, call).await {
+                Ok(result) => result.map(|()| ok_json()),
+                Err(_) => Err("Spotify playlist add timed out".to_string()),
+            }
+        });
+
+        finish_output(fetched, json_out, error_out, error_capacity)
+    }));
+
+    result.unwrap_or_else(|payload| {
+        write_c_buffer(error_out, error_capacity, &format_panic_payload(payload));
+        -1
+    })
+}
+
+/// Removes the one item at a position from a playlist through spclient, based on the playlist's
+/// current revision, so other copies of the same track stay.
+///
+/// Returns 0 on success, -2 when not signed in, -1 on other failures.
+#[no_mangle]
+pub extern "C" fn spotify_bridge_playlist_remove_at(
+    playlist_id: *const c_char,
+    track_uri: *const c_char,
+    position: c_uint,
+    timeout_ms: c_uint,
+    json_out: *mut *mut c_char,
+    error_out: *mut c_char,
+    error_capacity: usize,
+) -> c_int {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if !begin_output(json_out, error_out, error_capacity) {
+            return -1;
+        }
+
+        let Some(id) = cstr_to_string(playlist_id).filter(|id| valid_playlist_id(id)) else {
+            write_c_buffer(error_out, error_capacity, "Invalid playlist ID");
+            return -1;
+        };
+        let Some(uri) = cstr_to_string(track_uri).filter(|uri| valid_track_uri(uri)) else {
+            write_c_buffer(error_out, error_capacity, "Invalid track URI");
+            return -1;
+        };
+
+        let (runtime, session) = match connected_session(error_out, error_capacity) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+
+        let limit = call_timeout(timeout_ms);
+        let fetched = run_on_worker(&runtime, async move {
+            let call = remove_from_playlist(&session, &id, &uri, position);
+
+            match tokio::time::timeout(limit, call).await {
+                Ok(result) => result.map(|()| ok_json()),
+                Err(_) => Err("Spotify playlist remove timed out".to_string()),
+            }
+        });
+
+        finish_output(fetched, json_out, error_out, error_capacity)
+    }));
+
+    result.unwrap_or_else(|payload| {
+        write_c_buffer(error_out, error_capacity, &format_panic_payload(payload));
+        -1
+    })
+}
+
+/// Puts a playlist at the start of the signed-in user's rootlist through spclient, based on
+/// the rootlist's current revision, hidden from the profile.
+///
+/// Returns 0 on success, -2 when not signed in, -1 on other failures.
+#[no_mangle]
+pub extern "C" fn spotify_bridge_rootlist_add_first(
+    playlist_uri: *const c_char,
+    timeout_ms: c_uint,
+    json_out: *mut *mut c_char,
+    error_out: *mut c_char,
+    error_capacity: usize,
+) -> c_int {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if !begin_output(json_out, error_out, error_capacity) {
+            return -1;
+        }
+
+        let Some(uri) = cstr_to_string(playlist_uri)
+            .filter(|uri| playlist_id_from(uri).is_some())
+        else {
+            write_c_buffer(error_out, error_capacity, "Invalid playlist URI");
+            return -1;
+        };
+
+        let (runtime, session) = match connected_session(error_out, error_capacity) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+
+        let limit = call_timeout(timeout_ms);
+        let fetched = run_on_worker(&runtime, async move {
+            let call = add_first_to_rootlist(&session, &uri);
+
+            match tokio::time::timeout(limit, call).await {
+                Ok(result) => result.map(|()| ok_json()),
+                Err(_) => Err("Spotify rootlist add timed out".to_string()),
             }
         });
 
@@ -644,5 +1044,74 @@ mod tests {
 
         assert_eq!(ids, vec![FIRST.to_string()]);
         assert_eq!(scanned, 2);
+    }
+
+    #[test]
+    fn window_rows_carry_added_timestamps_in_order() {
+        let mut first = item(&format!("spotify:track:{FIRST}"), false);
+        let mut attributes = ItemAttributes::new();
+        attributes.set_timestamp(1_700_000_000_000);
+        first.attributes = MessageField::some(attributes);
+
+        let mut list = ListItems::new();
+        list.items = vec![first, item("spotify:local:a:b:c:10", false)];
+
+        let mut content = SelectedListContent::new();
+        content.contents = MessageField::some(list);
+
+        let rows = window_item_rows(&content, 0, 2);
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["uri"], format!("spotify:track:{FIRST}"));
+        assert_eq!(rows[0]["timestamp_ms"], 1_700_000_000_000_i64);
+        assert_eq!(rows[1]["timestamp_ms"], 0);
+    }
+
+    #[test]
+    fn builds_add_first_and_remove_at_changes() {
+        let uri = format!("spotify:track:{FIRST}");
+        let added = list_changes(b"rev", "me", add_first_op(&uri), 42);
+        let op = &added.deltas[0].ops[0];
+
+        assert_eq!(added.base_revision(), b"rev");
+        assert_eq!(added.deltas[0].info.as_ref().unwrap().user(), "me");
+        assert_eq!(added.deltas[0].info.as_ref().unwrap().timestamp(), 42);
+        assert_eq!(op.kind(), op::Kind::ADD);
+        assert!(op.add.as_ref().unwrap().add_first());
+        assert_eq!(op.add.as_ref().unwrap().from_index(), 0);
+        assert_eq!(op.add.as_ref().unwrap().items[0].uri(), uri);
+
+        let removed = list_changes(b"rev", "me", remove_at_op(&uri, 3), 42);
+        let op = &removed.deltas[0].ops[0];
+
+        assert_eq!(op.kind(), op::Kind::REM);
+        let rem = op.rem.as_ref().unwrap();
+        assert_eq!(rem.from_index(), 3);
+        assert_eq!(rem.length(), 1);
+        assert!(!rem.items_as_key());
+        assert_eq!(rem.items[0].uri(), uri);
+    }
+
+    #[test]
+    fn builds_create_ops_with_name_and_description() {
+        let ops = create_ops("Shazam History", "Songs identified with Shazam");
+
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].kind(), op::Kind::UPDATE_LIST_ATTRIBUTES);
+        let values = ops[0]
+            .update_list_attributes
+            .as_ref()
+            .unwrap()
+            .new_attributes
+            .as_ref()
+            .unwrap()
+            .values
+            .as_ref()
+            .unwrap();
+
+        assert_eq!(values.name(), "Shazam History");
+        assert_eq!(values.description(), "Songs identified with Shazam");
+        assert!(valid_track_uri(&format!("spotify:track:{FIRST}")));
+        assert!(!valid_track_uri(&format!("spotify:episode:{FIRST}")));
     }
 }

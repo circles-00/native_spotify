@@ -11,7 +11,7 @@ the page in the same change when the code changes.
 | [Playlists](playlists.md) | Spotify `spclient` rootlist and playlist endpoints | `rust/spotify_bridge/src/playlists.rs`, `src/core/playlist_source_spclient.c` |
 | [Profile](profile.md) | Spotify `user-profile-view` counts and followers/following lists | `rust/spotify_bridge/src/profile.rs`, `src/core/app_profile_social.c` |
 | [Top artists and tracks](top.md) | Spotify public Web API `me/top` endpoints | `src/core/api_catalog.c`, `src/core/profile_top.c` |
-| [Song identification](shazam.md) | Shazam `amp.shazam.com` tag endpoint | `src/core/shazam.c`, `android/.../Shazam.kt` |
+| [Song identification](shazam.md) | Shazam `amp.shazam.com` tag endpoint and Spotify Web API history playlist | `src/core/shazam.c`, `android/.../Shazam.kt`, `ShazamPlaylistSync.kt` |
 | [Jams and the shared queue](jams.md) | Spotify `social-connect`, URL dispenser and Connect state (`connect-state/v1`) | `rust/spotify_bridge/src/jam.rs`, `jam_feed.rs`, `src/core/app_jam.c`, `app_shared_queue.c` |
 
 These are private endpoints. They can change or start refusing requests

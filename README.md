@@ -68,7 +68,7 @@ Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **wit
 | **Listening Activity** | Live Friend Activity with one-click playback. |
 | **Jam** *(experimental)* | Host a Jam, invite by link or QR code, and see who queued each song. |
 | **Messages** *(experimental)* | Spotify conversations, shares and song previews. |
-| **Identify Song** | Built-in Shazam-style recognition on Android, with a Quick Settings tile and history. |
+| **Identify Song** | Built-in Shazam-style recognition on Android, saving matches to a private **Shazam History** playlist, with a Quick Settings tile and date-grouped history. |
 
 Jam, Messages, Listening Activity and Song Credits need the optional Spotify bridge. See [docs/FEATURES.md](docs/FEATURES.md) for the full list.
 

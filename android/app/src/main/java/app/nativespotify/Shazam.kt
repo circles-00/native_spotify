@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -207,7 +208,7 @@ internal fun parseShazamResponse(json: String, nowMs: Long = System.currentTimeM
 internal fun upsertShazamHistory(
     existing: List<ShazamMatch>,
     match: ShazamMatch,
-    maxItems: Int = 200,
+    maxItems: Int = Int.MAX_VALUE,
 ): List<ShazamMatch> {
     val index = existing.indexOfFirst { it.id == match.id }
     return if (index >= 0) {
@@ -219,11 +220,22 @@ internal fun upsertShazamHistory(
 
 internal object ShazamStore {
     private const val FILE_NAME = "shazam-history.json"
-    private const val MAX_ITEMS = 200
     private val mutableHistory = MutableStateFlow<List<ShazamMatch>>(emptyList())
     val history: StateFlow<List<ShazamMatch>> = mutableHistory
+    private data class SaveRequest(val directory: File, val items: List<ShazamMatch>)
+    private val saveQueue = Channel<SaveRequest>(Channel.UNLIMITED)
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var loaded = false
 
+    init {
+        saveScope.launch {
+            for (request in saveQueue) {
+                writeCache(request.directory, request.items)
+            }
+        }
+    }
+
+    @Synchronized
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
@@ -251,15 +263,22 @@ internal object ShazamStore {
         mutableHistory.value = parsed.sortedByDescending { it.timestampMs }
     }
 
-    fun upsert(context: Context, match: ShazamMatch) {
+    @Synchronized
+    fun replace(context: Context, items: List<ShazamMatch>) {
         ensureLoaded(context)
-        val updated = upsertShazamHistory(mutableHistory.value, match, MAX_ITEMS)
+        mutableHistory.value = items
+        save(context, items)
+    }
+
+    @Synchronized
+    fun add(context: Context, match: ShazamMatch) {
+        ensureLoaded(context)
+        val updated = upsertShazamHistory(mutableHistory.value, match)
         mutableHistory.value = updated
         save(context, updated)
     }
 
-    fun add(context: Context, match: ShazamMatch) = upsert(context, match)
-
+    @Synchronized
     fun remove(context: Context, id: String) {
         ensureLoaded(context)
         val updated = mutableHistory.value.filterNot { it.id == id }
@@ -268,6 +287,10 @@ internal object ShazamStore {
     }
 
     private fun save(context: Context, items: List<ShazamMatch>) {
+        saveQueue.trySend(SaveRequest(context.applicationContext.filesDir, items))
+    }
+
+    private fun writeCache(directory: File, items: List<ShazamMatch>) {
         runCatching {
             val arr = JSONArray()
             items.forEach { item ->
@@ -283,8 +306,8 @@ internal object ShazamStore {
                 )
             }
 
-            val target = File(context.filesDir, FILE_NAME)
-            val tmp = File(context.filesDir, "$FILE_NAME.tmp")
+            val target = File(directory, FILE_NAME)
+            val tmp = File(directory, "$FILE_NAME.tmp")
             tmp.writeText(arr.toString())
 
             if (!tmp.renameTo(target)) {
@@ -351,8 +374,6 @@ internal object ShazamRecognizer {
     private const val DEAD_UNPROCESSED_CHECK_MS = 450
     private val requestLock = Mutex()
     private val timing = ShazamTiming()
-
-    private val resolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(4, 3, TimeUnit.MINUTES))
@@ -641,8 +662,7 @@ internal object ShazamRecognizer {
                             }
 
                             prefetchNotificationArtwork(context, match)
-                            ShazamStore.upsert(context, match)
-                            resolveInBackground(context, match)
+                            ShazamPlaylist.record(context, match)
                             break
                         }
                     }
@@ -674,23 +694,8 @@ internal object ShazamRecognizer {
         }
     }
 
-    fun resolveInBackground(context: Context, match: ShazamMatch) {
-        if (match.spotifyUri.startsWith("spotify:track:")) {
-            return
-        }
-
-        val appContext = context.applicationContext
-        resolveScope.launch {
-            val resolved = resolveSpotifyTrack(match)
-            if (resolved.spotifyUri != match.spotifyUri || resolved.artwork != match.artwork) {
-                ShazamStore.upsert(appContext, resolved)
-                ShazamController.updateMatchIfCurrent(resolved)
-            }
-        }
-    }
-
     suspend fun resolveSpotifyTrack(match: ShazamMatch): ShazamMatch = withContext(Dispatchers.IO) {
-        if (match.spotifyUri.startsWith("spotify:track:")) {
+        if (spotifyTrackIdFromUri(match.spotifyUri) != null) {
             return@withContext match
         }
 
@@ -720,15 +725,13 @@ internal object ShazamRecognizer {
 
                 val items = JSONObject(body).optJSONObject("tracks")?.optJSONArray("items")
                 val track = items?.optJSONObject(0) ?: return@use match
-                val id = track.optString("id")
-                if (id.length != 22) {
-                    return@use match
-                }
+                val trackId = spotifyTrackIdFromUri("spotify:track:${track.optString("id").trim()}")
+                    ?: return@use match
 
                 val art = match.artwork.ifBlank {
                     track.optJSONObject("album")?.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty()
                 }
-                match.copy(spotifyUri = "spotify:track:$id", artwork = art)
+                match.copy(spotifyUri = "spotify:track:$trackId", artwork = art)
             }
         }.getOrDefault(match)
     }

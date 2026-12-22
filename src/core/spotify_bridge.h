@@ -58,6 +58,11 @@ typedef struct {
     unsigned track_ids;
     unsigned count;
     CatalogItem items[TRACKS_PAGE_SIZE];
+    // Every item in the window in list order (uri + added time in ms), so positions and
+    // dates survive songs the metadata lookup could not describe.
+    char item_uris[TRACKS_PAGE_SIZE][64];
+    long long item_timestamps_ms[TRACKS_PAGE_SIZE];
+    unsigned item_count;
 } BridgePlaylistPage;
 
 // NOTE: The signed-in account's playlists in library order, folders flattened. Returns how many
@@ -80,6 +85,16 @@ unsigned bridge_refresh_playlist_covers(CatalogItem *items, unsigned count);
 // resolve, only the header and revision are read.
 bool bridge_playlist_page(const char *playlist_id, unsigned from, unsigned length, bool resolve,
                           unsigned timeout_ms, BridgePlaylistPage *out, char *error, size_t error_capacity);
+// NOTE: Playlist edits through spclient, each based on the list's current revision and sent
+// once. The Web API remains the fallback when these fail.
+bool bridge_playlist_create(const char *name, const char *description, unsigned timeout_ms, char id_out[23],
+                            char *error, size_t error_capacity);
+bool bridge_playlist_add_first(const char *playlist_id, const char *track_uri, unsigned timeout_ms,
+                               char *error, size_t error_capacity);
+bool bridge_playlist_remove_at(const char *playlist_id, const char *track_uri, unsigned position,
+                               unsigned timeout_ms, char *error, size_t error_capacity);
+bool bridge_rootlist_add_first(const char *playlist_uri, unsigned timeout_ms, char *error,
+                               size_t error_capacity);
 
 typedef ProfileCounts BridgeProfileCounts;
 
@@ -107,6 +122,7 @@ bool bridge_parse_profile_counts(const char *json, BridgeProfileCounts *out);
 unsigned bridge_parse_profile_people(const char *json, ProfilePerson *out, unsigned limit);
 bool bridge_parse_playlist_page(const char *json, BridgePlaylistPage *out);
 bool bridge_parse_contexts(const char *json, const char *const *uris, unsigned count, BridgeContext *out);
+bool bridge_parse_playlist_create(const char *json, char id_out[23]);
 unsigned bridge_parse_tracks(const char *json, CatalogItem *out, unsigned limit);
 unsigned bridge_parse_made_for_you(const char *json, BridgePlaylist *out, unsigned limit);
 

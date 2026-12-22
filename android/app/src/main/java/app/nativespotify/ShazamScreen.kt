@@ -60,14 +60,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private fun ShazamMatch.toSpotifyItem(): Item? {
-    val id = spotifyUri.removePrefix("spotify:track:")
-        .takeIf { spotifyUri.startsWith("spotify:track:") && it.length == 22 }
-        ?: return null
+    val id = spotifyTrackIdFromUri(spotifyUri) ?: return null
     return itemFromJson(
         JSONObject()
             .put("kind", BuildConfig.ITEM_TRACK)
@@ -99,7 +99,8 @@ internal fun ShazamScreen(
     var infoToast by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        ShazamStore.ensureLoaded(context)
+        withContext(Dispatchers.IO) { ShazamStore.ensureLoaded(context) }
+        ShazamPlaylist.refresh(context)
         ShazamController.clearBanner()
     }
 
@@ -179,9 +180,6 @@ internal fun ShazamScreen(
 
         scope.launch {
             val resolved = ShazamRecognizer.resolveSpotifyTrack(match)
-            if (resolved.spotifyUri != match.spotifyUri && history.any { it.id == match.id }) {
-                ShazamStore.upsert(context, resolved)
-            }
             action(resolved, resolved.toSpotifyItem())
         }
     }
@@ -212,9 +210,11 @@ internal fun ShazamScreen(
 
     fun deleteMatch(match: ShazamMatch) {
         confirmation.ask("Remove “${match.title}” from identification history?") {
-            ShazamStore.remove(context, match.id)
+            val removed = findShazamHistoryMatch(history, match) ?: match
+            ShazamStore.remove(context, removed.id)
+            ShazamPlaylist.remove(context, removed)
             infoToast = null
-            deletedToast = match
+            deletedToast = removed
         }
     }
 
@@ -230,7 +230,7 @@ internal fun ShazamScreen(
     }
 
     menuMatch?.let { match ->
-        val inHistory = history.any { it.id == match.id }
+        val inHistory = findShazamHistoryMatch(history, match) != null
         ShazamMatchActionsSheet(
             match = match,
             inHistory = inHistory,
@@ -329,6 +329,7 @@ internal fun ShazamScreen(
         val toastUndo: (() -> Unit)? = deletedToast?.let { removed ->
             {
                 ShazamStore.add(context, removed)
+                ShazamPlaylist.restore(context, removed)
                 deletedToast = null
             }
         }

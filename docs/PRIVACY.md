@@ -13,6 +13,7 @@ All of these live in the app data folder.
 - `friend_profiles.json`: when Listening Activity is connected, the app restores that session at startup and caches friends' display names and avatar URLs here. Entries expire after 7 days, or sooner when a signed picture link expires. The file is deleted on disconnect.
 - `liked_songs.json`: the account's Liked Songs as track IDs and ISRCs, used to show which songs are liked. The first sync reads every Liked Songs page. Later syncs (at most every 15 minutes, started by app activity) read only the newest page unless the counts disagree, and a full re-scan runs weekly.
 - `startup_cache.json` and `playlist_tracks/`: the sidebar playlist list and Home, and the songs of up to 32 recently opened playlists. They are shown without asking Spotify for one hour after it last confirmed them, replaced at once by playlist edits or **Refresh**, and cleared on sign-out.
+- `shazam-history.json`: on Android, the last fetched copy of the **Shazam History** playlist so the Identify history opens immediately. The playlist is the source of truth and opening Identify refreshes the cache.
 - `artwork-v1/`: on desktop, up to 512 encoded cover and profile images, each at most 256 KiB. Files contain image bytes and a SHA-256 image URL identifier, not the URL itself. This bounded cache persists across restarts and sign-outs, like Android's image cache, and entries are replaced as new artwork needs their slots.
 - The service announcement feed and dismissed banners (see below).
 
@@ -22,7 +23,7 @@ All of these live in the app data folder.
 - Your private monthly artists and tracks use the matching Spotify bridge account and Spotify's Pathfinder service (`api-partner.spotify.com`). The public Web API (`/v1/me/top/artists` and `/v1/me/top/tracks`) is a fallback and requires `user-top-read`. Results are cached in memory and cleared on sign-out.
 - Artwork loads only from Spotify's image CDNs (including `mosaic.scdn.co` for playlist covers built from album art), except friends' Facebook-linked profile pictures, which load from Facebook's CDNs (`fbcdn.net`, `fbsbx.com`).
 - Lyrics lookup sends track metadata to [LRCLIB](https://lrclib.net/).
-- Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery.
+- Android's Identify Song sends audio fingerprint hashes (never raw audio or Spotify credentials) to Shazam discovery. When signed in, it also reads and updates the private **Shazam History** playlist through the Spotify Web API and searches Spotify when a match lacks a track link.
 - Jam uses Spotify's private social-connect and URL dispenser services for session controls and invite links. Messages uses the private Speechless service.
 
 ### Service announcements
