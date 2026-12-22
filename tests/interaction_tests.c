@@ -4699,7 +4699,9 @@ static TEST_NOINLINE void test_profile_people_backoff_retry(void) {
     ProfilePeopleCacheEntry *cached = &app_state.profile_people_cache[0];
     cached->used = true;
     cached->kind = PROFILE_PEOPLE_FOLLOWERS;
-    cached->fetched_ms = now > PROFILE_CACHE_TTL_MS + 1 ? now - PROFILE_CACHE_TTL_MS - 1 : 1;
+    // A zero fetch time is always stale, even on a fresh runner whose monotonic clock is
+    // still below the cache TTL.
+    cached->fetched_ms = now > PROFILE_CACHE_TTL_MS ? now - PROFILE_CACHE_TTL_MS : 0;
     cached->last_used = ++app_state.profile_cache_clock;
     cached->count = 2;
     cached->people = people;
