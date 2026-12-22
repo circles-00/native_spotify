@@ -54,7 +54,9 @@ bool platform_read_file(const char *path, char *out, size_t capacity) {
         return false;
     }
 
-    HANDLE file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    // FILE_SHARE_DELETE lets an atomic replace happen while the file is read.
+    HANDLE file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0,
+                              NULL);
 
     if (file == INVALID_HANDLE_VALUE) {
         return false;
@@ -85,7 +87,9 @@ bool platform_read_bytes(const char *path, void **data, size_t *size, size_t lim
         return false;
     }
 
-    HANDLE file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    // FILE_SHARE_DELETE lets an atomic replace happen while the file is read.
+    HANDLE file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0,
+                              NULL);
 
     if (file == INVALID_HANDLE_VALUE) {
         return false;
@@ -124,6 +128,23 @@ bool platform_read_bytes(const char *path, void **data, size_t *size, size_t lim
     return true;
 }
 
+// A handle that does not share deletion can briefly deny the replace, so try again.
+static bool replace_file(const wchar_t *temporary, const wchar_t *name) {
+    for (unsigned attempt = 0;; ++attempt) {
+        if (MoveFileExW(temporary, name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
+
+        DWORD error = GetLastError();
+
+        if (attempt == 9 || (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION)) {
+            return false;
+        }
+
+        Sleep(1);
+    }
+}
+
 // Writes bytes to a temporary file beside the target and replaces the original
 // with it, so readers see either the old or the new content.
 bool platform_write_bytes(const char *path, const void *data, size_t size) {
@@ -159,7 +180,7 @@ bool platform_write_bytes(const char *path, const void *data, size_t size) {
     ok = CloseHandle(file) && ok;
 
     if (ok) {
-        ok = MoveFileExW(temporary, name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        ok = replace_file(temporary, name);
     }
 
     if (!ok) {
