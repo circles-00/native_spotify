@@ -69,6 +69,23 @@ static Playback restored_target(const Playback *target, const Playback *restored
 }
 
 void app_run_player(Spotify *spotify, const Job *job) {
+    if (job->action == ACTION_SEARCH_RADIO) {
+        platform_lock();
+        bool current = app_queue_playlist_mirror_locked() && app_state.view.settings.search_radio &&
+                       app_state.view.playback.repeat == REPEAT_OFF &&
+                       job->value == app_state.up_next_generation &&
+                       !strcmp(job->item.id, app_state.search_radio_seed.id) &&
+                       !strcmp(job->target.uri, app_state.view.playback.uri) &&
+                       worker_claim_radio_locked(job->target.uri, job->session, false);
+        platform_unlock();
+
+        if (current) {
+            worker_queue_search_radio(spotify, &job->item, job->session, job->value);
+        }
+
+        return;
+    }
+
     if (job->action == ACTION_PLAYBACK_FOLLOWUP) {
         platform_lock();
         bool current = job->session == app_state.view.session_revision && !app_state.view.changing_track &&
@@ -121,7 +138,23 @@ void app_run_player(Spotify *spotify, const Job *job) {
     bool local_pause = job->action == ACTION_PAUSE && !target.has_device && local;
     bool restored_now = app_state.restored_pending && job->session == app_state.view.session_revision;
     Playback restored_copy = app_state.view.playback;
+    bool shared = app_queue_playlist_mirror_locked();
+    unsigned queue_generation = app_state.up_next_generation;
     Queue restored_queue = app_state.view.queue;
+
+    if (shared) {
+        restored_copy.context_uri[0] = 0;
+        restored_queue = (Queue){0};
+
+        if (job->action == ACTION_NEXT) {
+            app_queue_target_locked(target.device_id);
+
+            if (restored_now && app_state.up_next_count) {
+                restored_queue.items[0] = app_state.up_next[0];
+                restored_queue.count = 1;
+            }
+        }
+    }
 
     if (local_pause || (soloist && !target.has_device && job->action == ACTION_PLAY) ||
         ((job->action == ACTION_PLAY_ITEM || job->action == ACTION_RADIO ||
@@ -207,7 +240,14 @@ void app_run_player(Spotify *spotify, const Job *job) {
 
                 if (job->session == app_state.view.session_revision) {
                     app_state.restored_pending = false;
-                    app_state.view.queue = shifted;
+                    if (shared && queue_generation == app_state.up_next_generation &&
+                        app_state.up_next_count &&
+                        !strcmp(app_state.up_next[0].id, restored_queue.items[0].id)) {
+                        copy_utf8(app_state.handoff_id, sizeof(app_state.handoff_id),
+                                  restored_queue.items[0].id);
+                    } else if (!shared) {
+                        app_state.view.queue = shifted;
+                    }
                 }
 
                 platform_unlock();
@@ -257,7 +297,21 @@ void app_run_player(Spotify *spotify, const Job *job) {
                 app_save_playback_locked(true);
             }
 
+            bool search = shared && job->session == app_state.view.session_revision &&
+                          job->item.kind == ITEM_TRACK && app_state.view.settings.search_radio &&
+                          !strcmp(job->item.id, app_state.search_radio_seed.id);
+            Playback playing = app_state.view.playback;
             platform_unlock();
+
+            if (search) {
+                // Start station lookup as soon as playback is accepted. A later
+                // playback event shares the same per-track claim.
+                app_submit((Job){.action = ACTION_SEARCH_RADIO,
+                                 .session = job->session,
+                                 .target = playing,
+                                 .item = job->item,
+                                 .value = queue_generation});
+            }
         }
 
         break;
@@ -269,6 +323,7 @@ void app_run_player(Spotify *spotify, const Job *job) {
             platform_lock();
             if (job->session == app_state.view.session_revision) {
                 app_queue_target_locked(job->device.id);
+                app_state.shared_queue.sync_ms = 0;
                 app_state.view.remote_selected = strcmp(job->device.id, app_state.view.engine_device_id) != 0;
             }
             app_state.next_devices_ms = 0;
@@ -376,7 +431,32 @@ void app_run_player(Spotify *spotify, const Job *job) {
         }
         break;
     case ACTION_RADIO:
-        accepted = spotify_play_radio(spotify, &target, &job->item, true);
+        if (shared) {
+            CatalogItem tracks[SONG_RADIO_LIMIT];
+            unsigned count = spotify_radio_tracks(spotify, &job->item, tracks, SONG_RADIO_LIMIT);
+
+            if (count) {
+                char first[1][23];
+                copy_utf8(first[0], sizeof(first[0]), tracks[0].id);
+                accepted = spotify_play_tracks(spotify, &target, (const char (*)[23])first, 1);
+
+                platform_lock();
+
+                if (accepted && job->session == app_state.view.session_revision &&
+                    queue_generation == app_state.up_next_generation && app_queue_playlist_mirror_locked()) {
+                    app_queue_target_locked(target.device_id);
+                    app_append_up_next_locked(tracks + 1, count - 1);
+                }
+
+                platform_unlock();
+                app_queue_playlist_flush_pending();
+            } else {
+                snprintf(spotify->message, sizeof(spotify->message),
+                         "Could not find radio tracks for this selection.");
+            }
+        } else {
+            accepted = spotify_play_radio(spotify, &target, &job->item, true);
+        }
 
         if (accepted) {
             platform_lock();

@@ -283,7 +283,13 @@ void app_store_library(const BrowseRequest *request, const BrowsePage *page) {
                                                          : -1;
 
     if (library >= 0 && request->offset == 0) {
-        app_state.view.library[library] = *page;
+        BrowsePage filtered = *page;
+
+        if (library == 2) {
+            app_queue_playlist_hide_page_locked(&filtered, BROWSE_PLAYLISTS);
+        }
+
+        app_state.view.library[library] = filtered;
         app_state.view.library_loaded[library] = true;
     }
 }
@@ -322,6 +328,11 @@ bool app_load_more(void) {
 }
 
 bool content_store_library_playlists_locked(const BrowsePage *page, unsigned start, bool has_more) {
+    BrowsePage filtered = *page;
+
+    app_queue_playlist_hide_page_locked(&filtered, BROWSE_PLAYLISTS);
+    page = &filtered;
+
     unsigned needed = start + page->count;
 
     if (needed > PLAYLISTS_LIMIT) {

@@ -452,7 +452,31 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
         app_state.next_content_refresh_ms = now + CONTENT_CACHE_TTL_SECONDS * 1000ull;
     }
 
+    // Visible queues refresh more often than background playback.
+    bool shared_ready = bridge_built() && app_state.view.authenticated && !app_state.view.connecting &&
+                        !app_state.view.jam.active;
+    bool shared_sync = shared_ready && now >= app_state.shared_queue.sync_ms;
+    bool shared_pending = app_state.shared_queue.pending_count > 0 || app_state.shared_queue.replace_pending;
+    unsigned session = app_state.view.session_revision;
+    bool queue_shown = app_state.queue_visible ||
+                       (app_state.view.list.loaded && app_state.view.list.request.kind == BROWSE_QUEUE);
+
+    if (shared_sync) {
+        // The queue is polled closely while it is on screen and slowly otherwise.
+        app_state.shared_queue.sync_ms =
+            now + (queue_shown ? QUEUE_PLAYLIST_VISIBLE_MS : QUEUE_PLAYLIST_BACKGROUND_MS);
+    }
+
     uint64_t deadline = app_state.sync.next_ms;
+
+    if (shared_ready && app_state.shared_queue.sync_ms < deadline) {
+        deadline = app_state.shared_queue.sync_ms;
+    }
+
+    if (shared_ready && shared_pending && app_state.shared_queue.retry_ms > now &&
+        app_state.shared_queue.retry_ms < deadline) {
+        deadline = app_state.shared_queue.retry_ms;
+    }
 
     if (app_state.seek_due_ms && app_state.seek_due_ms < deadline) {
         deadline = app_state.seek_due_ms;
@@ -505,6 +529,14 @@ int app_tick_with_progress(bool visible, bool publish_progress) {
     bool retry_people = app_profile_people_retry_locked(now, &deadline, &retry_people_kind, retry_people_user);
 
     platform_unlock();
+
+    if (shared_pending && !shared_sync) {
+        app_queue_playlist_flush_pending();
+    }
+
+    if (shared_sync) {
+        app_submit((Job){.action = ACTION_QUEUE_PLAYLIST, .value = QUEUE_PLAYLIST_SYNC, .session = session});
+    }
 
     if (retry_social) {
         app_profile_social_request(retry_social_user);

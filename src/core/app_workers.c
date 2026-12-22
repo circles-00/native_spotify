@@ -104,6 +104,7 @@ bool app_submit(Job job) {
 static void session_started(Spotify *spotify, unsigned session) {
     app_replace_tokens(&spotify->tokens);
 
+    bool shared = app_queue_playlist_available();
     bool resume_deferred = false;
     Job deferred_job = {0};
 
@@ -111,6 +112,8 @@ static void session_started(Spotify *spotify, unsigned session) {
     bool current = session == app_state.view.session_revision;
 
     if (current) {
+        app_queue_playlist_session_locked(shared);
+
         app_state.view.authenticated = true;
         app_state.view.connecting = false;
         app_state.view.loading_intro = false;
@@ -136,6 +139,10 @@ static void session_started(Spotify *spotify, unsigned session) {
 
     if (!current) {
         return;
+    }
+
+    if (shared) {
+        app_submit((Job){.action = ACTION_QUEUE_PLAYLIST, .session = session});
     }
 
     app_submit((Job){.action = ACTION_SYNC});
@@ -176,7 +183,7 @@ static void session_started(Spotify *spotify, unsigned session) {
 }
 
 static void run_session(Worker *worker, const Job *job) {
-    Spotify *spotify = &worker->spotify;
+    Spotify *spotify = worker->spotify;
     platform_wipe(&spotify->tokens, sizeof(spotify->tokens));
 
     platform_lock();
@@ -347,6 +354,14 @@ void worker_run_sync(Spotify *spotify, const Job *job) {
 
         fetch_upcoming = app_queue_prefetch_locked(&playback);
 
+        if (app_queue_playlist_mirror_locked()) {
+            if (strcmp(prev.uri, playback.uri) || strcmp(prev.device_id, playback.device_id)) {
+                app_state.shared_queue.sync_ms = 0;
+            }
+
+            fetch_upcoming = false;
+        }
+
         if (fetch_upcoming && app_state.view.jam.active && app_queue_live_locked()) {
             app_state.queue_track_due_ms = now + 1200;
             fetch_upcoming = false;
@@ -375,20 +390,29 @@ void worker_run_sync(Spotify *spotify, const Job *job) {
         }
 
         if (!strncmp(playback.uri, "spotify:track:", 14) && app_state.search_radio_seed.id[0] &&
-            strcmp(playback.uri + 14, app_state.search_radio_seed.id) != 0) {
+            strcmp(playback.uri + 14, app_state.search_radio_seed.id) != 0 &&
+            now >= app_state.search_transition_until_ms) {
             app_state.search_radio_seed = (CatalogItem){0};
         }
 
         bool seed_match = spotify_id_valid(app_state.search_radio_seed.id) &&
                           !strncmp(playback.uri, "spotify:track:", 14) &&
                           !strcmp(playback.uri + 14, app_state.search_radio_seed.id);
+        if (seed_match && app_state.radio_retry_ms && now >= app_state.radio_retry_ms) {
+            app_state.radio_guarded_uri[0] = 0;
+            app_state.radio_retry_ms = 0;
+        }
+
         bool near_end = playback.duration_ms > 0 && playback.position_known &&
                         (playback.position_ms >= playback.duration_ms ||
                          playback.duration_ms - playback.position_ms < 20000);
-        check_radio = app_state.view.settings.search_radio && playback.playing &&
-                      playback.repeat == REPEAT_OFF && !strncmp(playback.uri, "spotify:track:", 14) &&
-                      strcmp(playback.uri, app_state.radio_guarded_uri) != 0 && !app_state.up_next_count &&
-                      (seed_match || (near_end && worker_radio_fallback_locked(&playback)));
+        // A search pick always gets its radio, even when the shared queue has
+        // songs. The end-of-context fallback only fills an empty queue.
+        check_radio =
+            app_state.view.settings.search_radio && playback.playing && playback.repeat == REPEAT_OFF &&
+            !strncmp(playback.uri, "spotify:track:", 14) &&
+            strcmp(playback.uri, app_state.radio_guarded_uri) != 0 &&
+            (seed_match || (near_end && !app_state.up_next_count && worker_radio_fallback_locked(&playback)));
         radio_seed = seed_match;
     }
 
@@ -503,7 +527,7 @@ static void run_job(Worker *worker, const Job *job) {
         return;
     }
 
-    Spotify *spotify = &worker->spotify;
+    Spotify *spotify = worker->spotify;
     spotify->last_status = 0;
 
     if (job->action == ACTION_RESTORE || job->action == ACTION_CONNECT || job->action == ACTION_DISCONNECT) {
@@ -517,6 +541,16 @@ static void run_job(Worker *worker, const Job *job) {
                     job->browse_seq == app_state.browse_seq);
     bool authenticated = app_state.view.authenticated;
     platform_unlock();
+
+    // The playlist uses the bridge session exclusively. It must not queue behind
+    // Web API token refresh, album metadata, or playback commands.
+    if (job->action == ACTION_QUEUE_PLAYLIST) {
+        if (current && authenticated) {
+            app_run_queue_playlist(job);
+        }
+
+        return;
+    }
 
     if (job->action == ACTION_SYNC || job->action == ACTION_SYNC_WEB) {
         if (current && authenticated) {

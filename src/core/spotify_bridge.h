@@ -80,6 +80,15 @@ unsigned bridge_refresh_playlist_covers(CatalogItem *items, unsigned count);
 // resolve, only the header and revision are read.
 bool bridge_playlist_page(const char *playlist_id, unsigned from, unsigned length, bool resolve,
                           unsigned timeout_ms, BridgePlaylistPage *out, char *error, size_t error_capacity);
+// NOTE: Playlist writes through spclient. The error buffer explains a failure.
+bool bridge_playlist_create(const char *name, const char *description, char id[23], char *error,
+                            size_t error_capacity);
+bool bridge_playlist_add(const char *playlist_id, const char ids[][23], unsigned count, char *error,
+                         size_t error_capacity);
+bool bridge_playlist_remove(const char *playlist_id, const char ids[][23], unsigned count, char *error,
+                            size_t error_capacity);
+bool bridge_playlist_replace(const char *playlist_id, const char ids[][23], unsigned count, char *error,
+                             size_t error_capacity);
 
 typedef ProfileCounts BridgeProfileCounts;
 

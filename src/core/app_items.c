@@ -65,6 +65,9 @@ static bool play_item_in_context(const CatalogItem *item, bool use_list) {
 bool app_play_upcoming(const CatalogItem *item) {
     platform_lock();
     BrowseRequest source = app_state.play_order_source;
+    BrowseRequest queue = {.kind = BROWSE_QUEUE};
+    bool shared = app_queue_playlist_active_locked() && !app_state.view.jam.active;
+    bool in_queue = app_state.view.list.request.kind == BROWSE_QUEUE;
     bool context =
         app_state.play_order_context[0] && app_state.play_order_follow && app_state.play_order_count;
     platform_unlock();
@@ -73,7 +76,15 @@ bool app_play_upcoming(const CatalogItem *item) {
         return false;
     }
 
-    return context ? play_item_with(item, &source, false) : play_item_in_context(item, false);
+    if (shared) {
+        return app_play_queued(item->id);
+    }
+
+    if (context) {
+        return play_item_with(item, &source, false);
+    }
+
+    return in_queue ? play_item_with(item, &queue, false) : play_item_in_context(item, false);
 }
 
 static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse, bool use_list) {
@@ -123,14 +134,28 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
                      app_state.view.engine == ENGINE_STARTING || app_state.view.engine == ENGINE_PAIRING ||
                      (app_state.view.engine == ENGINE_OFF && app_state.view.authenticated);
 
+    // A row clicked in the Queue picks what plays next; it is not a new context,
+    // so the rest of the queue stays.
+    bool from_queue = job.browse.kind == BROWSE_QUEUE;
+
+    if (from_queue && app_queue_playlist_active_locked() && !app_state.view.jam.active) {
+        platform_unlock();
+        return app_play_queued(item->id);
+    }
+
     if (app_state.view.authenticated && (local || remote || preparing || job.target.has_device)) {
-        app_replace_up_next_locked();
+        if (!from_queue) {
+            app_replace_up_next_locked();
+        }
+
         app_explicit_play_locked(job.item.id);
 
-        if (ranked) {
-            app_capture_play_order_items_locked(ranked, ranked_count);
-        } else {
-            app_capture_play_order_locked(&job);
+        if (!from_queue) {
+            if (ranked) {
+                app_capture_play_order_items_locked(ranked, ranked_count);
+            } else {
+                app_capture_play_order_locked(&job);
+            }
         }
 
         if (job.item.kind == ITEM_PLAYLIST && spotify_id_valid(job.item.id)) {
@@ -139,11 +164,23 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
             app_record_playlist_used_locked(job.browse.id);
         }
 
+        app_state.restored_radio_seed = false;
+
         if (job.browse.kind == BROWSE_SEARCH && job.item.kind == ITEM_TRACK && item_can_play(&job.item)) {
             app_state.search_radio_seed = job.item;
             app_state.radio_guarded_uri[0] = 0;
+            app_state.radio_retry_ms = 0;
+
+            if (app_state.view.settings.search_radio && app_state.view.playback.repeat == REPEAT_OFF) {
+                // An SDK sample of the previous track can arrive during startup.
+                app_state.search_transition_until_ms = platform_milliseconds() + 10000;
+            }
         } else {
             app_state.search_radio_seed = (CatalogItem){0};
+        }
+
+        if (!from_queue) {
+            app_queue_playlist_take_play_order_locked(&job);
         }
     }
 
@@ -176,7 +213,9 @@ static bool play_item_with(const CatalogItem *item, const BrowseRequest *browse,
         return false;
     }
 
-    return app_command(job);
+    bool sent = app_command(job);
+    app_queue_playlist_flush_pending();
+    return sent;
 }
 
 static bool play_item(const CatalogItem *item) {
@@ -339,6 +378,7 @@ bool app_start_radio(const CatalogItem *item) {
 
     platform_lock();
     app_replace_up_next_locked();
+    app_state.search_radio_seed = (CatalogItem){0};
     platform_unlock();
     return app_command(job);
 }
@@ -368,24 +408,26 @@ bool app_rec_play_preview(unsigned start_index) {
     }
 
     const RecPreview *preview = &app_state.view.rec_preview;
-    const RecPreviewTrack *first = &app_state.rec_preview_tracks[start_index];
-    job.item.kind = ITEM_TRACK;
-    copy_utf8(job.item.id, sizeof(job.item.id), first->id);
-    copy_utf8(job.item.title, sizeof(job.item.title), first->title);
-    copy_utf8(job.item.detail, sizeof(job.item.detail), first->detail);
-    copy_utf8(job.item.artwork, sizeof(job.item.artwork), first->artwork);
-    job.item.duration_ms = first->duration_ms;
-    job.item.playable = first->playable;
-    job.item.explicit_content = first->explicit_content;
-    job.item.liked = first->liked;
+    CatalogItem tracks[SONG_RADIO_LIMIT];
     job.target = app_state.view.playback;
 
     for (unsigned i = start_index; i < preview->count && job.track_count < SONG_RADIO_LIMIT; ++i) {
-        if (app_state.rec_preview_tracks[i].playable &&
-            spotify_id_valid(app_state.rec_preview_tracks[i].id)) {
-            memcpy(job.track_ids[job.track_count++], app_state.rec_preview_tracks[i].id,
-                   sizeof(app_state.rec_preview_tracks[i].id));
+        const RecPreviewTrack *row = &app_state.rec_preview_tracks[i];
+
+        if (!row->playable || !spotify_id_valid(row->id)) {
+            continue;
         }
+
+        CatalogItem *item = &tracks[job.track_count];
+        *item = (CatalogItem){.kind = ITEM_TRACK, .playable = true};
+        copy_utf8(item->id, sizeof(item->id), row->id);
+        copy_utf8(item->title, sizeof(item->title), row->title);
+        copy_utf8(item->detail, sizeof(item->detail), row->detail);
+        copy_utf8(item->artwork, sizeof(item->artwork), row->artwork);
+        item->duration_ms = row->duration_ms;
+        item->liked = row->liked;
+        item->explicit_content = row->explicit_content;
+        memcpy(job.track_ids[job.track_count++], row->id, sizeof(row->id));
     }
 
     if (!job.track_count) {
@@ -393,6 +435,7 @@ bool app_rec_play_preview(unsigned start_index) {
         return false;
     }
 
+    job.item = tracks[0];
     bool local = !app_state.view.remote_selected && app_state.view.engine == ENGINE_READY &&
                  app_state.view.engine_device_id[0];
     bool remote = app_state.view.remote_selected && app_state.view.playback.has_device;
@@ -403,7 +446,14 @@ bool app_rec_play_preview(unsigned start_index) {
     if (local || remote || preparing || job.target.has_device) {
         app_replace_up_next_locked();
         app_explicit_play_locked(job.item.id);
-        app_capture_play_order_locked(&job);
+        app_state.search_radio_seed = (CatalogItem){0};
+
+        if (app_queue_playlist_mirror_locked()) {
+            app_capture_play_order_items_locked(tracks, job.track_count);
+            app_queue_playlist_take_play_order_locked(&job);
+        } else {
+            app_capture_play_order_locked(&job);
+        }
     }
 
     platform_unlock();

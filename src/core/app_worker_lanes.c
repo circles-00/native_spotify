@@ -21,6 +21,10 @@ Lane app_lane_for(Action action) {
         return LANE_PLAYER;
     case ACTION_SYNC:
         return engine_has_local_playback() ? LANE_SYNC : LANE_STATE;
+    case ACTION_QUEUE_PLAYLIST:
+        return LANE_QUEUE;
+    case ACTION_SEARCH_RADIO:
+        return LANE_RADIO;
     case ACTION_PROFILE_TOP:
         return LANE_CONTENT;
     case ACTION_DEVICES:
@@ -82,15 +86,15 @@ bool worker_supersedes(Action queued, Action incoming) {
     }
 
     return queued == incoming &&
-           (incoming == ACTION_HOME || incoming == ACTION_QUEUE_PANEL || incoming == ACTION_SEEK ||
-            incoming == ACTION_VOLUME || incoming == ACTION_SYNC || incoming == ACTION_DEVICES ||
-            incoming == ACTION_SAVE_DISMISSALS || incoming == ACTION_MORE || incoming == ACTION_QUEUE ||
-            incoming == ACTION_LYRICS || incoming == ACTION_FRIENDS_FETCH ||
-            incoming == ACTION_CREDITS_FETCH || incoming == ACTION_PLAYBACK_FOLLOWUP ||
-            incoming == ACTION_SYNC_WEB || incoming == ACTION_REC_BUILD ||
-            incoming == ACTION_REC_SEED_SEARCH || incoming == ACTION_REC_SEED_OPEN ||
-            incoming == ACTION_PROFILE_SOCIAL || incoming == ACTION_PROFILE_PEOPLE ||
-            incoming == ACTION_PROFILE_TOP);
+           (incoming == ACTION_SEARCH_RADIO || incoming == ACTION_HOME || incoming == ACTION_QUEUE_PLAYLIST ||
+            incoming == ACTION_QUEUE_PANEL || incoming == ACTION_SEEK || incoming == ACTION_VOLUME ||
+            incoming == ACTION_SYNC || incoming == ACTION_DEVICES || incoming == ACTION_SAVE_DISMISSALS ||
+            incoming == ACTION_MORE || incoming == ACTION_QUEUE || incoming == ACTION_LYRICS ||
+            incoming == ACTION_FRIENDS_FETCH || incoming == ACTION_CREDITS_FETCH ||
+            incoming == ACTION_PLAYBACK_FOLLOWUP || incoming == ACTION_SYNC_WEB ||
+            incoming == ACTION_REC_BUILD || incoming == ACTION_REC_SEED_SEARCH ||
+            incoming == ACTION_REC_SEED_OPEN || incoming == ACTION_PROFILE_SOCIAL ||
+            incoming == ACTION_PROFILE_PEOPLE || incoming == ACTION_PROFILE_TOP);
 }
 
 bool app_command_pending(void) {
@@ -286,18 +290,25 @@ static void login_progress(const char *message) {
 }
 
 void worker_configure_lanes(void) {
-    if (!app_state.worker_jobs) {
-        app_state.worker_jobs = calloc((size_t)LANE_SYNC * LANE_CAPACITY, sizeof(*app_state.worker_jobs));
+    if (!app_state.worker_storage) {
+        app_state.worker_storage = calloc(1, sizeof(*app_state.worker_storage));
     }
 
+    if (!app_state.worker_storage) {
+        return;
+    }
+
+    Job *next = app_state.worker_storage->jobs;
+
     for (unsigned i = 0; i < LANE_COUNT; ++i) {
-        app_state.workers[i].jobs =
-            i == LANE_SYNC
-                ? &app_state.sync_job
-                : (app_state.worker_jobs ? app_state.worker_jobs + (size_t)i * LANE_CAPACITY : NULL);
-        app_state.workers[i].capacity = i == LANE_SYNC ? 1 : (app_state.worker_jobs ? LANE_CAPACITY : 0);
-        snprintf(app_state.workers[i].spotify.client_id, sizeof(app_state.workers[i].spotify.client_id), "%s",
+        Worker *worker = &app_state.workers[i];
+        worker->jobs = next;
+        worker->capacity = i >= LANE_QUEUE ? 1 : LANE_CAPACITY;
+        next += worker->capacity;
+
+        worker->spotify = &app_state.worker_storage->clients[i];
+        snprintf(worker->spotify->client_id, sizeof(worker->spotify->client_id), "%s",
                  app_state.view.settings.client_id);
-        app_state.workers[i].spotify.notify = login_progress;
+        worker->spotify->notify = login_progress;
     }
 }

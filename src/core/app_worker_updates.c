@@ -22,6 +22,7 @@ bool worker_claim_radio_locked(const char *uri, unsigned session, bool need_empt
                  strcmp(uri, app_state.radio_guarded_uri) != 0 && (!need_empty || !app_state.up_next_count);
 
     if (claim) {
+        app_state.radio_retry_ms = 0;
         copy_utf8(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), uri);
     }
 
@@ -37,7 +38,15 @@ bool worker_finish_radio_locked(const CatalogItem *seed, const CatalogItem *trac
     }
 
     if (count) {
+        app_state.search_transition_until_ms = 0;
         app_append_up_next_locked(tracks, count);
+    } else if (app_queue_playlist_mirror_locked() && !strcmp(seed->id, app_state.search_radio_seed.id)) {
+        // A transient station lookup failure should not silence this search forever.
+        app_state.radio_retry_ms = platform_milliseconds() + 15000;
+
+        if (app_state.sync.next_ms > app_state.radio_retry_ms) {
+            app_state.sync.next_ms = app_state.radio_retry_ms;
+        }
     }
 
     snprintf(app_state.radio_guarded_uri, sizeof(app_state.radio_guarded_uri), "spotify:track:%s", seed->id);
@@ -53,11 +62,22 @@ bool worker_queue_search_radio(Spotify *spotify, const CatalogItem *seed, unsign
     const Playback *current = &app_state.view.playback;
     bool same_song = !strncmp(current->uri, "spotify:track:", 14) && !strcmp(current->uri + 14, seed->id);
     bool search = !strcmp(seed->id, app_state.search_radio_seed.id);
+    if (search && !same_song && session == app_state.view.session_revision &&
+        generation == app_state.up_next_generation && app_state.search_transition_until_ms) {
+        // Release the claim so the matching playback event can retry.
+        app_state.radio_guarded_uri[0] = 0;
+    }
+
     bool queued = same_song && (search || worker_radio_fallback_locked(current)) &&
                   worker_finish_radio_locked(seed, tracks, count, session, generation);
     platform_unlock();
 
     free(tracks);
+
+    if (queued) {
+        app_queue_playlist_flush_pending();
+    }
+
     app_wake();
     return queued;
 }
@@ -114,7 +134,7 @@ void worker_playback_followup(Spotify *spotify, const Playback *playback, unsign
                                  !strcmp(current->uri + 14, app_state.search_radio_seed.id)
                            : worker_radio_fallback_locked(current);
     bool claimed = eligible && !strcmp(current->uri, playback->uri) &&
-                   worker_claim_radio_locked(playback->uri, session, true);
+                   worker_claim_radio_locked(playback->uri, session, !search);
     platform_unlock();
 
     if (!claimed) {
@@ -228,6 +248,9 @@ void worker_run_friends(const Job *job) {
         friends_logout();
 
         platform_lock();
+        app_state.shared_queue.available = false;
+        app_state.shared_queue.active = false;
+        app_state.shared_queue.sync_ms = 0;
         app_messages_clear_locked();
         app_chat_clear_locked();
         app_jam_clear_locked();
@@ -291,6 +314,10 @@ void worker_run_friends(const Job *job) {
     platform_lock();
 
     if (ok) {
+        if (!app_state.shared_queue.available) {
+            app_state.shared_queue.sync_ms = 0;
+        }
+
         app_state.view.friends = *fetched;
         app_state.next_friends_ms = platform_milliseconds() + 60000;
     } else if (needs_login) {

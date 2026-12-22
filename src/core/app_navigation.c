@@ -285,8 +285,19 @@ void app_devices_visible(bool visible) {
 
 void app_queue_visible(bool visible) {
     platform_lock();
+    bool opened = visible && !app_state.queue_visible;
     app_state.queue_visible = visible;
+
+    if (opened) {
+        // Read the shared queue now instead of waiting for the next poll.
+        app_state.shared_queue.sync_ms = 0;
+    }
+
     platform_unlock();
+
+    if (opened) {
+        app_wake();
+    }
 }
 
 bool app_select(int index) {

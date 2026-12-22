@@ -40,6 +40,7 @@ bool content_fetch_page(Spotify *spotify, const BrowseRequest *request, BrowsePa
     platform_lock();
 
     if (session == app_state.view.session_revision) {
+        app_queue_playlist_hide_page_locked(page, request->kind);
         browse_cache_store(&app_state.browse_cache, request, page, platform_milliseconds());
     }
 

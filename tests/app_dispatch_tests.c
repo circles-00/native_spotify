@@ -646,6 +646,311 @@ static void test_search_radio_appends_after_current_song(void) {
     app_state.radio_guarded_uri[0] = 0;
 }
 
+static void test_queue_row_play_keeps_the_queue(void) {
+    Job queued = {0};
+    Worker paused = {.running = true, .jobs = &queued, .capacity = 1};
+    CatalogItem first = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij01", .playable = true};
+    CatalogItem second = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij02", .playable = true};
+    CatalogItem clicked = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij03", .playable = true};
+
+    app_state.view.authenticated = true;
+    app_state.view.playback.has_device = true;
+    app_state.view.engine = ENGINE_READY;
+    copy_utf8(app_state.view.engine_device_id, sizeof(app_state.view.engine_device_id), "test-device");
+    app_state.view.list.request = (BrowseRequest){.kind = BROWSE_QUEUE};
+    app_state.up_next_count = 0;
+    app_state.up_next[app_state.up_next_count++] = first;
+    app_state.up_next[app_state.up_next_count++] = second;
+    app_state.workers[LANE_PLAYER] = paused;
+
+    CHECK(app_play_upcoming(&clicked));
+    CHECK(app_state.up_next_count == 2);
+    CHECK(!strcmp(app_state.up_next[0].id, first.id) && !strcmp(app_state.up_next[1].id, second.id));
+    CHECK(queued.action == ACTION_PLAY_ITEM && !strcmp(queued.item.id, clicked.id));
+
+    app_state.workers[LANE_PLAYER] = (Worker){0};
+    app_state.up_next_count = 0;
+    app_state.view.list.request = (BrowseRequest){0};
+    app_state.view.playback.has_device = false;
+    app_state.view.engine = ENGINE_OFF;
+    app_state.view.engine_device_id[0] = 0;
+    app_state.view.authenticated = false;
+}
+
+static void test_search_radio_adds_to_non_empty_queue(void) {
+    unsigned session = app_state.view.session_revision;
+    app_state.up_next_count = 1;
+    app_state.up_next[0] =
+        (CatalogItem){.kind = ITEM_TRACK, .id = "0123456789abcdefghij01", .playable = true};
+    app_state.radio_guarded_uri[0] = 0;
+
+    // A search pick claims its radio even when queued songs already exist.
+    CHECK(worker_claim_radio_locked("spotify:track:0123456789abcdefghij99", session, false));
+    CHECK(!worker_claim_radio_locked("spotify:track:0123456789abcdefghij99", session, false));
+
+    app_state.up_next_count = 0;
+    app_state.radio_guarded_uri[0] = 0;
+}
+
+static void test_shared_queue_playlist(void) {
+    CatalogItem hidden = {.kind = ITEM_PLAYLIST, .title = QUEUE_PLAYLIST_NAME};
+    CatalogItem shown = {.kind = ITEM_PLAYLIST, .title = "Weekend"};
+    CatalogItem track = {.kind = ITEM_TRACK, .title = QUEUE_PLAYLIST_NAME};
+
+    CHECK(app_queue_playlist_hidden(&hidden));
+    CHECK(!app_queue_playlist_hidden(&shown));
+    CHECK(!app_queue_playlist_hidden(&track));
+    CHECK(app_lane_for(ACTION_QUEUE_PLAYLIST) == LANE_QUEUE);
+    CHECK(app_lane_for(ACTION_SEARCH_RADIO) == LANE_RADIO);
+    CHECK(worker_supersedes(ACTION_QUEUE_PLAYLIST, ACTION_QUEUE_PLAYLIST));
+    CHECK(worker_supersedes(ACTION_SEARCH_RADIO, ACTION_SEARCH_RADIO));
+
+    BrowsePage page = {0};
+    page.items[0] = hidden;
+    page.items[1] = shown;
+    page.count = 2;
+    app_queue_playlist_hide_page_locked(&page, BROWSE_PLAYLISTS);
+    CHECK(page.count == 1 && !strcmp(page.items[0].title, "Weekend"));
+
+    // Playing a list plays its first song and keeps the rest in the shared queue.
+    SharedQueue saved_queue = app_state.shared_queue;
+    CatalogItem saved_next[UP_NEXT_LIMIT];
+    unsigned saved_count = app_state.up_next_count;
+    memcpy(saved_next, app_state.up_next, sizeof(saved_next));
+    CatalogItem order[3] = {
+        {.kind = ITEM_TRACK, .id = "0123456789abcdefghij01", .playable = true},
+        {.kind = ITEM_TRACK, .id = "0123456789abcdefghij02", .playable = true},
+        {.kind = ITEM_TRACK, .id = "0123456789abcdefghij03", .playable = true},
+    };
+
+    app_state.shared_queue = (SharedQueue){.active = true, .available = true};
+    copy_utf8(app_state.shared_queue.id, sizeof(app_state.shared_queue.id), "0123456789abcdefghij00");
+    app_state.view.jam = (Jam){0};
+    app_capture_play_order_items_locked(order, 3);
+    CHECK(app_state.play_order_count == 3);
+    Job job = {.action = ACTION_PLAY_ITEM};
+    Job mirror = {0};
+
+    CHECK(app_queue_playlist_take_play_order_locked(&job));
+    CHECK(!strcmp(job.item.id, order[0].id) && job.track_count == 0);
+    CHECK(job.browse.kind == 0);
+    CHECK(app_state.up_next_count == 2);
+    CHECK(!strcmp(app_state.up_next[0].id, order[1].id) && !strcmp(app_state.up_next[1].id, order[2].id));
+    CHECK(app_queue_playlist_batch_locked(&mirror));
+    CHECK(mirror.action == ACTION_QUEUE_PLAYLIST && mirror.value == QUEUE_PLAYLIST_REPLACE);
+    CHECK(mirror.track_count == 2 && !strcmp(mirror.track_ids[1], order[2].id));
+
+    app_queue_playlist_finish_locked(&mirror, true);
+
+    // An already rewired job is not rewired twice.
+    CHECK(!app_queue_playlist_take_play_order_locked(&job));
+
+    // Autoplay radio appends are written through, so a sync cannot drop them.
+    app_state.up_next_count = 0;
+    app_state.shared_queue.pending_count = 0;
+    CatalogItem radio = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij04", .playable = true};
+    app_append_up_next_locked(&radio, 1);
+    CHECK(app_state.up_next_count == 1);
+    CHECK(app_state.shared_queue.pending_count == 1 && app_state.shared_queue.pending[0].add);
+
+    // A wholesale queue replacement is mirrored too, so the playlist never
+    // brings the old queue back.
+    app_replace_up_next_locked();
+    CHECK(app_state.up_next_count == 0 && app_state.shared_queue.replace_pending);
+
+    app_state.shared_queue = saved_queue;
+    app_state.up_next_count = saved_count;
+    memcpy(app_state.up_next, saved_next, sizeof(saved_next));
+    app_state.play_order_count = 0;
+
+    // The playlist ID survives a playback save and restore.
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    app_state.shared_queue = (SharedQueue){.synced = true};
+    copy_utf8(app_state.shared_queue.id, sizeof(app_state.shared_queue.id), "0123456789abcdefghij00");
+    app_queue_playlist_save_locked(doc, root);
+    char *text = yyjson_mut_write(doc, 0, NULL);
+    yyjson_mut_doc_free(doc);
+    CHECK(text != NULL);
+
+    yyjson_doc *read = yyjson_read(text, strlen(text), 0);
+    app_state.shared_queue = (SharedQueue){0};
+    app_queue_playlist_restore_locked(yyjson_doc_get_root(read));
+    CHECK(!strcmp(app_state.shared_queue.id, "0123456789abcdefghij00"));
+    CHECK(app_state.shared_queue.synced && !app_queue_playlist_active_locked());
+    yyjson_doc_free(read);
+    free(text);
+
+    app_state.shared_queue = (SharedQueue){0};
+}
+
+static void test_shared_playlist_sync(void) {
+    SharedQueue *queue = &app_state.shared_queue;
+    *queue = (SharedQueue){.active = true, .available = true, .id = "0123456789abcdefghij00"};
+    app_state.view.jam = (Jam){0};
+    app_state.up_next_count = 0;
+
+    BridgePlaylistPage page = {0};
+    Job batch;
+    unsigned before = queue->generation;
+
+    for (unsigned i = 0; i < SONG_RADIO_LIMIT; ++i) {
+        CatalogItem *item = &page.items[i];
+        *item = (CatalogItem){.kind = ITEM_TRACK, .playable = true};
+        snprintf(item->id, sizeof(item->id), "0123456789abcdefghij%02u", i);
+    }
+
+    // Search radio can arrive after the initial empty replacement has already gone out.
+    app_replace_up_next_locked();
+    CHECK(app_queue_playlist_batch_locked(&batch));
+    CHECK(batch.value == QUEUE_PLAYLIST_REPLACE && batch.track_count == 0);
+    app_append_up_next_locked(page.items, SONG_RADIO_LIMIT);
+    app_queue_playlist_finish_locked(&batch, true);
+    CHECK(!app_queue_playlist_publish_locked(&page, before));
+    CHECK(app_state.up_next_count == SONG_RADIO_LIMIT);
+
+    CHECK(app_queue_playlist_batch_locked(&batch));
+    CHECK(batch.value == QUEUE_PLAYLIST_ADD && batch.track_count == SONG_RADIO_LIMIT);
+    CHECK(!strcmp(batch.track_ids[49], page.items[49].id));
+    CHECK(!app_queue_playlist_batch_locked(&batch));
+    app_queue_playlist_finish_locked(&batch, false);
+    CHECK(app_queue_playlist_batch_locked(&batch));
+    CHECK(batch.track_count == SONG_RADIO_LIMIT);
+
+    CHECK(app_dequeue(page.items[0].id));
+    app_queue_playlist_finish_locked(&batch, true);
+    CHECK(app_queue_playlist_batch_locked(&batch));
+    CHECK(batch.value == QUEUE_PLAYLIST_REMOVE && batch.track_count == 1);
+    CHECK(!strcmp(batch.track_ids[0], page.items[0].id));
+    app_queue_playlist_finish_locked(&batch, true);
+    CHECK(!app_queue_playlist_batch_locked(&batch));
+
+    // An old answer stays stale even after all pending operations have completed.
+    CHECK(!app_queue_playlist_publish_locked(&page, before));
+    CHECK(app_state.up_next_count == SONG_RADIO_LIMIT - 1);
+    page.track_ids = 1;
+    CHECK(!app_queue_playlist_publish_locked(&page, queue->generation));
+    page.track_ids = 0;
+    CHECK(app_queue_playlist_publish_locked(&page, queue->generation));
+    CHECK(!app_state.up_next_count);
+
+    Queue spotify = {.count = 1, .added = 1};
+    spotify.items[0] = page.items[0];
+    CHECK(!app_queue_total_locked(&spotify));
+    CHECK(!app_queue_at_locked(&spotify, 0));
+    CHECK(!app_queue_next_locked());
+
+    page.count = page.track_ids = 2;
+    CHECK(app_queue_playlist_publish_locked(&page, queue->generation));
+    CHECK(app_queue_total_locked(&spotify) == 2);
+    CHECK(!strcmp(app_queue_at_locked(&spotify, 1)->id, page.items[1].id));
+
+    CatalogItem seed = page.items[0];
+    app_state.search_radio_seed = seed;
+    CHECK(!worker_finish_radio_locked(&seed, NULL, 0, app_state.view.session_revision,
+                                      app_state.up_next_generation));
+    CHECK(app_state.radio_retry_ms > platform_milliseconds());
+    app_state.search_radio_seed = (CatalogItem){0};
+    app_state.radio_retry_ms = 0;
+
+    queue->available = false;
+    CHECK(!app_queue_playlist_active_locked());
+    CHECK(!app_queue_playlist_mirror_locked());
+    app_replace_up_next_locked();
+    CHECK(!queue->replace_pending);
+    CHECK(app_queue_total_locked(&spotify) == 1);
+    *queue = (SharedQueue){0};
+}
+
+static void test_search_during_bridge_startup(void) {
+    CatalogItem pick = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij99", .playable = true};
+    CatalogItem next = {.kind = ITEM_TRACK, .id = "0123456789abcdefghij01", .playable = true};
+    Job submitted = {0};
+    Job batch;
+
+    app_state.shared_queue = (SharedQueue){0};
+    app_state.search_radio_seed = pick;
+    app_state.restored_radio_seed = true;
+    app_queue_playlist_session_locked(true);
+    CHECK(!app_state.search_radio_seed.id[0]);
+    CHECK(!app_state.shared_queue.replace_pending);
+
+    // A new pick can happen between loading saved playback and sign-in completing.
+    app_state.shared_queue = (SharedQueue){0};
+    app_state.search_radio_seed = pick;
+    app_state.restored_radio_seed = true;
+    app_state.view.authenticated = true;
+    app_state.view.settings.search_radio = true;
+    app_state.view.playback = (Playback){.has_device = true, .repeat = REPEAT_OFF};
+    app_state.view.remote_selected = true;
+    app_state.workers[LANE_PLAYER] = (Worker){.running = true, .jobs = &submitted, .capacity = 1};
+
+    CHECK(app_play_search_history(&pick));
+    CHECK(!app_state.restored_radio_seed);
+    app_queue_playlist_session_locked(true);
+    CHECK(!strcmp(app_state.search_radio_seed.id, pick.id));
+    CHECK(app_state.shared_queue.replace_pending);
+    CHECK(!app_queue_playlist_batch_locked(&batch));
+
+    CHECK(worker_finish_radio_locked(&pick, &next, 1, app_state.view.session_revision,
+                                     app_state.up_next_generation));
+    CHECK(app_queue_playlist_batch_locked(&batch));
+    CHECK(batch.value == QUEUE_PLAYLIST_REPLACE && batch.track_count == 1);
+    CHECK(!strcmp(batch.track_ids[0], next.id));
+
+    for (unsigned i = 0; i < 3; ++i) {
+        app_queue_playlist_finish_locked(&batch, false);
+        CHECK(app_state.shared_queue.available);
+        CHECK(app_state.shared_queue.retry_ms > platform_milliseconds());
+        CHECK(app_queue_playlist_batch_locked(&batch));
+        CHECK(batch.value == QUEUE_PLAYLIST_REPLACE && batch.track_count == 1);
+        CHECK(!strcmp(batch.track_ids[0], next.id));
+    }
+
+    app_queue_playlist_finish_locked(&batch, true);
+    CHECK(!app_state.shared_queue.failures && !app_state.shared_queue.retry_ms);
+    CHECK(!app_queue_playlist_batch_locked(&batch));
+
+    app_state.search_transition_until_ms = platform_milliseconds() + 10000;
+    app_replace_up_next_locked();
+    CHECK(app_queue_playlist_batch_locked(&batch));
+    CHECK(batch.value == QUEUE_PLAYLIST_REPLACE && !batch.track_count);
+    app_queue_playlist_finish_locked(&batch, true);
+
+    app_state.workers[LANE_PLAYER] = (Worker){0};
+    app_reset_session();
+}
+
+static void test_queue_worker_isolation(void) {
+    worker_configure_lanes();
+    Worker *queue = &app_state.workers[LANE_QUEUE];
+    Worker *radio = &app_state.workers[LANE_RADIO];
+    Worker *content = &app_state.workers[LANE_CONTENT];
+    Worker *player = &app_state.workers[LANE_PLAYER];
+
+    CHECK(queue->capacity == 1 && radio->capacity == 1);
+    CHECK(queue->jobs != radio->jobs && radio->jobs != app_state.workers[LANE_SYNC].jobs);
+    CHECK(queue->spotify != player->spotify && radio->spotify != player->spotify);
+
+    // Keep the workers paused. A full library lane must not block playback,
+    // and a second search replaces only the waiting station request.
+    content->count = content->capacity;
+    queue->running = radio->running = player->running = true;
+    CHECK(app_submit((Job){.action = ACTION_QUEUE_PLAYLIST}));
+    CHECK(app_submit((Job){.action = ACTION_SEARCH_RADIO, .value = 1}));
+    CHECK(app_submit((Job){.action = ACTION_PLAY_ITEM}));
+    CHECK(app_submit((Job){.action = ACTION_QUEUE_PLAYLIST}));
+    CHECK(app_submit((Job){.action = ACTION_SEARCH_RADIO, .value = 2}));
+    CHECK(queue->count == 1 && queue->jobs[0].action == ACTION_QUEUE_PLAYLIST);
+    CHECK(radio->count == 1 && radio->jobs[0].value == 2);
+    CHECK(player->count == 1 && player->jobs[0].action == ACTION_PLAY_ITEM);
+
+    memset(app_state.workers, 0, sizeof(app_state.workers));
+    free(app_state.worker_storage);
+    app_state.worker_storage = NULL;
+}
+
 int main(void) {
     CHECK(test_storage_init());
 
@@ -671,6 +976,12 @@ int main(void) {
     test_passive_connect_keeps_local_queue_on_its_player();
     test_normal_enqueue_updates_snapshot();
     test_optimistic_playlist_refresh();
+    test_queue_row_play_keeps_the_queue();
+    test_search_radio_adds_to_non_empty_queue();
+    test_shared_queue_playlist();
+    test_shared_playlist_sync();
+    test_search_during_bridge_startup();
+    test_queue_worker_isolation();
 
     return 0;
 }

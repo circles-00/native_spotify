@@ -57,6 +57,7 @@ void app_reset_session(void) {
     app_queue_target_locked("");
     app_state.up_next_count = 0;
     ++app_state.up_next_generation;
+    app_state.shared_queue = (SharedQueue){0};
 
     for (unsigned i = 0; i < TRACK_CACHE_SLOTS; ++i) {
         free(app_state.track_cache[i].items);
@@ -147,6 +148,9 @@ void app_reset_session(void) {
     app_state.last_played_playlist_id[0] = 0;
     app_state.search_radio_seed = (CatalogItem){0};
     app_state.radio_guarded_uri[0] = 0;
+    app_state.radio_retry_ms = 0;
+    app_state.restored_radio_seed = false;
+    app_state.search_transition_until_ms = 0;
     app_state.startup_home_done = false;
     app_state.startup_library_done = false;
     app_state.view.loading_intro = false;

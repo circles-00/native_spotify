@@ -19,6 +19,14 @@ extern unsigned spotify_bridge_playlist_covers_generation(void);
 extern int spotify_bridge_playlist_covers_pending(void);
 extern int spotify_bridge_playlist_cached_cover(const char *playlist_id, char *out, size_t capacity);
 extern void spotify_bridge_free_string(char *ptr);
+extern int spotify_bridge_playlist_create(const char *name, const char *description, char *id_out,
+                                          size_t id_capacity, char *error_out, size_t error_capacity);
+extern int spotify_bridge_playlist_add(const char *playlist_id, const char *track_ids, char *error_out,
+                                       size_t error_capacity);
+extern int spotify_bridge_playlist_remove(const char *playlist_id, const char *track_ids, char *error_out,
+                                          size_t error_capacity);
+extern int spotify_bridge_playlist_replace(const char *playlist_id, const char *track_ids, char *error_out,
+                                           size_t error_capacity);
 #endif
 
 unsigned bridge_playlist_covers_generation(void) {
@@ -318,6 +326,134 @@ bool bridge_playlist_page(const char *playlist_id, unsigned from, unsigned lengt
     (void)timeout_ms;
     set_error(error, error_capacity, "The Spotify bridge is not part of this build.");
 
+    return false;
+#endif
+}
+
+static bool track_id_list(const char ids[][23], unsigned count, char *out, size_t capacity) {
+    size_t used = 0;
+
+    if (!out || !capacity) {
+        return false;
+    }
+
+    out[0] = 0;
+
+    if (!count) {
+        return true;
+    }
+
+    for (unsigned i = 0; i < count; ++i) {
+        if (!spotify_id_valid(ids[i])) {
+            continue;
+        }
+
+        int written = snprintf(out + used, capacity - used, "%s\n", ids[i]);
+
+        if (written < 0 || (size_t)written >= capacity - used) {
+            return false;
+        }
+
+        used += (size_t)written;
+    }
+
+    return used > 0;
+}
+
+typedef int (*BridgePlaylistWrite)(const char *, const char *, char *, size_t);
+
+static bool write_playlist(const char *playlist_id, const char ids[][23], unsigned count,
+                           BridgePlaylistWrite write, char *error, size_t error_capacity) {
+    char list[SONG_RADIO_LIMIT * 24];
+
+    if (!spotify_id_valid(playlist_id) || count > SONG_RADIO_LIMIT ||
+        !track_id_list(ids, count, list, sizeof(list))) {
+        set_error(error, error_capacity, "Invalid Spotify playlist update.");
+        return false;
+    }
+
+#ifdef HAVE_SPOTIFY_BRIDGE
+    if (!bridge_connect(error, error_capacity, NULL)) {
+        return false;
+    }
+
+    char reason[160] = {0};
+    int rc = write(playlist_id, list, reason, sizeof(reason));
+
+    if (rc != 0) {
+        set_error(error, error_capacity, reason[0] ? reason : "Spotify could not update the playlist.");
+        return false;
+    }
+
+    return true;
+#else
+    (void)write;
+    set_error(error, error_capacity, "The Spotify bridge is not part of this build.");
+    return false;
+#endif
+}
+
+bool bridge_playlist_add(const char *playlist_id, const char ids[][23], unsigned count, char *error,
+                         size_t error_capacity) {
+#ifdef HAVE_SPOTIFY_BRIDGE
+    return write_playlist(playlist_id, ids, count, spotify_bridge_playlist_add, error, error_capacity);
+#else
+    return write_playlist(playlist_id, ids, count, NULL, error, error_capacity);
+#endif
+}
+
+bool bridge_playlist_remove(const char *playlist_id, const char ids[][23], unsigned count, char *error,
+                            size_t error_capacity) {
+#ifdef HAVE_SPOTIFY_BRIDGE
+    return write_playlist(playlist_id, ids, count, spotify_bridge_playlist_remove, error, error_capacity);
+#else
+    return write_playlist(playlist_id, ids, count, NULL, error, error_capacity);
+#endif
+}
+
+bool bridge_playlist_replace(const char *playlist_id, const char ids[][23], unsigned count, char *error,
+                             size_t error_capacity) {
+#ifdef HAVE_SPOTIFY_BRIDGE
+    return write_playlist(playlist_id, ids, count, spotify_bridge_playlist_replace, error, error_capacity);
+#else
+    return write_playlist(playlist_id, ids, count, NULL, error, error_capacity);
+#endif
+}
+
+bool bridge_playlist_create(const char *name, const char *description, char id[23], char *error,
+                            size_t error_capacity) {
+    if (!id) {
+        set_error(error, error_capacity, "Invalid Spotify playlist request.");
+        return false;
+    }
+
+    id[0] = 0;
+
+    if (!name || !name[0]) {
+        set_error(error, error_capacity, "Invalid Spotify playlist name.");
+        return false;
+    }
+
+#ifdef HAVE_SPOTIFY_BRIDGE
+    if (!bridge_connect(error, error_capacity, NULL)) {
+        return false;
+    }
+
+    char created[23] = {0};
+    char reason[160] = {0};
+    int rc = spotify_bridge_playlist_create(name, description ? description : "", created, sizeof(created),
+                                            reason, sizeof(reason));
+
+    if (rc != 0 || !spotify_id_valid(created)) {
+        set_error(error, error_capacity, reason[0] ? reason : "Spotify could not create the playlist.");
+        return false;
+    }
+
+    snprintf(id, 23, "%s", created);
+    return true;
+#else
+    (void)description;
+    set_error(error, error_capacity, "The Spotify bridge is not part of this build.");
     return false;
 #endif
 }

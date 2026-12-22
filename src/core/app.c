@@ -302,8 +302,11 @@ bool app_set_client_id(const char *client_id) {
     snprintf(app_state.view.settings.client_id, sizeof(app_state.view.settings.client_id), "%s", trimmed);
 
     for (unsigned i = 0; i < LANE_COUNT; ++i) {
-        snprintf(app_state.workers[i].spotify.client_id, sizeof(app_state.workers[i].spotify.client_id), "%s",
-                 trimmed);
+        Spotify *client = app_state.workers[i].spotify;
+
+        if (client) {
+            snprintf(client->client_id, sizeof(client->client_id), "%s", trimmed);
+        }
     }
 
     app_state.view.status[0] = 0;

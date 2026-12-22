@@ -94,7 +94,10 @@ static void abandon_handoff(void) {
 
 static void changed(void) {
     ++app_state.up_next_revision;
-    app_save_playback_locked(true);
+
+    if (!app_queue_playlist_mirror_locked()) {
+        app_save_playback_locked(true);
+    }
 }
 
 bool app_enqueue_item(const CatalogItem *item) {
@@ -107,7 +110,8 @@ bool app_enqueue_item(const CatalogItem *item) {
     // A Jam uses Spotify's queue. Also send a single remote addition directly
     // when adopting the remote player would bring along an unrelated local list.
     bool jam = app_state.view.jam.active;
-    bool parked = app_state.up_next_count && !app_queue_controls_locked(&app_state.view.playback);
+    bool parked = !app_queue_playlist_mirror_locked() && app_state.up_next_count &&
+                  !app_queue_controls_locked(&app_state.view.playback);
 
     if (app_state.view.authenticated && (jam || parked) && app_state.view.playback.has_device) {
         Job job = {.action = ACTION_ENQUEUE,
@@ -137,6 +141,8 @@ bool app_enqueue_item(const CatalogItem *item) {
         app_queue_target_locked(app_state.view.playback.device_id);
         app_state.up_next[app_state.up_next_count++] = *item;
         changed();
+        // The shared playlist learns about this song on the next tick.
+        app_queue_playlist_note_locked(item->id, true);
     }
 
     snprintf(app_state.view.status, sizeof(app_state.view.status), "%s",
@@ -158,6 +164,7 @@ bool app_dequeue(const char *id) {
     if (ok) {
         remove_at(index);
         changed();
+        app_queue_playlist_note_locked(id, false);
     }
 
     platform_unlock();
@@ -169,8 +176,14 @@ bool app_clear_queue(void) {
     platform_lock();
     Queue *spotify = &app_state.view.queue;
     unsigned shared = spotify->added <= spotify->count ? spotify->added : spotify->count;
-    bool local = app_state.up_next_count &&
-                 (app_state.view.jam.active || app_queue_controls_locked(&app_state.view.playback));
+    bool playlist = app_queue_playlist_mirror_locked();
+
+    if (playlist) {
+        shared = 0;
+    }
+
+    bool local = app_state.up_next_count && (playlist || app_state.view.jam.active ||
+                                             app_queue_controls_locked(&app_state.view.playback));
     bool ok = local || shared > 0;
 
     if (local) {
@@ -208,11 +221,17 @@ bool app_play_queued(const char *id) {
     unsigned index = find(id);
     bool ok = index < app_state.up_next_count && app_state.view.playback.has_device;
 
+    if (ok && app_queue_playlist_mirror_locked()) {
+        app_queue_target_locked(app_state.view.playback.device_id);
+    }
+
     if (ok && strcmp(app_state.handoff_id, id) != 0) {
         abandon_handoff();
     }
 
     for (unsigned i = 0; ok && i < index; ++i) {
+        // Skipped songs leave the shared playlist too, or the next sync brings them back.
+        app_queue_playlist_note_locked(app_state.up_next[0].id, false);
         remove_at(0);
     }
 
@@ -240,6 +259,7 @@ unsigned app_up_next_release_locked(CatalogItem *out, unsigned limit) {
 
     while (released < limit && app_state.up_next_count) {
         out[released++] = app_state.up_next[0];
+        app_queue_playlist_note_locked(app_state.up_next[0].id, false);
         remove_at(0);
     }
 
@@ -262,12 +282,22 @@ void app_up_next_restore_front_locked(const CatalogItem *items, unsigned count) 
             app_state.up_next_count * sizeof(*app_state.up_next));
     memcpy(app_state.up_next, items, count * sizeof(*items));
     app_state.up_next_count += count;
+
+    for (unsigned i = 0; i < count; ++i) {
+        app_queue_playlist_note_locked(items[i].id, true);
+    }
+
     changed();
 }
 
 void app_replace_up_next_locked(void) {
     abandon_handoff();
+    app_state.search_transition_until_ms = 0;
     ++app_state.up_next_generation;
+
+    if (app_queue_playlist_mirror_locked()) {
+        app_queue_playlist_replace_pending_locked();
+    }
 
     if (app_state.up_next_count) {
         app_state.up_next_count = 0;
@@ -280,10 +310,17 @@ void app_explicit_play_locked(const char *id) {
 }
 
 void app_append_up_next_locked(const CatalogItem *items, unsigned count) {
+    unsigned before = app_state.up_next_count;
+
     for (unsigned i = 0; i < count && app_state.up_next_count < UP_NEXT_LIMIT; ++i) {
         if (item_can_play(&items[i]) && find(items[i].id) == app_state.up_next_count) {
             app_state.up_next[app_state.up_next_count++] = items[i];
         }
+    }
+
+    // Autoplay radio lands here; write it through so a sync cannot drop it.
+    for (unsigned i = before; i < app_state.up_next_count; ++i) {
+        app_queue_playlist_note_locked(app_state.up_next[i].id, true);
     }
 
     changed();
@@ -482,6 +519,10 @@ static bool spotify_row_shown(const CatalogItem *item) {
 }
 
 unsigned app_queue_total_locked(const Queue *spotify) {
+    if (app_queue_playlist_active_locked() && !app_state.view.jam.active) {
+        return app_state.up_next_count;
+    }
+
     unsigned next = 0;
 
     if (order_next(&next)) {
@@ -499,6 +540,10 @@ unsigned app_queue_total_locked(const Queue *spotify) {
 
 const CatalogItem *app_queue_next_locked(void) {
     const Playback *playback = &app_state.view.playback;
+
+    if (app_queue_playlist_active_locked() && !app_state.view.jam.active) {
+        return app_state.up_next_count ? &app_state.up_next[0] : NULL;
+    }
 
     if (local_queue_count()) {
         return &app_state.up_next[0];
@@ -531,6 +576,10 @@ const CatalogItem *app_queue_next_locked(void) {
 }
 
 const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index) {
+    if (app_queue_playlist_active_locked() && !app_state.view.jam.active) {
+        return index < app_state.up_next_count ? &app_state.up_next[index] : NULL;
+    }
+
     if (index < local_queue_count()) {
         return &app_state.up_next[index];
     }
@@ -558,6 +607,25 @@ const CatalogItem *app_queue_at_locked(const Queue *spotify, unsigned index) {
 }
 
 void app_compose_queue_locked(const Queue *spotify, Queue *out, unsigned first) {
+    // With the shared playlist the app queue is the queue: show exactly it on
+    // every client instead of mixing in each device's own Spotify context.
+    if (app_queue_playlist_active_locked() && !app_state.view.jam.active) {
+        Queue shared = {.current = spotify->current,
+                        .has_current = spotify->has_current,
+                        .queued = app_state.up_next_count,
+                        .total = app_state.up_next_count};
+
+        shared.first = first < shared.total ? first : 0;
+
+        for (unsigned i = shared.first; i < shared.total && shared.count < QUEUE_LIMIT; ++i) {
+            shared.items[shared.count++] = app_state.up_next[i];
+        }
+
+        shared.received = shared.count;
+        *out = shared;
+        return;
+    }
+
     unsigned total = app_queue_total_locked(spotify);
     unsigned next = 0;
     Queue composed = {.current = spotify->current,
@@ -642,17 +710,24 @@ void app_up_next_sync(Spotify *spotify, const Playback *playback, const char *pr
         forget_stale(id);
     }
 
-    if (current && app_state.handoff_id[0] && !strcmp(app_state.handoff_id, id)) {
+    bool handed = app_state.handoff_id[0] && !strcmp(app_state.handoff_id, id);
+    bool transferred = started && !skip && app_queue_playlist_active_locked() && !app_state.view.jam.active &&
+                       app_state.up_next_count && !strcmp(app_state.up_next[0].id, id);
+
+    if (current && (handed || transferred)) {
         remove_at(find(id));
+        app_queue_playlist_note_locked(id, false);
         app_state.handoff_id[0] = 0;
         changed();
     }
 
-    unsigned remaining = playback->duration_ms > playback->position_ms ? playback->duration_ms - playback->position_ms
-                                                                       : 0;
+    unsigned remaining =
+        playback->duration_ms > playback->position_ms ? playback->duration_ms - playback->position_ms : 0;
     bool due = current && !skip && playback->playing && playback->position_known && playback->duration_ms &&
                playback->repeat != REPEAT_TRACK && remaining <= HANDOFF_LEAD_MS && app_state.up_next_count;
     platform_unlock();
+
+    app_queue_playlist_flush_pending();
 
     if (skip) {
         app_skip_command(spotify, playback, "next", session);

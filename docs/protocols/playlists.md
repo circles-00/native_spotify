@@ -78,10 +78,58 @@ Output JSON is `{"revision","name","image","owner_id","total","scanned","track_i
 and `track_ids` counts the playable track IDs it produced. `tracks` has the same shape as
 the track metadata call.
 
+## Shared queue
+
+The shared queue is one unlisted playlist named
+`Native Queue (do not edit)` (`QUEUE_PLAYLIST_NAME` in `src/core/app_internal.h`,
+`src/core/app_queue_playlist.c`). At sign-in the app looks for the first unlisted playlist
+with that name owned by the signed-in user. It creates one if the rootlist lookup succeeds
+without a match. The app hides it from playlist lists.
+
+Reads and writes use the same authenticated spclient HTTP client in the bridge. The rootlist finds the playlist, and
+`GET /playlist/v2/playlist/<id>?from=0&length=50` reads its songs into the app queue. The bridge
+is the gate for the feature: without a signed-in bridge session the queue stays in local state.
+
+Writes are `ListChanges` protobufs (`playlist4_external.proto`):
+
+```
+POST https://spclient.wg.spotify.com/playlist/v2/playlist/<id>/changes
+POST https://spclient.wg.spotify.com/playlist/v2/user/<username>/rootlist/changes
+Content-Type: application/x-protobuf
+```
+
+The current revision comes from the playlist read and goes in `ListChanges.base_revision`.
+An `Add` specifies only `from_index`, using the current length for an append. Combining
+`from_index` and `add_last` causes Spotify to reject the change with HTTP 400.
+Each `Rem` removes a matching occurrence by index,
+working backwards so earlier indices remain valid. A replacement removes the entire range
+and inserts the new songs at index zero. A new playlist gets
+a random 16-byte GID as its ID, its name and description are set with an
+`UpdateListAttributes` op, and it is then added to the rootlist so every device finds it by name.
+The queue playlist ID and a "synced" marker are saved in `session-playback.json`, next to the
+queue itself.
+
+Clients request a refresh when Queue opens or the playing track or device changes.
+They also check about every two seconds while Queue is visible and every five seconds
+otherwise. An empty playlist is authoritative. A saved queue never seeds it on startup.
+After three consecutive discovery or read failures the app falls back to local playback
+and retries discovery. A rejected write keeps the pending changes and retries after one,
+three and then 15 seconds. A new replacement supersedes any older edits.
+
+A dedicated queue worker serializes edits independently of playback and library requests.
+It writes additions, removals, clears and radio results. For a search pick with radio enabled,
+it holds the initial clear for up to ten seconds so the station can replace the old queue
+in one request. Starting a list plays its first track
+and replaces the queue with the following tracks. When a handed-off track starts playing,
+the worker removes it from the playlist. A generation counter
+incremented by each edit makes an in-flight read drop its answer when the local queue changed
+while it was fetching, so a slow response can never revert a newer action. Pending writes go to
+the playlist before the next read.
+
 ## Failure handling
 
 Any bridge error, timeout, missing login or malformed protobuf returns a failure to the
 core, which asks the Web API source for the same page. A `429` is returned at once instead of
 sleeping to retry, so fallback pages and cached library/profile views stay responsive. The
-profile screen only falls back when the spclient listing is unavailable or fails. Playlist edits
-still use the Web API.
+profile screen only falls back when the spclient listing is unavailable or fails. Edits made from
+the playlist screens still use the Web API; only the shared queue writes go through spclient.

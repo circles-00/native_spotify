@@ -140,7 +140,7 @@ void app_optimistic(const Job *job) {
     }
 
     if (job->action == ACTION_VOLUME || (job->action == ACTION_SEEK && !app_state.seek.local) ||
-        job->action == ACTION_PLAY_ITEM) {
+        (job->action == ACTION_PLAY_ITEM && !app_queue_playlist_mirror_locked())) {
         app_save_playback_locked(job->action != ACTION_SEEK && job->action != ACTION_VOLUME);
     }
 }
@@ -395,13 +395,27 @@ void app_action(Action action) {
         return;
     }
 
+    if (action == ACTION_QUEUE_PANEL) {
+        platform_lock();
+        bool shared = app_queue_playlist_mirror_locked();
+        platform_unlock();
+
+        if (shared) {
+            app_submit((Job){.action = ACTION_QUEUE_PLAYLIST});
+            return;
+        }
+    }
+
     if (action == ACTION_QUEUE) {
         platform_lock();
         ++app_state.browse_seq;
         app_state.view.list = (ListView){.request = {.kind = BROWSE_QUEUE}, .selected = -1};
         app_state.viewport_first = 0;
         app_state.view.list.loading = true;
+        app_state.shared_queue.sync_ms = platform_milliseconds() + QUEUE_PLAYLIST_VISIBLE_MS;
         platform_unlock();
+        // Read the shared queue first so the queue shows songs another device added.
+        app_submit((Job){.action = ACTION_QUEUE_PLAYLIST, .value = QUEUE_PLAYLIST_SYNC});
     }
 
     if (action == ACTION_REFRESH) {
@@ -418,6 +432,7 @@ void app_action(Action action) {
         }
 
         if (listed) {
+            app_submit((Job){.action = ACTION_QUEUE_PLAYLIST});
             app_submit((Job){.action = ACTION_QUEUE});
             return;
         }

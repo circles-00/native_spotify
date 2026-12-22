@@ -73,6 +73,7 @@ add_library(native_spotify_android SHARED
     ${repo}/src/core/app_seeds.c
     ${repo}/src/core/app_tracks.c
     ${repo}/src/core/app_queue.c
+    ${repo}/src/core/app_queue_playlist.c
     ${repo}/src/core/app_workers.c
     ${repo}/src/core/announcements.c
     ${repo}/src/core/app_announcements.c

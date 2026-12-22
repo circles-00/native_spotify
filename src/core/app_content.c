@@ -130,15 +130,19 @@ static void handle_save_collection(Spotify *spotify, const Job *job) {
 }
 
 static void handle_queue(Spotify *spotify, const Job *job) {
-    Queue queue;
-    bool ok = app_fetch_queue(spotify, &queue, job);
+    platform_lock();
+    bool playlist = app_queue_playlist_active_locked() && !app_state.view.jam.active;
+    platform_unlock();
+
+    Queue queue = {0};
+    bool ok = playlist || app_fetch_queue(spotify, &queue, job);
 
     platform_lock();
 
     if (ok && job->session == app_state.view.session_revision && job->browse_seq == app_state.browse_seq) {
         BrowseRequest request = {.kind = BROWSE_QUEUE};
         bool keep_restored =
-            (app_state.restored_pending && queue.count == 0 && app_state.view.queue.count > 0) ||
+            playlist || (app_state.restored_pending && queue.count == 0 && app_state.view.queue.count > 0) ||
             app_queue_keep_stale_locked(&queue, platform_milliseconds());
         const Queue *source = keep_restored ? &app_state.view.queue : &queue;
 
@@ -258,6 +262,14 @@ void app_run_content(Spotify *spotify, const Job *job) {
     }
 
     if (job->action == ACTION_QUEUE_PANEL) {
+        platform_lock();
+        bool playlist = app_queue_playlist_active_locked() && !app_state.view.jam.active;
+        platform_unlock();
+
+        if (playlist) {
+            return;
+        }
+
         Queue queue;
         bool ok = app_fetch_queue(spotify, &queue, job);
 

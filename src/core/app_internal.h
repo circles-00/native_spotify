@@ -6,6 +6,7 @@
 #include "browse_cache.h"
 #include "liked_set.h"
 #include "platform.h"
+#include "spotify_bridge.h"
 #include "yyjson.h"
 
 typedef enum {
@@ -15,6 +16,8 @@ typedef enum {
     LANE_LYRICS,
     LANE_FRIENDS,
     LANE_ANNOUNCEMENTS,
+    LANE_QUEUE,
+    LANE_RADIO,
     LANE_SYNC,
     LANE_COUNT
 } Lane;
@@ -89,8 +92,14 @@ typedef struct {
     bool running;
     bool active;
     Action action;
-    Spotify spotify;
+    Spotify *spotify;
 } Worker;
+
+// Single-purpose lanes only need the latest queued job.
+typedef struct {
+    Job jobs[LANE_QUEUE * LANE_CAPACITY + (LANE_COUNT - LANE_QUEUE)];
+    Spotify clients[LANE_COUNT];
+} WorkerStorage;
 
 typedef struct {
     CollectionInfo info;
@@ -102,6 +111,37 @@ typedef struct {
     uint64_t last_played;
 } PlaylistUsage;
 
+#define SHARED_QUEUE_PENDING (2 * UP_NEXT_LIMIT)
+
+typedef struct {
+    char id[23];
+    bool add;
+} SharedQueuePending;
+
+// The app queue lives in one private Spotify playlist, so every device signed
+// in to the same account sees and edits one queue. Guarded by platform_lock.
+typedef struct {
+    char id[23];
+    bool active;
+    // The bridge session needed to reach the playlist is there (checked off-lock).
+    bool available;
+    bool writing;
+    bool dirty;
+    // This account's queue was already read from the playlist once.
+    bool synced;
+    uint64_t sync_ms;
+    // Bumped by every local edit; a sync only publishes when nothing changed.
+    unsigned generation;
+    // Local edits the playlist does not know yet.
+    SharedQueuePending pending[SHARED_QUEUE_PENDING];
+    unsigned pending_count;
+    // The app queue was replaced wholesale; the playlist should match it.
+    bool replace_pending;
+    // Repeated service failures return playback to the local queue.
+    unsigned failures;
+    uint64_t retry_ms;
+} SharedQueue;
+
 typedef struct {
     RecPreviewTrack tracks[REC_RESULT_LIMIT];
     unsigned count;
@@ -111,8 +151,7 @@ typedef struct {
     View view;
     Announcements announcements;
     Worker workers[LANE_COUNT];
-    Job *worker_jobs;
-    Job sync_job;
+    WorkerStorage *worker_storage;
     Tokens tokens;
     BrowseCache browse_cache;
     PlayerSync sync;
@@ -182,6 +221,7 @@ typedef struct {
     char handoff_id[23];
     bool handoff_inflight;
     StaleHandoff stale_handoffs[UP_NEXT_STALE_LIMIT];
+    SharedQueue shared_queue;
     LikedSet liked;
     LikedSet liked_build;
     uint64_t liked_base_ms;
@@ -208,6 +248,8 @@ typedef struct {
     uint64_t playlist_usage_clock;
     char last_played_playlist_id[23];
     CatalogItem search_radio_seed;
+    bool restored_radio_seed;
+    uint64_t search_transition_until_ms;
     unsigned library_first;
     uint64_t queue_track_due_ms;
     uint64_t next_queue_check_ms;
@@ -223,6 +265,7 @@ typedef struct {
     uint64_t next_profile_social_ms;
     uint64_t next_profile_people_ms;
     char radio_guarded_uri[128];
+    uint64_t radio_retry_ms;
     DetailCacheEntry detail_cache[DETAIL_CACHE_LIMIT];
     AppWake wake;
 } AppState;
@@ -282,6 +325,30 @@ bool app_enqueue_command(Spotify *spotify, const Playback *target, const Catalog
 void app_up_next_sync(Spotify *spotify, const Playback *playback, const char *previous_uri, unsigned session);
 void app_up_next_save_locked(yyjson_mut_doc *doc, yyjson_mut_val *root);
 void app_up_next_restore_locked(yyjson_val *root);
+
+// The shared queue playlist (app_queue_playlist.c). It is only used when the
+// Spotify bridge is signed in; otherwise the queue stays in local state.
+#define QUEUE_PLAYLIST_VISIBLE_MS 2000u
+#define QUEUE_PLAYLIST_BACKGROUND_MS 5000u
+#define QUEUE_PLAYLIST_NAME "Native Queue (do not edit)"
+enum { QUEUE_PLAYLIST_SYNC, QUEUE_PLAYLIST_ADD, QUEUE_PLAYLIST_REMOVE, QUEUE_PLAYLIST_REPLACE };
+
+bool app_queue_playlist_available(void);
+bool app_queue_playlist_hidden(const CatalogItem *item);
+void app_queue_playlist_hide_page_locked(BrowsePage *page, BrowseKind kind);
+bool app_queue_playlist_active_locked(void);
+bool app_queue_playlist_mirror_locked(void);
+void app_queue_playlist_note_locked(const char *track_id, bool add);
+void app_queue_playlist_replace_pending_locked(void);
+void app_queue_playlist_session_locked(bool available);
+void app_queue_playlist_flush_pending(void);
+void app_queue_playlist_save_locked(yyjson_mut_doc *doc, yyjson_mut_val *root);
+void app_queue_playlist_restore_locked(yyjson_val *root);
+bool app_queue_playlist_take_play_order_locked(Job *job);
+bool app_queue_playlist_batch_locked(Job *batch);
+void app_queue_playlist_finish_locked(const Job *batch, bool ok);
+bool app_queue_playlist_publish_locked(const BridgePlaylistPage *page, unsigned generation);
+void app_run_queue_playlist(const Job *job);
 
 void app_load_library(Spotify *spotify, unsigned session);
 void app_load_custom_home(void);

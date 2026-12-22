@@ -78,6 +78,7 @@ void app_save_playback_locked(bool force) {
     }
 
     app_up_next_save_locked(doc, root);
+    app_queue_playlist_save_locked(doc, root);
     yyjson_mut_val *qarr = yyjson_mut_arr(doc);
 
     if (qarr) {
@@ -149,6 +150,7 @@ void app_load_saved_playback_locked(void) {
 
         if (yyjson_is_obj(root)) {
             app_up_next_restore_locked(root);
+            app_queue_playlist_restore_locked(root);
             Playback pb;
             playback_reset(&pb);
             const char *uri = yyjson_get_str(yyjson_obj_get(root, "uri"));
@@ -268,6 +270,7 @@ void app_load_saved_playback_locked(void) {
             const char *sid = yyjson_get_str(yyjson_obj_get(seed, "id"));
 
             if (spotify_id_valid(sid)) {
+                app_state.restored_radio_seed = true;
                 app_state.search_radio_seed = (CatalogItem){.kind = ITEM_TRACK, .playable = true};
                 copy_utf8(app_state.search_radio_seed.id, sizeof(app_state.search_radio_seed.id), sid);
                 const char *st = yyjson_get_str(yyjson_obj_get(seed, "title"));
