@@ -83,7 +83,8 @@ bool scene_song_heart_unknown(const Scene *scene, const View *view, HitId id) {
 }
 
 void scene_layout_song_hearts(Scene *scene, const View *view) {
-    for (int id = HIT_TOP_LIKE; id <= HIT_POPULAR_LIKE_LAST; ++id) {
+    // The top result shows a play button instead of a heart.
+    for (int id = HIT_TOP_LIKE + 1; id <= HIT_POPULAR_LIKE_LAST; ++id) {
         HitId parent = id == HIT_TOP_LIKE        ? HIT_SEARCH_TOP
                        : id <= HIT_ROW_LIKE_LAST ? HIT_ROW_FIRST + id - HIT_ROW_LIKE_FIRST
                                                  : HIT_POPULAR_FIRST + id - HIT_POPULAR_LIKE_FIRST;
@@ -282,13 +283,6 @@ void scene_layout_main_list(Scene *scene, const View *view) {
         scene_set_hit(scene, HIT_OPEN, (Rect){x, controls_y, 44, 44},
                       (arrangeable ? count > 0 : selected) && controls_y + 44 > scene->content.y &&
                           controls_y < bottom);
-        scene_set_hit(scene, HIT_LINK, (Rect){x + 56, controls_y + 6, 32, 32},
-                      !is_custom_mix && selected && controls_y + 38 > scene->content.y &&
-                          controls_y + 6 < bottom);
-
-        if (is_custom_mix && controls_y + 38 > scene->content.y && controls_y + 6 < bottom) {
-            scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
-        }
 
         if (scene->focus != HIT_LIST_FILTER) {
             copy_utf8(scene->list_filter, sizeof(scene->list_filter), view->list.filter);
@@ -298,12 +292,22 @@ void scene_layout_main_list(Scene *scene, const View *view) {
         bool playlist_controls = scene->section == BROWSE_PLAYLIST_TRACKS &&
                                  spotify_id_valid(view->list.request.id) &&
                                  controls_y + 38 > scene->content.y && controls_y + 6 < bottom;
-        float add_x = x + (scene->playlist_editing ? 214 : 136);
-        float add_width = right - add_x >= 232 ? 108 : 32;
+
+        if (!playlist_controls) {
+            scene_set_hit(scene, HIT_LINK, (Rect){x + 56, controls_y + 6, 32, 32},
+                          !is_custom_mix && selected && controls_y + 38 > scene->content.y &&
+                              controls_y + 6 < bottom);
+        }
+
+        if (is_custom_mix && controls_y + 38 > scene->content.y && controls_y + 6 < bottom) {
+            scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
+        }
+
+        float controls_end = x + (scene->playlist_editing ? 226 : 144);
         float filter_width = 240;
 
-        if (playlist_controls && right - filter_width < add_x + add_width + 12) {
-            filter_width = right - add_x - add_width - 12;
+        if (playlist_controls && right - filter_width < controls_end + 12) {
+            filter_width = right - controls_end - 12;
         }
 
         Rect filter = {right - filter_width, controls_y + 6, filter_width, 32};
@@ -313,13 +317,14 @@ void scene_layout_main_list(Scene *scene, const View *view) {
                       filter_visible && scene->list_filter[0]);
 
         if (playlist_controls) {
-            scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 96, controls_y + 6, 32, 32}, true);
-            scene_set_hit(scene, HIT_PLAYLIST_ADD_SONG, (Rect){add_x, controls_y + 6, add_width, 32}, true);
+            // Play, shuffle, then options, evenly spaced.
+            scene_set_hit(scene, HIT_PLAYLIST_SHUFFLE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
+            scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 100, controls_y + 6, 32, 32}, true);
 
             if (scene->playlist_editing) {
-                scene_set_hit(scene, HIT_PLAYLIST_EDIT, (Rect){x + 136, controls_y + 6, 70, 32}, true);
+                scene_set_hit(scene, HIT_PLAYLIST_EDIT, (Rect){x + 144, controls_y + 6, 70, 32}, true);
                 float title_y = y + 76.0f - scene->main_scroll.offset;
-                Rect rename_r = {x + 180.0f, title_y, scene->content.w - 228.0f, 44.0f};
+                Rect rename_r = {x + 188.0f, title_y, scene->content.w - 236.0f, 44.0f};
                 scene_set_hit(scene, HIT_PLAYLIST_RENAME, rename_r,
                               rename_r.y + rename_r.h > scene->content.y && rename_r.y < bottom);
             }

@@ -88,6 +88,12 @@ void bridge_profile_top(const char *user, CatalogItem *artists, unsigned *artist
                         CatalogItem *tracks, unsigned *track_count, unsigned limit);
 
 bool bridge_profile_counts(const char *user, BridgeProfileCounts *out, char *error, size_t error_capacity);
+
+// NOTE: Search is spclient-first: bridge_search answers only while the bridge is
+// connected, and the Web API runs when it returns false.
+bool bridge_search_available(void);
+bool bridge_search(const BrowseRequest *request, BrowsePage *page);
+bool bridge_parse_search(const char *json, const BrowseRequest *request, BrowsePage *page);
 bool bridge_profile_people(const char *user, ProfilePeopleKind kind, ProfilePerson *out, unsigned limit,
                            unsigned *count, char *error, size_t error_capacity);
 bool bridge_profile_playlists(const char *user, CatalogItem *out, unsigned limit, unsigned *count,

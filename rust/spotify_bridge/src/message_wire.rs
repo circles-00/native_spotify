@@ -36,21 +36,21 @@ impl Fields {
         parent
     }
 
-    fn data(&self, tag: u32) -> impl Iterator<Item = &[u8]> {
+    pub(super) fn data(&self, tag: u32) -> impl Iterator<Item = &[u8]> {
         self.0.iter().filter_map(move |(id, value)| match value {
             UnknownValueRef::LengthDelimited(bytes) if id == tag => Some(bytes),
             _ => None,
         })
     }
 
-    fn num(&self, tag: u32) -> u64 {
+    pub(super) fn num(&self, tag: u32) -> u64 {
         match self.0.get(tag) {
             Some(UnknownValueRef::Varint(v)) => v,
             _ => 0,
         }
     }
 
-    fn string(&self, tag: u32) -> &str {
+    pub(super) fn string(&self, tag: u32) -> &str {
         self.data(tag)
             .next()
             .and_then(|b| std::str::from_utf8(b).ok())

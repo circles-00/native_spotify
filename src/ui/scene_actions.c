@@ -101,6 +101,9 @@ static void activate_context_menu(Scene *scene, const View *view, HitId id) {
         }
 
         return;
+    case CTX_PLAYLIST_ADD_SONGS:
+        scene_activate(scene, view, HIT_PLAYLIST_ADD_SONG);
+        return;
     case CTX_PLAYLIST_REMOVE:
         if (spotify_id_valid(item.id)) {
             scene->confirm_remove_open = true;

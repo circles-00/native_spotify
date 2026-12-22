@@ -10,6 +10,11 @@ static void label(Canvas *canvas, const char *value, Rect rect, float size, bool
 
 const CatalogItem *search_scene_item(const Scene *scene, const View *view, HitId id) {
     if (id == HIT_SEARCH_TOP) {
+        if (view->list.request.kind == BROWSE_SEARCH && view->list.request.filter == SEARCH_ALL &&
+            view->search_top_loaded) {
+            return &view->search_top;
+        }
+
         const char *query = view->list.request.query[0] ? view->list.request.query : scene->query;
         const CatalogItem *tracks = view->list.first == 0 ? view->list.rows : NULL;
         unsigned track_count = 0;
@@ -244,6 +249,21 @@ static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *it
         label(canvas, item->detail, (Rect){sub_x, rect.y + 30, sub_w, 20}, 12, false,
               color_mix(DARK_MUTED, DARK_TEXT, hover * .45f));
 
+        if (item->lyrics_match) {
+            const char *badge = "Lyrics match";
+            float used = canvas->measure ? canvas->measure(canvas->context, item->detail, 12)
+                                         : strlen(item->detail) * 12.0f * .54f;
+            float text = canvas->measure ? canvas->measure(canvas->context, badge, 10)
+                                         : strlen(badge) * 10.0f * .54f;
+            // The 12px detail line sits at the top of its 20px box; center the pill on its glyphs.
+            Rect pill = {sub_x + used + 7, rect.y + 30, text + 10, 14};
+
+            if (pill.x + pill.w < rect.x + rect.w - 56) {
+                canvas->box(canvas->context, pill, 3, DARK_ACCENT_TINT);
+                canvas->text(canvas->context, badge, pill, 10, TEXT_CENTER | TEXT_VCENTER, DARK_ACCENT);
+            }
+        }
+
         char duration[24];
         snprintf(duration, sizeof(duration), "%u:%02u", item->duration_ms / 60000,
                  item->duration_ms / 1000 % 60);
@@ -253,7 +273,20 @@ static void result(Scene *scene, Canvas *canvas, HitId id, const CatalogItem *it
 
     Rect art = top ? scene_song_art(scene, id) : (Rect){rect.x + 12, rect.y + 12, rect.w - 24, rect.w - 24};
     cover(canvas, item, art, 6);
-    canvas_song_play(canvas, art, 6, hover, item_can_play(item));
+
+    if (top) {
+        if (hover > .05f && item_can_play(item)) {
+            float side = 40.0f;
+            Rect button = {rect.x + rect.w - side - 16, rect.y + rect.h - side - 16, side, side};
+            float glyph = side * .42f;
+            canvas->box(canvas->context, button, side / 2, DARK_ACCENT);
+            canvas_icon(canvas, ICON_PLAY,
+                        (Rect){button.x + (side - glyph) / 2, button.y + (side - glyph) / 2, glyph, glyph},
+                        DARK_BODY);
+        }
+    } else {
+        canvas_song_play(canvas, art, 6, hover, item_can_play(item));
+    }
     label(canvas, item->title,
           (Rect){rect.x + (top ? 20 : 12), art.y + art.h + (top ? 20 : 10), rect.w - (top ? 40 : 24),
                  top ? 44 : 22},

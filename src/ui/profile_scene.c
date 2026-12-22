@@ -262,6 +262,8 @@ static void profile_geometry(const Scene *scene, const View *view, ProfileGeom *
     geom->inner_w = bounds.w - PROFILE_GUTTER * 2;
 
     unsigned columns = profile_grid_columns(geom->inner_w, PROFILE_GUTTER, 144.0f, PROFILE_PREVIEW);
+    // People previews stop at five so their round avatars stay readable.
+    unsigned people_columns = columns < 5 ? columns : 5;
     bool notice = geom->own && !view->profile_top.loaded && view->profile_top.error[0];
 
     // NOTE: Every section reserves its skeleton while loading, then disappears when it has
@@ -331,7 +333,7 @@ static void profile_geometry(const Scene *scene, const View *view, ProfileGeom *
         geom->empty[index] = !geom->actual[index] && !geom->loading[index] && !geom->error[index];
         geom->present[index] =
             view->friends.connected && target[0] && (geom->loading[index] || geom->actual[index]);
-        geom->cols[index] = columns;
+        geom->cols[index] = people_columns;
         geom->cell[index] = (geom->inner_w - (geom->cols[index] - 1) * PROFILE_GUTTER) / geom->cols[index];
         geom->card_h[index] = geom->cell[index] + PROFILE_PEOPLE_TEXT_HEIGHT;
         geom->display[index] =

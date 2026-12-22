@@ -25,6 +25,7 @@ static void add_item(yyjson_mut_doc *doc, yyjson_mut_val *array, const CatalogIt
     yyjson_mut_obj_add_bool(doc, object, "playable", item_can_play(item));
     yyjson_mut_obj_add_uint(doc, object, "durationMs", item->duration_known ? item->duration_ms : 0);
     yyjson_mut_obj_add_bool(doc, object, "explicit", item->explicit_content);
+    yyjson_mut_obj_add_bool(doc, object, "lyricsMatch", item->lyrics_match);
     yyjson_mut_obj_add_bool(doc, object, "liked", item->liked);
     yyjson_mut_obj_add_bool(doc, object, "likeUnknown", item->like_unknown);
     yyjson_mut_obj_add_uint(doc, object, "trackNumber", item->track_number);
@@ -663,9 +664,12 @@ JNIEXPORT jbyteArray JNICALL Java_app_nativespotify_NativeCore_snapshot(JNIEnv *
 
     if (view->list.request.kind == BROWSE_SEARCH && view->list.loaded) {
         const CatalogItem *top =
-            browse_search_top(view->list.request.query, view->list.rows, view->list.rows_count,
-                              view->search_artists, view->search_artist_count, view->search_albums,
-                              view->search_album_count, view->search_playlists, view->search_playlist_count);
+            view->search_top_loaded
+                ? &view->search_top
+                : browse_search_top(view->list.request.query, view->list.rows, view->list.rows_count,
+                                    view->search_artists, view->search_artist_count, view->search_albums,
+                                    view->search_album_count, view->search_playlists,
+                                    view->search_playlist_count);
 
         if (top) {
             add_item(doc, yyjson_mut_obj_add_arr(doc, root, "searchTop"), top);

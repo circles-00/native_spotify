@@ -118,7 +118,7 @@ internal fun ProfilePeopleScreen(
         val placeholders = if (!state.loaded && state.loading) 9 else 0
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(96.dp),
+            columns = GridCells.Adaptive(100.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -137,8 +137,8 @@ internal fun ProfilePeopleScreen(
                         Cover(
                             person.image,
                             Icons.Filled.Person,
-                            Modifier.size(84.dp),
-                            radius = 42.dp,
+                            Modifier.size(92.dp),
+                            radius = 46.dp,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -162,7 +162,7 @@ internal fun ProfilePeopleScreen(
                     ) {
                         Box(
                             Modifier
-                                .size(84.dp)
+                                .size(92.dp)
                                 .clip(CircleShape)
                                 .background(Palette.hover),
                         )

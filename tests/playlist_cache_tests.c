@@ -638,6 +638,34 @@ static void test_cover_generation_refreshes_every_playlist_view(void) {
 }
 #endif
 
+static void test_bridge_search_parse(void) {
+    const char *json =
+        "{\"tracks\":{\"items\":[{\"type\":\"track\",\"id\":\"" SONG_ID "\",\"name\":\"Song\","
+        "\"artists\":[{\"id\":\"" OTHER_ID "\",\"name\":\"Artist\"}],"
+        "\"album\":{\"id\":\"" OTHER_ID "\",\"name\":\"Album\","
+        "\"images\":[{\"url\":\"https://i.scdn.co/image/ab67616d00001e02\"}]},"
+        "\"duration_ms\":123000}],\"offset\":0,\"limit\":10,\"total\":1,\"next\":null},"
+        "\"artists\":{\"items\":[{\"type\":\"artist\",\"id\":\"" OTHER_ID "\",\"name\":\"Artist\"}]},"
+        "\"albums\":{\"items\":[]},"
+        "\"playlists\":{\"items\":[{\"type\":\"playlist\",\"id\":\"" OTHER_ID "\",\"name\":\"This Is Artist\","
+        "\"owner\":{\"id\":\"\",\"display_name\":\"Spotify\"},\"tracks\":{\"total\":50}}]},"
+        "\"top\":{\"type\":\"playlist\",\"id\":\"" OTHER_ID "\",\"name\":\"This Is Artist\","
+        "\"owner\":{\"id\":\"\",\"display_name\":\"Spotify\"}}}";
+    BrowseRequest request = {.kind = BROWSE_SEARCH, .filter = SEARCH_ALL};
+    BrowsePage page;
+
+    CHECK(bridge_parse_search(json, &request, &page));
+    CHECK(page.count == 1 && !strcmp(page.items[0].id, SONG_ID));
+    CHECK(page.artist_count == 1 && page.playlist_count == 1);
+    CHECK(!strcmp(page.playlists[0].title, "This Is Artist"));
+    CHECK(!strcmp(page.playlists[0].detail, "Spotify"));
+    CHECK(page.has_top && page.top.kind == ITEM_PLAYLIST);
+    CHECK(!strcmp(page.top.title, "This Is Artist"));
+    CHECK(!bridge_parse_search("not json", &request, &page));
+    request.kind = BROWSE_ARTIST_ALBUMS;
+    CHECK(!bridge_parse_search(json, &request, &page));
+}
+
 static void test_profile_social_failure_keeps_stale_cache(void) {
     app_reset_session();
     uint64_t now = platform_milliseconds();
@@ -934,6 +962,7 @@ int main(void) {
     test_playlist_cache_hit_refreshes_bridge_covers();
     test_cover_generation_refreshes_every_playlist_view();
 #endif
+    test_bridge_search_parse();
     test_profile_social_failure_keeps_stale_cache();
     test_profile_social_parsers();
     test_profile_people_window_and_bridge_gate();

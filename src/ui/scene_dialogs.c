@@ -266,6 +266,7 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
         if (is_custom_mix) {
             menu_add(&scene->menu, CTX_REMOVE_HOME_MIX, "Remove from Home");
         } else {
+            menu_add(&scene->menu, CTX_PLAYLIST_ADD_SONGS, "Add songs");
             menu_add(&scene->menu, CTX_PLAYLIST_EDIT, "Edit name");
             menu_add(&scene->menu, CTX_PLAYLIST_PRIVACY,
                      view->list.playlist_public ? "Make private" : "Make public");
@@ -286,6 +287,16 @@ void scene_activate_dialogs(Scene *scene, const View *view, HitId id) {
         scene->menu.open = true;
         return;
     }
+    case HIT_PLAYLIST_SHUFFLE:
+        if (view->list.count) {
+            if (!view->playback.shuffle) {
+                app_action(ACTION_SHUFFLE);
+            }
+
+            app_play_collection();
+        }
+
+        return;
     case HIT_PLAYLIST_ADD_SONG:
         if (scene->section == BROWSE_PLAYLIST_TRACKS && spotify_id_valid(view->list.request.id)) {
             scene->add_song_open = true;

@@ -653,11 +653,13 @@ static TEST_NOINLINE void test_collection_clicks_do_not_play(void) {
     scene.home = false;
     scene.section = BROWSE_SEARCH;
     scene_layout(&scene, view, 1280, 800);
-    CHECK(scene.hits[HIT_TOP_LIKE].enabled);
+    CHECK(!scene.hits[HIT_TOP_LIKE].enabled);
+    CHECK(scene.hits[HIT_SEARCH_TOP].enabled);
 
     copy_utf8(view->list.request.query, sizeof(view->list.request.query), "lofi beats");
     scene_layout(&scene, view, 1280, 800);
     CHECK(!scene.hits[HIT_TOP_LIKE].enabled);
+    CHECK(scene.hits[HIT_SEARCH_TOP].enabled);
     scene_activate(&scene, view, HIT_SEARCH_TOP);
     wait_loaded();
     CHECK(scene.section == BROWSE_PLAYLIST_TRACKS && !strcmp(scene.collection, "lofi beats"));
@@ -2683,13 +2685,14 @@ static TEST_NOINLINE void test_rendering(void) {
         }
 
         if (state == 30) {
+            Rect shuffle = scene.hits[HIT_PLAYLIST_SHUFFLE].rect;
+            Rect more = scene.hits[HIT_PLAYLIST_MORE].rect;
             Rect save = scene.hits[HIT_PLAYLIST_EDIT].rect;
-            Rect add = scene.hits[HIT_PLAYLIST_ADD_SONG].rect;
             Rect filter = scene.hits[HIT_LIST_FILTER].rect;
             Rect album = scene.hits[HIT_SORT_ALBUM].rect;
             CHECK(scene.content.w == CONTENT_MIN_WIDTH);
-            CHECK(scene.hits[HIT_PLAYLIST_ADD_SONG].enabled && scene.hits[HIT_LIST_FILTER].enabled);
-            CHECK(save.x + save.w < add.x && add.x + add.w < filter.x);
+            CHECK(scene.hits[HIT_PLAYLIST_SHUFFLE].enabled && scene.hits[HIT_LIST_FILTER].enabled);
+            CHECK(shuffle.x + shuffle.w <= more.x && more.x + more.w <= save.x && save.x + save.w < filter.x);
             CHECK(filter.w >= 110 && album.x + album.w <= scene.hits[HIT_SORT_DURATION].rect.x);
         }
 
@@ -5085,7 +5088,8 @@ static TEST_NOINLINE void test_memory_bounds(void) {
     // NOTE: 24 bytes above the original bound held the sidebar, Home and playlist cache
     // timestamps; the profile follower/following snapshot window with signed Facebook avatar
     // URLs needs the rest, and the profile header/cache entries use the same 1024-byte URL bound.
-    CHECK(sizeof(AppState) <= 1641000);
+    // The search best match is one more catalog item in the page and the view.
+    CHECK(sizeof(AppState) <= 1660000);
 
     app_reset_session();
 

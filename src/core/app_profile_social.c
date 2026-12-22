@@ -571,6 +571,28 @@ static ProfilePeopleCacheEntry *allocate_people_cache_locked(void) {
     return oldest;
 }
 
+// A later response can describe a person with only their id; keep the name and picture already
+// shown instead of blanking the card.
+static void keep_known_people(const ProfilePeopleCacheEntry *old, ProfilePerson *people, unsigned count) {
+    for (unsigned i = 0; old && old->people && i < count; ++i) {
+        for (unsigned j = 0; j < old->count; ++j) {
+            if (strcmp(people[i].user, old->people[j].user)) {
+                continue;
+            }
+
+            if (!people[i].name[0]) {
+                copy_utf8(people[i].name, sizeof(people[i].name), old->people[j].name);
+            }
+
+            if (!people[i].image[0]) {
+                copy_utf8(people[i].image, sizeof(people[i].image), old->people[j].image);
+            }
+
+            break;
+        }
+    }
+}
+
 static ProfilePeopleCacheEntry *store_people_cache_locked(ProfilePeopleKind kind, const char *user,
                                                           ProfilePerson *people, unsigned count,
                                                           uint64_t now) {
@@ -582,6 +604,10 @@ static ProfilePeopleCacheEntry *store_people_cache_locked(ProfilePeopleKind kind
 
     if (!entry) {
         return NULL;
+    }
+
+    if (entry->used && entry->kind == kind && !strcmp(entry->user, user)) {
+        keep_known_people(entry, people, count);
     }
 
     bool has_artists = people_has_kind(people, count, PROFILE_PERSON_ARTIST);

@@ -87,6 +87,7 @@ bool catalog_item_parse(yyjson_val *value, ItemKind kind, CatalogItem *item) {
     copy_utf8(item->release_date, sizeof(item->release_date), date ? date : "");
     copy_utf8(item->album_type, sizeof(item->album_type), album_type ? album_type : "");
     item->explicit_content = yyjson_is_true(yyjson_obj_get(value, "explicit"));
+    item->lyrics_match = yyjson_is_true(yyjson_obj_get(value, "lyrics_match"));
     const char *owner = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(value, "owner"), "id"));
     copy_utf8(item->owner_id, sizeof(item->owner_id), owner ? owner : "");
     item->public_playlist = yyjson_is_true(yyjson_obj_get(value, "public"));

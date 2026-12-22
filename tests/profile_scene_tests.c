@@ -743,9 +743,9 @@ static TEST_NOINLINE void test_other_and_states(void) {
     CHECK(!scene.hits[HIT_PROFILE_PLAYLIST_FIRST].enabled);
     CHECK(scene.hits[HIT_PROFILE_PLAYLIST_FIRST + 5].rect.w > 0);
     CHECK(!scene.hits[HIT_PROFILE_FOLLOWER_FIRST].enabled);
-    CHECK(scene.hits[HIT_PROFILE_FOLLOWER_FIRST + 5].rect.w > 0);
+    CHECK(scene.hits[HIT_PROFILE_FOLLOWER_FIRST + 4].rect.w > 0);
     CHECK(!scene.hits[HIT_PROFILE_FOLLOWING_FIRST].enabled);
-    CHECK(scene.hits[HIT_PROFILE_FOLLOWING_FIRST + 5].rect.w > 0);
+    CHECK(scene.hits[HIT_PROFILE_FOLLOWING_FIRST + 4].rect.w > 0);
     CHECK(!scene.hits[HIT_PROFILE_SHOW_ALL_TOP_ARTISTS].enabled);
     CHECK(!scene.hits[HIT_PROFILE_SHOW_ALL_PLAYLISTS].enabled);
     CHECK(!scene.hits[HIT_PROFILE_COUNT_PLAYLISTS].enabled);

@@ -264,9 +264,11 @@ typedef struct {
     CatalogItem search_artists[5];
     CatalogItem search_albums[5];
     CatalogItem search_playlists[5];
+    CatalogItem search_top;
     unsigned search_artist_count;
     unsigned search_album_count;
     unsigned search_playlist_count;
+    bool search_top_loaded;
     Devices devices;
     Queue queue;
     char status[256];

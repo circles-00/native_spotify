@@ -263,7 +263,7 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     }
 
     if (!scene->home && scene->section != BROWSE_SETTINGS && scene->section != BROWSE_MIX_BUILDER) {
-        scene_draw_list_hearts(scene, view, canvas, HIT_TOP_LIKE, HIT_POPULAR_LIKE_LAST);
+        scene_draw_list_hearts(scene, view, canvas, HIT_TOP_LIKE + 1, HIT_POPULAR_LIKE_LAST);
     }
 
     canvas->unclip(canvas->context);

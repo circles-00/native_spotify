@@ -401,6 +401,7 @@ void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas) {
                                          [CTX_PLAYLIST_EDIT] = ICON_SETTINGS,
                                          [CTX_PLAYLIST_PRIVACY] = ICON_USER,
                                          [CTX_PLAYLIST_REMOVE] = ICON_CLOSE,
+                                         [CTX_PLAYLIST_ADD_SONGS] = ICON_PLUS,
                                          [CTX_REMOVE_HOME_MIX] = ICON_CLOSE,
                                          [CTX_CREDITS] = ICON_INFO,
                                          [CTX_SHARE] = ICON_SEND};

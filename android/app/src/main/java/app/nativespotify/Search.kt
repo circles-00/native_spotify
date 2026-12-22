@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -129,6 +130,13 @@ internal fun SongRow(item: Item?, actions: SongActions, select: (Item) -> Unit) 
                     }
                 }
                 Text(item.detail, fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                if (item.lyricsMatch) {
+                    Box(Modifier.padding(start = 5.dp).clip(RoundedCornerShape(3.dp))
+                        .background(Palette.accentTint).padding(horizontal = 4.dp, vertical = 1.dp)) {
+                        Text("Lyrics match", fontSize = 9.sp, color = Palette.accent, maxLines = 1)
+                    }
+                }
             }
         }
         LikeHeart(item.liked, item.likeUnknown, 20.dp) { Core.toggleLike(item) }
@@ -162,26 +170,37 @@ private fun ResultCard(item: Item?, modifier: Modifier, artist: Boolean, select:
 
 @Composable
 private fun TopResult(item: Item?, select: (Item) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Palette.tile)
-        .then(if (item != null) Modifier.pressable { select(item) } else Modifier).padding(20.dp)) {
-        val round = item?.kind == BuildConfig.ITEM_ARTIST
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Palette.tile)
+        .then(if (item != null) Modifier.pressable { select(item) } else Modifier)) {
+        Column(Modifier.padding(20.dp)) {
+            val round = item?.kind == BuildConfig.ITEM_ARTIST
 
-        if (item == null) {
-            Placeholder(Modifier.size(92.dp))
+            if (item == null) {
+                Placeholder(Modifier.size(92.dp))
+                Spacer(Modifier.height(20.dp))
+                Placeholder(Modifier.width(180.dp).height(22.dp))
+                Spacer(Modifier.height(10.dp))
+                Placeholder(Modifier.width(110.dp).height(12.dp))
+                return@Column
+            }
+
+            Cover(item.artwork, fallbackIcon(item), Modifier.size(92.dp), radius = if (round) 46.dp else 6.dp)
             Spacer(Modifier.height(20.dp))
-            Placeholder(Modifier.width(180.dp).height(22.dp))
-            Spacer(Modifier.height(10.dp))
-            Placeholder(Modifier.width(110.dp).height(12.dp))
-            return@Column
+            Text(item.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                lineHeight = 32.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(searchSubtitle(item, top = true), fontSize = 13.sp, color = Palette.muted, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
         }
 
-        Cover(item.artwork, fallbackIcon(item), Modifier.size(92.dp), radius = if (round) 46.dp else 6.dp)
-        Spacer(Modifier.height(20.dp))
-        Text(item.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            lineHeight = 32.sp)
-        Spacer(Modifier.height(6.dp))
-        Text(searchSubtitle(item, top = true), fontSize = 13.sp, color = Palette.muted, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        if (item != null && item.playable) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(40.dp).clip(CircleShape)
+                .background(Palette.accent).pressable(label = "Play ${item.title}") { select(item) },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Palette.body,
+                    modifier = Modifier.size(24.dp))
+            }
+        }
     }
 }
 

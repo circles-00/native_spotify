@@ -95,6 +95,7 @@ bool app_begin_browse(Job job) {
 
     app_state.viewport_first = 0;
     app_state.view.search_artist_count = 0;
+    app_state.view.search_top_loaded = false;
     app_state.view.search_album_count = 0;
     app_state.view.search_playlist_count = 0;
     app_state.view.status[0] = 0;

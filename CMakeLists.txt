@@ -52,6 +52,7 @@ add_library(core STATIC
   src/core/spotify_bridge.c
   src/core/spotify_bridge_playlists.c
   src/core/spotify_bridge_profile.c
+  src/core/spotify_bridge_search.c
   src/core/app_profile_social.c
   src/core/profile_top.c
   src/core/playlist_source.c

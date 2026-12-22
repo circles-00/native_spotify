@@ -53,6 +53,7 @@ mod playlists;
 mod profile;
 mod profile_top;
 mod profile_cache;
+mod search;
 mod stations;
 mod tracks;
 

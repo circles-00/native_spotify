@@ -76,7 +76,11 @@ void profile_people_card_draw(Canvas *canvas, Rect card, const ProfilePerson *pe
     canvas_cover(canvas, person->image, avatar, side / 2, profile_person_fallback(person->kind));
     artwork_retain(person->image);
 
-    Rect name = {avatar.x, avatar.y + side + 10, side, 42};
+    float measured = canvas->measure_bold ? canvas->measure_bold(canvas->context, person->name, 16)
+                                          : strlen(person->name) * 16.0f * 0.56f;
+    unsigned lines = side > 1.0f ? (unsigned)(measured / side) + 1 : 1;
+    lines = lines < 1 ? 1 : lines > 2 ? 2 : lines;
+    Rect name = {avatar.x, avatar.y + side + 10, side, lines * 21.0f};
     canvas->text(canvas->context, person->name, name, 16, TEXT_BOLD, DARK_TEXT);
     Rect role = {avatar.x, name.y + name.h + 2, side, 18};
     canvas->text(canvas->context, person_kind_label(person->kind), role, 14, TEXT_VCENTER,

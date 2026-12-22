@@ -17,6 +17,10 @@ bool spotify_browse(Spotify *spotify, const BrowseRequest *browse, BrowsePage *p
         return playlist_source_library_page(spotify, browse, page);
     }
 
+    if (browse->kind == BROWSE_SEARCH && bridge_search(browse, page)) {
+        return true;
+    }
+
     return api_web_browse(spotify, browse, page);
 }
 

@@ -73,6 +73,8 @@ bool content_store_collection(const BrowseRequest *request, const BrowsePage *pa
             app_state.view.search_artist_count = page->artist_count;
             app_state.view.search_album_count = page->album_count;
             app_state.view.search_playlist_count = page->playlist_count;
+            app_state.view.search_top = page->top;
+            app_state.view.search_top_loaded = page->has_top;
         }
     }
 

@@ -120,7 +120,7 @@ internal data class Item(
     val playable: Boolean, val durationMs: Int, val explicit: Boolean, val liked: Boolean, val trackNumber: Int,
     val discNumber: Int, val artistId: String, val albumId: String, val albumTitle: String,
     val releaseDate: String, val albumType: String, val ownerId: String, val json: String,
-    val likeUnknown: Boolean = false,
+    val likeUnknown: Boolean = false, val lyricsMatch: Boolean = false,
 ) {
     val uri: String get() = "spotify:${kindName(kind)}:$id"
 
@@ -431,7 +431,7 @@ private fun JSONObject.item() = Item(
     optString("artwork"), optBoolean("playable"), optInt("durationMs"), optBoolean("explicit"), optBoolean("liked"),
     optInt("trackNumber"), optInt("discNumber"), optString("artistId"), optString("albumId"), optString("albumTitle"),
     optString("releaseDate"), optString("albumType"), optString("ownerId"), toString(),
-    likeUnknown = optBoolean("likeUnknown"),
+    likeUnknown = optBoolean("likeUnknown"), lyricsMatch = optBoolean("lyricsMatch"),
 )
 
 private fun JSONObject.items(key: String) = optJSONArray(key).objects().map { it.item() }

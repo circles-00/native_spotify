@@ -122,6 +122,7 @@ internal fun ProfileScreen(
                     displayName = profile.name.ifBlank { if (viewingOther) targetUser else "Spotify account" },
                     followersCount = followersCount,
                     followingCount = followingCount,
+                    countsLoading = core.friends.connected && socialTarget.isNotBlank() && !socialReady,
                     onOpenFollowers = { openFollowers(socialTarget) },
                     onOpenFollowing = { openFollowing(socialTarget) },
                 )
@@ -244,9 +245,19 @@ private fun ProfileHeader(
     displayName: String,
     followersCount: Long?,
     followingCount: Long?,
+    countsLoading: Boolean,
     onOpenFollowers: () -> Unit,
     onOpenFollowing: () -> Unit,
 ) {
+    @Composable
+    fun countSkeleton(width: Int) {
+        Box(
+            Modifier
+                .size(width.dp, 14.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Palette.hover),
+        )
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -294,6 +305,8 @@ private fun ProfileHeader(
                             style = MaterialTheme.typography.bodyMedium,
                             color = Palette.text,
                         )
+                    } else if (countsLoading) {
+                        countSkeleton(80)
                     }
 
                     if (followingCount != null) {
@@ -303,6 +316,8 @@ private fun ProfileHeader(
                             style = MaterialTheme.typography.bodyMedium,
                             color = Palette.text,
                         )
+                    } else if (countsLoading) {
+                        countSkeleton(72)
                     }
                 }
             }
@@ -354,14 +369,14 @@ private fun SocialPreviewRow(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (people.isEmpty()) {
-                Cover("", Icons.Filled.Person, Modifier.size(34.dp), radius = 17.dp, tint = Palette.hover)
+                Cover("", Icons.Filled.Person, Modifier.size(40.dp), radius = 20.dp, tint = Palette.hover)
             } else {
                 people.take(3).forEach { person ->
                     Cover(
                         person.image,
                         Icons.Filled.Person,
-                        Modifier.size(34.dp),
-                        radius = 17.dp,
+                        Modifier.size(40.dp),
+                        radius = 20.dp,
                         tint = Palette.hover,
                     )
                 }

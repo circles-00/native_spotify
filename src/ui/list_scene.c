@@ -191,21 +191,13 @@ void scene_draw_content(Scene *scene, const View *view, Canvas *canvas) {
             scene_draw_button(scene, canvas, HIT_LINK, NULL, ICON_LINK, false, DARK_BODY, 20, true);
         }
 
-        if (scene->hits[HIT_PLAYLIST_MORE].enabled) {
-            scene_draw_button(scene, canvas, HIT_PLAYLIST_MORE, NULL, ICON_MORE, false, DARK_BODY, 20, true);
+        if (scene->hits[HIT_PLAYLIST_SHUFFLE].enabled) {
+            scene_draw_button(scene, canvas, HIT_PLAYLIST_SHUFFLE, NULL, ICON_SHUFFLE, false, DARK_BODY, 20,
+                              true);
         }
 
-        if (scene->hits[HIT_PLAYLIST_ADD_SONG].enabled) {
-            Rect r = scene->hits[HIT_PLAYLIST_ADD_SONG].rect;
-            canvas->box(canvas->context, r, r.h * 0.5f,
-                        color_mix(DARK_TILE, DARK_HOVER, scene->hover[HIT_PLAYLIST_ADD_SONG]));
-            if (r.w == r.h) {
-                canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 7, r.y + 7, 18, 18}, DARK_TEXT);
-            } else {
-                canvas_icon(canvas, ICON_PLUS, (Rect){r.x + 11, r.y + 9, 14, 14}, DARK_TEXT);
-                canvas->text(canvas->context, "Add songs", (Rect){r.x + 29, r.y, r.w - 35, r.h}, 12,
-                             TEXT_BOLD | TEXT_VCENTER, DARK_TEXT);
-            }
+        if (scene->hits[HIT_PLAYLIST_MORE].enabled) {
+            scene_draw_button(scene, canvas, HIT_PLAYLIST_MORE, NULL, ICON_MORE, false, DARK_BODY, 20, true);
         }
 
         if (scene->hits[HIT_PLAYLIST_EDIT].enabled) {

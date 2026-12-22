@@ -61,6 +61,8 @@ typedef struct {
     char album_type[16];
     char owner_id[64];
     bool public_playlist;
+    // A search result whose match came from the song's lyrics rather than its visible metadata.
+    bool lyrics_match;
 } CatalogItem;
 
 typedef struct {
@@ -89,6 +91,9 @@ typedef struct {
     unsigned album_count;
     unsigned playlist_count;
     char next_after[23];
+    // Spotify's own best match for the query, when the search service returned one.
+    CatalogItem top;
+    bool has_top;
 } BrowsePage;
 
 typedef struct {
