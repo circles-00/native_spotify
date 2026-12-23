@@ -222,6 +222,12 @@ if(WIN32)
         "${SPOTIFY_BRIDGE_WIN_MSVC_LIB}"
         crypt32 secur32 ncrypt ntdll userenv iphlpapi powrprof psapi pdh netapi32 oleaut32 propsys
       )
+    else()
+      message(FATAL_ERROR
+        "ENABLE_SPOTIFY_BRIDGE is ON, but the Windows bridge library was not found. "
+        "Expected ${SPOTIFY_BRIDGE_WIN_GNU_LIB} or ${SPOTIFY_BRIDGE_WIN_MSVC_LIB}. "
+        "Build rust/spotify_bridge first (see docs/BUILDING.md), or pass -DENABLE_SPOTIFY_BRIDGE=OFF "
+        "to build without Listening Activity, Messages and Spotify radio.")
     endif()
   endif()
   set(NATIVE_UI

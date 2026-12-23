@@ -899,6 +899,8 @@ static TEST_NOINLINE void test_create_menu(void) {
     Rect mix = scene.hits[HIT_MIX_BUILDER].rect;
     CHECK(mix.x + mix.w <= button.x);
     CHECK(scene_hit(&scene, button.x + 8, button.y + 8) == HIT_CREATE);
+    CHECK(!scene_header_draggable(&scene, button.x + 8, button.y + 8));
+    CHECK(scene_header_draggable(&scene, button.x + button.w + 5, button.y + 8));
     scene_activate(&scene, view, HIT_CREATE);
     scene_layout(&scene, view, 960, 700);
     CHECK(scene.hits[HIT_CREATE_PLAYLIST].enabled && !scene.hits[HIT_CREATE_JAM].enabled);
@@ -1027,6 +1029,7 @@ static TEST_NOINLINE void test_chat_button_follows_connection(void) {
     CHECK(chat.x + chat.w <= friends.x && chat.y == friends.y);
     CHECK(scene.search.x + scene.search.w <= chat.x);
     CHECK(scene_hit(&scene, chat.x + chat.w / 2, chat.y + chat.h / 2) == HIT_CHAT);
+    CHECK(!scene_header_draggable(&scene, chat.x + chat.w / 2, chat.y + chat.h / 2));
 
     scene_activate(&scene, view, HIT_CHAT);
     scene_layout(&scene, view, 1280, 800);

@@ -353,6 +353,32 @@ HitId scene_hit(const Scene *scene, float x, float y) {
     return HIT_NONE;
 }
 
+bool scene_header_draggable(const Scene *scene, float x, float y) {
+    if (!scene_contains(scene->header, x, y) || scene->create_mode == CREATE_MENU) {
+        return false;
+    }
+
+    // NOTE: Any enabled control wins, so a new header button is never swallowed by window dragging.
+    if (scene_hit(scene, x, y) != HIT_NONE) {
+        return false;
+    }
+
+    // NOTE: These keep their area even while disabled or covered by a dialog.
+    static const HitId controls[] = {
+        HIT_MIX_BUILDER, HIT_LIBRARY_COLLAPSE, HIT_REFRESH, HIT_PLAYLISTS, HIT_ALBUMS,
+        HIT_ARTISTS,     HIT_TRACKS,           HIT_BACK,    HIT_FORWARD,   HIT_TOP_HOME,
+        HIT_SEARCH,      HIT_PLAYING_ON,       HIT_FRIENDS, HIT_PROFILE,
+    };
+
+    for (size_t i = 0; i < sizeof(controls) / sizeof(controls[0]); ++i) {
+        if (scene_contains(scene->hits[controls[i]].rect, x, y)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 bool scene_resize_hit(HitId id) {
     return id == HIT_LIBRARY_RESIZE || id == HIT_PANEL_RESIZE;
 }

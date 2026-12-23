@@ -106,11 +106,18 @@ cmake --build build-windows --parallel
 cmake --build build-windows --target package
 ```
 
+Build the Windows bridge first (see [Spotify bridge](#spotify-bridge-optional)). Without MinGW, Zig can
+compile its C code: point `CC_x86_64_pc_windows_gnu` and `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` at a
+small wrapper that drops cc-rs's `--target=...` argument and runs `zig cc -target x86_64-windows-gnu`, set
+`AR_x86_64_pc_windows_gnu=llvm-ar`, and put `llvm-dlltool` on `PATH` as `x86_64-w64-mingw32-dlltool`. The
+Rust toolchain must be an official one with the `x86_64-pc-windows-gnu` standard library, not a
+distribution build. Keep Zig and the toolchain outside `/tmp`, which is cleared on reboot.
+
 Cross-compilation checks the build, not Windows runtime behavior or performance.
 
 ## Spotify bridge (optional)
 
-Listening Activity and Spotify radio (stations, Daily Mixes, Spotify-owned playlists) are powered by a small Rust FFI static library in `rust/spotify_bridge/` (`librespot-core`, `librespot-protocol`, `tokio`, `reqwest` with `rustls-tls-webpki-roots`). Both the desktop and Android CMake builds automatically detect and link the compiled static library when present (`HAVE_SPOTIFY_BRIDGE=1`), and cleanly omit both features if it has not been built: radio and mixes then always use the built-in engine. The CMake option is `ENABLE_SPOTIFY_BRIDGE` (renamed from `ENABLE_FRIENDS_BRIDGE`); rebuild the library after pulling, since its file name changed to `libspotify_bridge.a`.
+Listening Activity and Spotify radio (stations, Daily Mixes, Spotify-owned playlists) are powered by a small Rust FFI static library in `rust/spotify_bridge/` (`librespot-core`, `librespot-protocol`, `tokio`, `reqwest` with `rustls-tls-webpki-roots`). Linux builds it automatically. The Windows and Android CMake builds detect and link the compiled static library when present (`HAVE_SPOTIFY_BRIDGE=1`). A Windows configure fails when the library is missing, unless you pass `-DENABLE_SPOTIFY_BRIDGE=OFF`. Without the bridge, Listening Activity and Messages are unavailable, and radio and mixes always use the built-in engine. The CMake option is `ENABLE_SPOTIFY_BRIDGE` (renamed from `ENABLE_FRIENDS_BRIDGE`); rebuild the library after pulling, since its file name changed to `libspotify_bridge.a`.
 
 Build the bridge for your target before running CMake/Gradle:
 

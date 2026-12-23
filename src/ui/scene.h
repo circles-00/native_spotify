@@ -674,6 +674,7 @@ bool scene_resize_hit(HitId id);
 float scene_library_max(float width);
 float scene_panel_max(float width, float rail);
 HitId scene_hit(const Scene *scene, float x, float y);
+bool scene_header_draggable(const Scene *scene, float x, float y);
 HitId scene_scrollbar_zone(const Scene *scene, float x, float y);
 void scene_hover(Scene *scene, HitId hit, uint64_t now);
 bool scene_tick(Scene *scene, uint64_t now);
