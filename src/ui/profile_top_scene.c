@@ -226,15 +226,17 @@ void profile_top_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
 
     top_draw_header(scene, canvas);
 
-    if (!view->profile_top.loaded && !view->profile_top.loading) {
-        if (!view->profile_top.error[0]) {
+    if (!view->profile_top.loaded) {
+        if (view->profile_top.loading) {
+            // Skeletons below stand in for the first request.
+        } else if (view->profile_top.error[0]) {
+            scene_draw_text(canvas, view->profile_top.error,
+                            (Rect){bounds.x + PROFILE_TOP_GUTTER, y + PROFILE_TOP_HEADER, bounds.w - 56, 32},
+                            14, false, DARK_MUTED);
+            return;
+        } else {
             return;
         }
-
-        scene_draw_text(canvas, view->profile_top.error,
-                        (Rect){bounds.x + PROFILE_TOP_GUTTER, y + PROFILE_TOP_HEADER, bounds.w - 56, 32},
-                        14, false, DARK_MUTED);
-        return;
     }
 
     if (view->profile_top.loaded && !count) {
