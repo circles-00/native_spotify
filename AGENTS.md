@@ -45,6 +45,8 @@
   in `THIRD_PARTY_NOTICES.md`.
 - Do not advertise or build a Spotify-facing feature the Web API, Web Playback
   SDK, or bridge cannot actually serve; say so instead of faking it.
+- Every Spotify-facing feature tries spclient (the bridge) first and falls back
+  to the Web API: follow `docs/SPOTIFY_SOURCES.md`.
 
 ## Interface behavior
 

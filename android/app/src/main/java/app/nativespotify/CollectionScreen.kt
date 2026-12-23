@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -194,6 +195,18 @@ internal fun CollectionScreen(
     var moreMenu by remember { mutableStateOf(false) }
 
     val confirmation = rememberActionConfirmation()
+
+    // Pulling down at the top refreshes the open list. The core bumps the list revision when the
+    // refreshed page arrives, and a short timeout covers a refresh that changes nothing.
+    var refreshRevision by remember(list.kind, list.id) { mutableStateOf<Int?>(null) }
+    val refreshing = refreshRevision != null && refreshRevision == list.revision
+
+    LaunchedEffect(refreshRevision) {
+        if (refreshRevision != null) {
+            delay(4000)
+            refreshRevision = null
+        }
+    }
 
     fun toggleLibrary() {
         if (details.saved) {
@@ -363,93 +376,101 @@ internal fun CollectionScreen(
         }
     }
 
-    LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val art = details.item?.artwork?.takeIf { album } ?: list.artwork
-                Cover(
-                    art,
-                    if (liked) Icons.Filled.Favorite else fallbackIcon(if (album) PLACEHOLDER_ALBUM else PLACEHOLDER_PLAYLIST),
-                    Modifier.size(220.dp),
-                    liked = liked && art.isBlank(),
-                    tint = if (album) Palette.coverAlbum else Palette.coverPlaylist,
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(list.title.ifBlank { if (liked) "Liked Songs" else "" }, Modifier.fillMaxWidth().semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-
-                val meta = when {
-                    album -> listOf(details.item?.detail.orEmpty(), details.release,
-                        if (details.totalTracks > 0) "${details.totalTracks} songs" else "", details.duration)
-                    else -> listOf(if (playlist) list.owner else "", if (list.total > 0) "${list.total} songs" else "",
-                        if (list.durationMs > 0) minutes(list.durationMs) else "")
-                }.filter(String::isNotBlank).joinToString(" · ")
-                Text(meta, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-                Spacer(Modifier.height(8.dp))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PlayButton(list.count > 0) {
-                        val arranged = list.sort != BuildConfig.LIST_SORT_NONE || list.filter.isNotEmpty()
-
-                        when {
-                            !list.arrangeable -> Core.playCollection()
-                            playlist && !arranged -> Core.playCollection()
-                            else -> Core.playList()
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = { Core.action(BuildConfig.ACTION_SHUFFLE) }, enabled = list.count > 0) {
-                        Icon(
-                            Icons.Filled.Shuffle,
-                            contentDescription = if (core.playback.shuffle) "Shuffle on" else "Shuffle off",
-                            tint = if (core.playback.shuffle) Palette.accent else Palette.muted,
-                        )
-                    }
-
-                    if ((album || playlist) && details.savedKnown && !ownedPlaylist) {
-                        IconButton(onClick = ::toggleLibrary, enabled = !details.saving) {
-                            Icon(if (details.saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                contentDescription = if (details.saved) "Remove from Your Library" else "Save to Your Library",
-                                tint = if (details.saved) Palette.accent else Palette.muted)
-                        }
-                    }
-
-                    Spacer(Modifier.weight(1f))
-
-                    if (ownedPlaylist) {
-                        IconButton(onClick = { moreMenu = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = Palette.muted)
-                        }
-                    }
-                }
-
-                if (list.arrangeable) {
-                    Spacer(Modifier.height(10.dp))
-                    FilterSortBar(list)
-                }
-
-                LoadingLine(list.loading)
-            }
-        }
-
-        if (!list.loaded && list.loading && list.count == 0) {
-            items(6) { SkeletonRow() }
-        }
-
-        if (list.loaded && list.count == 0) {
-            item { EmptyLine(if (list.filter.isNotEmpty()) "No songs match “${list.filter}”." else "No songs here yet.") }
-        }
-
-        rows(list, numbered = album, actions, open)
-
-        if (list.more && list.loading) {
-            items(3) { SkeletonRow() }
-        }
-
-        if (album && details.copyrights.isNotBlank()) {
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshRevision = list.revision
+            Core.refresh()
+        },
+    ) {
+        LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                Text(listOf(details.release, details.label, details.copyrights).filter(String::isNotBlank).joinToString("\n"),
-                    Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val art = details.item?.artwork?.takeIf { album } ?: list.artwork
+                    Cover(
+                        art,
+                        if (liked) Icons.Filled.Favorite else fallbackIcon(if (album) PLACEHOLDER_ALBUM else PLACEHOLDER_PLAYLIST),
+                        Modifier.size(220.dp),
+                        liked = liked && art.isBlank(),
+                        tint = if (album) Palette.coverAlbum else Palette.coverPlaylist,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(list.title.ifBlank { if (liked) "Liked Songs" else "" }, Modifier.fillMaxWidth().semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+                    val meta = when {
+                        album -> listOf(details.item?.detail.orEmpty(), details.release,
+                            if (details.totalTracks > 0) "${details.totalTracks} songs" else "", details.duration)
+                        else -> listOf(if (playlist) list.owner else "", if (list.total > 0) "${list.total} songs" else "",
+                            if (list.durationMs > 0) minutes(list.durationMs) else "")
+                    }.filter(String::isNotBlank).joinToString(" · ")
+                    Text(meta, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+                    Spacer(Modifier.height(8.dp))
+
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        PlayButton(list.count > 0) {
+                            val arranged = list.sort != BuildConfig.LIST_SORT_NONE || list.filter.isNotEmpty()
+
+                            when {
+                                !list.arrangeable -> Core.playCollection()
+                                playlist && !arranged -> Core.playCollection()
+                                else -> Core.playList()
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(onClick = { Core.action(BuildConfig.ACTION_SHUFFLE) }, enabled = list.count > 0) {
+                            Icon(
+                                Icons.Filled.Shuffle,
+                                contentDescription = if (core.playback.shuffle) "Shuffle on" else "Shuffle off",
+                                tint = if (core.playback.shuffle) Palette.accent else Palette.muted,
+                            )
+                        }
+
+                        if ((album || playlist) && details.savedKnown && !ownedPlaylist) {
+                            IconButton(onClick = ::toggleLibrary, enabled = !details.saving) {
+                                Icon(if (details.saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                    contentDescription = if (details.saved) "Remove from Your Library" else "Save to Your Library",
+                                    tint = if (details.saved) Palette.accent else Palette.muted)
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        if (ownedPlaylist) {
+                            IconButton(onClick = { moreMenu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = Palette.muted)
+                            }
+                        }
+                    }
+
+                    if (list.arrangeable) {
+                        Spacer(Modifier.height(10.dp))
+                        FilterSortBar(list)
+                    }
+
+                    LoadingLine(list.loading)
+                }
+            }
+
+            if (!list.loaded && list.loading && list.count == 0) {
+                items(6) { SkeletonRow() }
+            }
+
+            if (list.loaded && list.count == 0) {
+                item { EmptyLine(if (list.filter.isNotEmpty()) "No songs match “${list.filter}”." else "No songs here yet.") }
+            }
+
+            rows(list, numbered = album, actions, open)
+
+            if (list.more && list.loading) {
+                items(3) { SkeletonRow() }
+            }
+
+            if (album && details.copyrights.isNotBlank()) {
+                item {
+                    Text(listOf(details.release, details.label, details.copyrights).filter(String::isNotBlank).joinToString("\n"),
+                        Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                }
             }
         }
     }

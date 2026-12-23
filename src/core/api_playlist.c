@@ -13,7 +13,7 @@ static char *finish_playlist_body(yyjson_mut_doc *doc) {
 }
 
 static bool playlist_items_request(Spotify *spotify, const char *method, const char *playlist_id,
-                                   const char *body) {
+                                   const char *body, const char *legacy_body) {
     char url[256];
     snprintf(url, sizeof(url), "https://api.spotify.com/v1/playlists/%s/items", playlist_id);
     HttpResponse response = {0};
@@ -22,7 +22,7 @@ static bool playlist_items_request(Spotify *spotify, const char *method, const c
     if (!ok && (spotify->last_status == 404 || spotify->last_status == 405)) {
         api_response_free(&response);
         snprintf(url, sizeof(url), "https://api.spotify.com/v1/playlists/%s/tracks", playlist_id);
-        ok = api_request(spotify, method, url, body, false, &response);
+        ok = api_request(spotify, method, url, legacy_body ? legacy_body : body, false, &response);
     }
 
     api_response_free(&response);
@@ -128,7 +128,7 @@ bool spotify_create_playlist(Spotify *spotify, const char *user_id, const char *
         return false;
     }
 
-    bool added = playlist_items_request(spotify, "POST", playlist_id, add_body);
+    bool added = playlist_items_request(spotify, "POST", playlist_id, add_body, NULL);
     free(add_body);
 
     if (!added && spotify->last_status == 403) {
@@ -301,7 +301,7 @@ bool spotify_add_playlist_track(Spotify *spotify, const char *playlist_id, const
         return false;
     }
 
-    bool ok = playlist_items_request(spotify, "POST", playlist_id, body);
+    bool ok = playlist_items_request(spotify, "POST", playlist_id, body, NULL);
     free(body);
 
     if (!ok && spotify->last_status == 403) {
@@ -311,35 +311,44 @@ bool spotify_add_playlist_track(Spotify *spotify, const char *playlist_id, const
     return ok;
 }
 
+// The /items endpoint names the removed entries "items"; the legacy /tracks endpoint says "tracks".
+static char *playlist_remove_body(const char *key, const char *track_id) {
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+
+    if (!doc) {
+        return NULL;
+    }
+
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    yyjson_mut_val *entries = yyjson_mut_arr(doc);
+    yyjson_mut_val *entry = yyjson_mut_obj(doc);
+    char uri[64];
+    snprintf(uri, sizeof(uri), "spotify:track:%s", track_id);
+    yyjson_mut_obj_add_strcpy(doc, entry, "uri", uri);
+    yyjson_mut_arr_append(entries, entry);
+    yyjson_mut_obj_add_val(doc, root, key, entries);
+
+    return finish_playlist_body(doc);
+}
+
 bool spotify_remove_playlist_track(Spotify *spotify, const char *playlist_id, const char *track_id) {
     if (!spotify_id_valid(playlist_id) || !spotify_id_valid(track_id) || !spotify_ensure_token(spotify)) {
         return false;
     }
 
-    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    char *body = playlist_remove_body("items", track_id);
+    char *legacy_body = playlist_remove_body("tracks", track_id);
 
-    if (!doc) {
+    if (!body || !legacy_body) {
+        free(body);
+        free(legacy_body);
         return false;
     }
 
-    yyjson_mut_val *root = yyjson_mut_obj(doc);
-    yyjson_mut_doc_set_root(doc, root);
-    yyjson_mut_val *tracks = yyjson_mut_arr(doc);
-    yyjson_mut_val *entry = yyjson_mut_obj(doc);
-    char uri[64];
-    snprintf(uri, sizeof(uri), "spotify:track:%s", track_id);
-    yyjson_mut_obj_add_strcpy(doc, entry, "uri", uri);
-    yyjson_mut_arr_append(tracks, entry);
-    yyjson_mut_obj_add_val(doc, root, "tracks", tracks);
-
-    char *body = finish_playlist_body(doc);
-
-    if (!body) {
-        return false;
-    }
-
-    bool ok = playlist_items_request(spotify, "DELETE", playlist_id, body);
+    bool ok = playlist_items_request(spotify, "DELETE", playlist_id, body, legacy_body);
     free(body);
+    free(legacy_body);
 
     if (!ok && spotify->last_status == 403) {
         snprintf(spotify->message, sizeof(spotify->message),

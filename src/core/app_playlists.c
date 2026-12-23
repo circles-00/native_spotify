@@ -1,4 +1,5 @@
 #include "app_content_internal.h"
+#include "playlist_source.h"
 #include "playlist_track_cache.h"
 
 #include <stdlib.h>
@@ -56,6 +57,18 @@ static void refresh_playlist_views(Spotify *spotify, unsigned session, const cha
         Job refresh = {.action = ACTION_REFRESH, .browse = reopen};
         app_submit(refresh);
     }
+}
+
+void app_playlist_invalidate(const char *playlist_id) {
+    if (!playlist_id || !playlist_id[0]) {
+        return;
+    }
+
+    platform_lock();
+    invalidate_playlist_caches_locked(playlist_id);
+    platform_unlock();
+
+    playlist_track_cache_forget(playlist_id);
 }
 
 bool app_playlist_create(const char *name, const char *track_id) {
@@ -380,7 +393,7 @@ void content_handle_playlist_add_track(Spotify *spotify, const Job *job) {
 }
 
 void content_handle_playlist_remove_track(Spotify *spotify, const Job *job) {
-    bool ok = spotify_remove_playlist_track(spotify, job->browse.id, job->item.id);
+    bool ok = playlist_source_remove_track(spotify, job->browse.id, job->item.id);
 
     platform_lock();
 

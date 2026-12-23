@@ -93,6 +93,7 @@ internal object ShazamPlaylist {
                 val removedBySpclient = spclientAvailable() && runCatching {
                     NativeCore.spclientRemoveAt(playlist.id, target.match.spotifyUri, target.position)
                 }.getOrDefault(false)
+                var removed = removedBySpclient
 
                 if (!removedBySpclient) {
                     if (token == null) {
@@ -101,12 +102,17 @@ internal object ShazamPlaylist {
                     }
 
                     val code = deleteItem(token, playlist.id, entries, target)
-                    if (code == null || code !in 200..299) {
+                    removed = code != null && code in 200..299
+                    if (!removed) {
                         Log.w("Shazam", "Could not remove song from history playlist (HTTP $code)")
                         if (code == 404) {
                             cachedPlaylistId = null
                         }
                     }
+                }
+
+                if (removed) {
+                    invalidatePlaylistCache(playlist.id)
                 }
 
                 refreshLocked(appContext)
@@ -432,6 +438,7 @@ internal object ShazamPlaylist {
             NativeCore.spclientAddFirst(playlist.id, trackUri)
         }.getOrDefault(false)
         if (addedBySpclient) {
+            invalidatePlaylistCache(playlist.id)
             return
         }
 
@@ -457,7 +464,16 @@ internal object ShazamPlaylist {
             if (code == 404) {
                 cachedPlaylistId = null
             }
+        } else {
+            invalidatePlaylistCache(playlist.id)
         }
+    }
+
+    // The history playlist is also shown in the app's normal playlist views; drop their cached
+    // copy so they fetch the edit made here.
+    private fun invalidatePlaylistCache(playlistId: String) {
+        runCatching { NativeCore.playlistInvalidate(playlistId) }
+            .onFailure { Log.w("Shazam", "Could not invalidate history playlist cache: ${it.message}") }
     }
 
     private fun deleteItem(

@@ -138,6 +138,47 @@ static void test_saved_songs_round_trip(void) {
     CHECK(!playlist_track_cache_save("listener", PLAYLIST_ID, "", 1234, items, 2));
 }
 
+static void test_playlist_invalidate_drops_caches(void) {
+    app_reset_session();
+
+    BrowseRequest request = {.kind = BROWSE_PLAYLIST_TRACKS};
+    snprintf(request.id, sizeof(request.id), "%s", PLAYLIST_ID);
+    BrowseRequest other = {.kind = BROWSE_PLAYLIST_TRACKS};
+    snprintf(other.id, sizeof(other.id), "%s", OTHER_ID);
+    BrowsePage page = {.count = 1, .limit = 1, .total = 1};
+    page.items[0] = song();
+    browse_cache_store(&app_state.browse_cache, &request, &page, platform_milliseconds());
+    browse_cache_store(&app_state.browse_cache, &other, &page, platform_milliseconds());
+
+    CatalogItem items[1] = {song()};
+    CHECK(playlist_track_cache_save("listener", PLAYLIST_ID, "sp:abc", 1234, items, 1));
+
+    app_state.track_cache[0] = (TrackCacheEntry){.used = 1};
+    snprintf(app_state.track_cache[0].id, sizeof(app_state.track_cache[0].id), "%s", PLAYLIST_ID);
+
+    BrowsePage cached;
+    CHECK(browse_cache_get(&app_state.browse_cache, &request, platform_milliseconds(), &cached));
+
+    // An edit made outside the playlist jobs drops every cached copy of that playlist.
+    app_playlist_invalidate(PLAYLIST_ID);
+
+    uint64_t now = platform_milliseconds();
+    CHECK(!browse_cache_get(&app_state.browse_cache, &request, now, &cached));
+    CHECK(app_state.track_cache[0].id[0] == 0);
+
+    PlaylistTrackCache loaded;
+    CHECK(!playlist_track_cache_load("listener", PLAYLIST_ID, &loaded));
+
+    // Other playlists keep their cache.
+    CHECK(browse_cache_get(&app_state.browse_cache, &other, now, &cached));
+
+    // An empty or missing id is ignored.
+    app_playlist_invalidate("");
+    app_playlist_invalidate(NULL);
+    CHECK(browse_cache_get(&app_state.browse_cache, &other, now, &cached));
+    app_reset_session();
+}
+
 static unsigned first_calls;
 static unsigned second_calls;
 static bool first_answers;
@@ -247,6 +288,48 @@ static void test_profile_sources_fall_back_in_order(void) {
     first_answers = true;
     CHECK(playlist_sources_library_page(sources, 2, &spotify, &request, &page));
     CHECK(first_calls == 2 && second_calls == 1);
+}
+
+static bool first_remove(Spotify *spotify, const char *playlist_id, const char *track_id) {
+    (void)spotify;
+    (void)playlist_id;
+    (void)track_id;
+    ++first_calls;
+    return first_answers;
+}
+
+static bool second_remove(Spotify *spotify, const char *playlist_id, const char *track_id) {
+    (void)spotify;
+    (void)playlist_id;
+    (void)track_id;
+    ++second_calls;
+    return true;
+}
+
+static void test_remove_falls_back_in_order(void) {
+    const PlaylistSource first = {.name = "first", .available = always, .remove_track = first_remove};
+    const PlaylistSource second = {.name = "second", .available = always, .remove_track = second_remove};
+    const PlaylistSource page_only = {.name = "page-only", .available = always};
+    const PlaylistSource *sources[] = {&first, &second};
+    Spotify spotify = {0};
+
+    first_calls = 0;
+    second_calls = 0;
+
+    // The first source removing the song means the second is never asked.
+    first_answers = true;
+    CHECK(playlist_sources_remove_track(sources, 2, &spotify, PLAYLIST_ID, SONG_ID));
+    CHECK(first_calls == 1 && second_calls == 0);
+
+    // A failing first source hands the removal to the next one.
+    first_answers = false;
+    CHECK(playlist_sources_remove_track(sources, 2, &spotify, PLAYLIST_ID, SONG_ID));
+    CHECK(first_calls == 2 && second_calls == 1);
+
+    // A source that cannot remove songs is skipped, and no source removing it reports failure.
+    const PlaylistSource *mixed[] = {&page_only, &first};
+    CHECK(!playlist_sources_remove_track(mixed, 2, &spotify, PLAYLIST_ID, SONG_ID));
+    CHECK(first_calls == 3 && second_calls == 1);
 }
 
 static void test_web_api_is_the_only_source_without_bridge_login(void) {
@@ -666,6 +749,7 @@ static void test_bridge_search_parse(void) {
     CHECK(!bridge_parse_search(json, &request, &page));
 }
 
+
 static void test_profile_social_failure_keeps_stale_cache(void) {
     app_reset_session();
     uint64_t now = platform_milliseconds();
@@ -959,8 +1043,10 @@ int main(void) {
 
     test_ttl_boundaries();
     test_saved_songs_round_trip();
+    test_playlist_invalidate_drops_caches();
     test_sources_fall_back_in_order();
     test_profile_sources_fall_back_in_order();
+    test_remove_falls_back_in_order();
     test_web_api_is_the_only_source_without_bridge_login();
     test_bridge_rootlist_parse();
     test_spclient_profile_page_filters_public_owned();

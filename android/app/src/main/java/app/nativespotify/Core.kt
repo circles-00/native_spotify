@@ -55,6 +55,7 @@ internal object NativeCore {
     external fun playlistRemove(id: String): Boolean
     external fun playlistAddTrack(playlistId: String, trackId: String): Boolean
     external fun playlistRemoveTrack(playlistId: String, trackId: String): Boolean
+    external fun playlistInvalidate(id: String)
     external fun spclientAvailable(): Boolean
     external fun spclientRootlist(): String?
     external fun spclientPlaylistPage(playlistId: String, from: Int, length: Int): String?
@@ -826,6 +827,7 @@ internal object Core {
         send { NativeCore.playlistAddTrack(playlistId, trackId) }
     fun playlistRemoveTrack(playlistId: String, trackId: String) =
         send { NativeCore.playlistRemoveTrack(playlistId, trackId) }
+    fun playlistInvalidate(id: String) = send { NativeCore.playlistInvalidate(id) }
     fun recSeedSearch(query: String, filter: Int = BuildConfig.SEARCH_ALL) =
         send { NativeCore.recSeedSearch(query, filter) }
     fun recSeedOpen(item: RecSeedItemInfo) = send { NativeCore.recSeedOpen(item.json) }

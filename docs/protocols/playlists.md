@@ -91,8 +91,10 @@ based on the list's current revision (playlist `revision`, rootlist `revision`) 
 `ChangeInfo` naming the signed-in user, sent once and never retried because a change is not
 idempotent. Because spclient carries no playlist visibility flag, a playlist created this
 way is also confirmed private through the Web API (`PUT /playlists/{id}` with
-`{"public": false}`) on a best-effort basis. Other playlist edits in the app (create,
-rename, add or remove songs from the library screens) still use the Web API.
+`{"public": false}`) on a best-effort basis. Removing a song from a playlist
+screen also goes through spclient first (the playlist is scanned for the song's
+position, then one `REM` is sent) with the Web API as the fallback. Other playlist
+edits in the app (create, rename, add songs) still use the Web API.
 
 ## Failure handling
 
@@ -100,5 +102,5 @@ Any bridge error, timeout, missing login or malformed protobuf returns a failure
 core, which asks the Web API source for the same page. A `429` is returned at once instead of
 sleeping to retry, so fallback pages and cached library/profile views stay responsive. The
 profile screen only falls back when the spclient listing is unavailable or fails. The
-Shazam History edits above are spclient-first with the Web API fallback; other playlist
-edits still use the Web API.
+Shazam History edits and song removal above are spclient-first with the Web API fallback;
+other playlist edits still use the Web API.

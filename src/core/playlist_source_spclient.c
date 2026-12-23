@@ -324,10 +324,60 @@ static bool spclient_snapshot(Spotify *spotify, const char *id, char *out, size_
     return ok;
 }
 
+// Removes the first copy of a song through spclient. The spclient edit needs the item's position,
+// so the playlist is scanned page by page until the song is found.
+static bool spclient_remove_track(Spotify *spotify, const char *playlist_id, const char *track_id) {
+    char uri[64];
+    snprintf(uri, sizeof(uri), "spotify:track:%s", track_id);
+
+    BridgePlaylistPage *window = calloc(1, sizeof(*window));
+
+    if (!window) {
+        return false;
+    }
+
+    bool removed = false;
+    unsigned offset = 0;
+
+    for (;;) {
+        if (!bridge_playlist_page(playlist_id, offset, TRACKS_PAGE_SIZE, false, spotify->timeout_ms, window,
+                                  spotify->message, sizeof(spotify->message))) {
+            break;
+        }
+
+        unsigned position = 0;
+        bool found = false;
+
+        for (unsigned i = 0; i < window->item_count; ++i) {
+            if (!strcmp(window->item_uris[i], uri)) {
+                position = offset + i;
+                found = true;
+                break;
+            }
+        }
+
+        if (found) {
+            removed = bridge_playlist_remove_at(playlist_id, uri, position, spotify->timeout_ms,
+                                                spotify->message, sizeof(spotify->message));
+            break;
+        }
+
+        if (!window->scanned || offset + window->scanned >= window->total) {
+            break;
+        }
+
+        offset += window->scanned;
+    }
+
+    free(window);
+    return removed;
+}
+
 const PlaylistSource playlist_source_spclient = {
     .name = "spclient",
     .available = spclient_available,
     .library_page = spclient_library_page,
     .tracks_page = spclient_tracks_page,
     .snapshot = spclient_snapshot,
+    .remove_track = spclient_remove_track,
 };

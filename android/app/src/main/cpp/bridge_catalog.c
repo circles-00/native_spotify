@@ -300,6 +300,16 @@ JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_playlistRemoveTrack
     return app_playlist_remove_track(pid, tid) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT void JNICALL Java_app_nativespotify_NativeCore_playlistInvalidate(JNIEnv *env, jobject self,
+                                                                           jstring playlist_id) {
+    (void)self;
+    char pid[23];
+
+    if (bridge_text(env, playlist_id, pid, sizeof(pid))) {
+        app_playlist_invalidate(pid);
+    }
+}
+
 JNIEXPORT jboolean JNICALL Java_app_nativespotify_NativeCore_setSearchRadio(JNIEnv *env, jobject self,
                                                                             jboolean enabled) {
     (void)env;

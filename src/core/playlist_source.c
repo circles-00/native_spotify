@@ -49,6 +49,17 @@ bool playlist_sources_snapshot(const PlaylistSource *const *sources, unsigned co
     return false;
 }
 
+bool playlist_sources_remove_track(const PlaylistSource *const *sources, unsigned count, Spotify *spotify,
+                                   const char *playlist_id, const char *track_id) {
+    for (unsigned i = 0; i < count; ++i) {
+        if (sources[i]->remove_track && sources[i]->remove_track(spotify, playlist_id, track_id)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool playlist_source_library_page(Spotify *spotify, const BrowseRequest *request, BrowsePage *page) {
     const PlaylistSource *sources[PLAYLIST_SOURCE_COUNT];
     unsigned count = playlist_source_order(sources);
@@ -69,4 +80,11 @@ bool playlist_source_snapshot(Spotify *spotify, const char *id, char *out, size_
     unsigned count = playlist_source_order(sources);
 
     return playlist_sources_snapshot(sources, count, spotify, id, out, capacity, artwork);
+}
+
+bool playlist_source_remove_track(Spotify *spotify, const char *playlist_id, const char *track_id) {
+    const PlaylistSource *sources[PLAYLIST_SOURCE_COUNT];
+    unsigned count = playlist_source_order(sources);
+
+    return playlist_sources_remove_track(sources, count, spotify, playlist_id, track_id);
 }
