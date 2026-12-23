@@ -875,13 +875,11 @@ static TEST_NOINLINE void test_queue_sections(void) {
     View *view = calloc(1, sizeof(*view));
     CHECK(view != NULL);
 
-    // One song a person added, then the context: a "Next up" heading sits between them.
     view->queue = (Queue){.count = 3, .total = 3, .added = 1};
     CHECK(scene_queue_slots(view) == 4);
     CHECK(scene_queue_item(view, 0) == 0 && scene_queue_item(view, 1) == QUEUE_HEADING);
     CHECK(scene_queue_item(view, 2) == 1 && scene_queue_item(view, 3) == 2);
 
-    // Only context, or only queued songs: no heading row.
     view->queue.added = 0;
     CHECK(scene_queue_slots(view) == 3 && scene_queue_item(view, 1) == 1);
     view->queue.queued = 3;
@@ -923,7 +921,6 @@ static TEST_NOINLINE void test_create_menu(void) {
     CHECK(scene.hits[HIT_CREATE_JAM].enabled == friends_available());
 
     if (friends_available()) {
-        // Host: the Jam lives at the top of the queue panel.
         create_close(&scene);
         fixture_jam(view, true);
         scene_layout(&scene, view, 1280, 800);
@@ -952,14 +949,12 @@ static TEST_NOINLINE void test_create_menu(void) {
         Rect bar = scene.hits[HIT_JAM_BAR].rect;
         CHECK(scene_hit(&scene, bar.x + bar.w / 2, bar.y + bar.h / 2) == HIT_JAM_BAR);
 
-        // Ending asks first, and Cancel leaves the Jam running.
         scene_activate(&scene, view, HIT_JAM_END);
         CHECK(scene.create_mode == CREATE_CONFIRM && scene.jam_confirm == JAM_CONFIRM_EXIT);
         scene_layout(&scene, view, 1280, 800);
         scene_activate(&scene, view, HIT_CREATE_SECONDARY);
         CHECK(scene.create_mode == CREATE_CLOSED);
 
-        // People view: guests can be removed, the host cannot, and removal asks first.
         scene_activate(&scene, view, HIT_PANEL_JAM);
         scene_layout(&scene, view, 1280, 800);
         CHECK(scene.jam_people_open && !scene.hits[HIT_JAM_REMOVE_FIRST].enabled);
@@ -982,14 +977,12 @@ static TEST_NOINLINE void test_create_menu(void) {
         scene_activate(&scene, view, HIT_JAM_BACK);
         CHECK(!scene.jam_people_open);
 
-        // Guest restricted to the queue: no host controls, and no skipping.
         fixture_jam(view, false);
         scene_layout(&scene, view, 1280, 800);
         CHECK(!scene.hits[HIT_JAM_PLAYBACK_TOGGLE].enabled && !scene.hits[HIT_JAM_VOLUME_TOGGLE].enabled);
         CHECK(!scene.hits[HIT_NEXT].enabled && !scene.hits[HIT_VOLUME].enabled);
         CHECK(scene.hits[HIT_JAM_END].enabled && scene.jam_qr.size == 0);
 
-        // The background check supplies both invite controls without pressing Try again.
         platform_lock();
         CHECK(!strcmp(app_jam_poll_operation_locked(), "status"));
         CHECK(app_jam_apply_locked(
@@ -1026,7 +1019,6 @@ static TEST_NOINLINE void test_chat_button_follows_connection(void) {
         return;
     }
 
-    // NOTE: The chat button only appears once the Spotify (librespot) connection is active.
     view->friends.connected = true;
     scene_layout(&scene, view, 1280, 800);
     Rect chat = scene.hits[HIT_CHAT].rect;
@@ -1041,7 +1033,6 @@ static TEST_NOINLINE void test_chat_button_follows_connection(void) {
     CHECK(scene.panel == PANEL_MESSAGES && scene.hits[HIT_CHAT_REFRESH].enabled);
     CHECK(scene.hits[HIT_PANEL_CLOSE].enabled);
 
-    // Escape leaves the message box first, then closes the panel.
     scene.focus = HIT_CHAT_INPUT;
     CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
     CHECK(scene.panel == PANEL_MESSAGES && scene.focus == HIT_NONE);
@@ -1067,7 +1058,6 @@ static TEST_NOINLINE void test_playlist_open_fills_missing_cover(void) {
     app_state.view.playlists.count = 1;
     platform_unlock();
 
-    // NOTE: Shares and friend activity open playlists by id and title only.
     Job job = {.action = ACTION_BROWSE, .browse = {.kind = BROWSE_PLAYLIST_TRACKS, .title = "Owned"}};
     snprintf(job.browse.id, sizeof(job.browse.id), "%s", owned.id);
     app_begin_browse(job);
@@ -2142,8 +2132,6 @@ static void render_chat(Scene *scene, const View *view, LinuxCanvas *backend, ca
     }
 }
 
-// NOTE: Share and New message search conversations, Friend Activity, and followed people by
-// display name, case-insensitively beyond ASCII.
 static void test_chat_recipient_search(View *view) {
     static Chat chat;
     static ChatRecipient rows[16];
@@ -2185,7 +2173,6 @@ static void test_chat_recipient_search(View *view) {
 }
 
 static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cairo_surface_t *surface) {
-    // Shares tab lists the shared song under its month and filters by kind.
     fixture_chat(true);
     scene_activate(scene, view, HIT_CHAT_TAB_SHARES);
     render_chat(scene, view, backend, surface, "native-chat-shares-fixture.png");
@@ -2198,7 +2185,6 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     scene_activate(scene, view, HIT_CHAT_TAB_MESSAGES);
     CHECK(!scene->chat_shares);
 
-    // A long conversation scrolls with the wheel.
     platform_lock();
     app_chat.history_count = 60;
 
@@ -2218,7 +2204,6 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     scroll_tick(&scene->panel_scroll, platform_milliseconds() + 1000);
     CHECK(scene->panel_scroll.offset < bottom);
 
-    // New message lists recent people and friends, and offers an exact username.
     fixture_chat(false);
     scene_layout(scene, view, 1280, 800);
     CHECK(scene->hits[HIT_CHAT_NEW].enabled);
@@ -2241,7 +2226,6 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     scene_activate(scene, view, HIT_CHAT_BACK);
     CHECK(!scene->chat_composing);
 
-    // Many conversations scroll in the inbox.
     platform_lock();
     app_chat.count = 40;
 
@@ -2257,7 +2241,6 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     scroll_tick(&scene->panel_scroll, platform_milliseconds() + 1000);
     CHECK(scene->panel_scroll.offset > 0);
 
-    // Share in Messages offers conversations, groups and friends.
     CatalogItem song = {.kind = ITEM_TRACK, .id = "0123456789abcdefghijkl", .title = "Fixture Song"};
     CHECK(share_dialog_available(view, &song));
     char uri[CHAT_URI_CAPACITY];
@@ -2265,12 +2248,10 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     share_dialog_open(scene, view, &song);
     render_chat(scene, view, backend, surface, "native-share-dialog-fixture.png");
     CHECK(scene->share_open && scene->focus == HIT_SHARE_SEARCH);
-    // NOTE: Ana appears once, the group is offered, Dee's pending request is not, and Zed is a friend.
     CHECK(scene->hits[HIT_SHARE_ROW_FIRST + 2].enabled && !scene->hits[HIT_SHARE_ROW_FIRST + 3].enabled);
     Rect row = scene->hits[HIT_SHARE_ROW_FIRST].rect;
     CHECK(scene_hit(scene, row.x + 10, row.y + 10) == HIT_SHARE_ROW_FIRST);
 
-    // The link card above Messages copies the open.spotify.com link through the platform clipboard.
     char link[CHAT_URI_CAPACITY + 64];
     CHECK(share_item_link(&song, link, sizeof(link)) &&
           !strcmp(link, "https://open.spotify.com/track/0123456789abcdefghijkl"));
@@ -2284,7 +2265,6 @@ static void test_chat_panels(Scene *scene, View *view, LinuxCanvas *backend, cai
     render_chat(scene, view, backend, surface, "native-share-dialog-copied-fixture.png");
     CHECK(scene_key(scene, view, KEY_ESCAPE, false) && !scene->share_open);
 
-    // Without Messages the link card stays and the Messages section explains how to connect.
     view->friends.connected = false;
     CHECK(share_dialog_available(view, &song));
     share_dialog_open(scene, view, &song);
@@ -2376,7 +2356,6 @@ static TEST_NOINLINE void test_chat_rendering(LinuxCanvas *backend) {
         }
     }
 
-    // Typing enables Send. The draft is limited to one message, not the search field size.
     scene.focus = HIT_CHAT_INPUT;
     char text[400];
     memset(text, 'a', sizeof(text) - 1);
@@ -2992,7 +2971,6 @@ static TEST_NOINLINE void test_controller_and_raster(void) {
     CHECK(ui_controller_shortcut(&controller, 'u', true) == UI_SHORTCUT_HANDLED);
     CHECK(!controller.scene.query[0]);
 
-    // NOTE: Share and Messages fields must accept typed text like the search box.
     controller.scene.focus = HIT_SHARE_SEARCH;
     CHECK(ui_controller_is_editing(&controller));
     CHECK(ui_controller_text(&controller, "lari", 4));
@@ -3326,19 +3304,16 @@ static TEST_NOINLINE void test_recent_search_popup(void) {
 }
 
 static TEST_NOINLINE void test_view_zoom(void) {
-    // The view scale is the display scale times the zoom, independent of window size.
     CHECK(scene_view_scale(1920, 1200, 1.0f, 100) == 1.0f);
     CHECK(scene_view_scale(960, 640, 1.0f, 100) == 1.0f);
     CHECK(scene_view_scale(2560, 1600, 1.5f, 100) == 1.5f);
     CHECK(scene_view_scale(2560, 1600, 1.0f, 150) == 1.5f);
     CHECK(scene_view_scale(2560, 1600, 1.25f, 50) == 0.625f);
 
-    // Zooming in stops at the minimum logical viewport, but never below the display scale.
     CHECK(scene_view_scale(1440, 1400, 1.0f, 300) == 1440 / SCENE_MIN_VIEW_WIDTH);
     CHECK(scene_view_scale(700, 500, 1.0f, 200) == 1.0f);
     CHECK(scene_view_scale(700, 500, 1.5f, 200) == 1.5f);
 
-    // Unknown zoom or display values fall back to the defaults.
     CHECK(scene_view_scale(1920, 1200, 0.0f, 100) == 1.0f);
     CHECK(scene_view_scale(1920, 1200, 1.0f, 0) == 1.0f);
     CHECK(scene_view_scale(1920, 1200, 1.0f, 999) == 1.0f);
@@ -3366,7 +3341,6 @@ static TEST_NOINLINE void test_view_zoom(void) {
     CHECK(app_data_file_path("settings.json", path));
     CHECK(platform_read_file(path, text, sizeof(text)) && strstr(text, "\"zoom_percent\":125"));
 
-    // The persisted zoom survives a reload; out-of-range values keep the default.
     app_load_settings();
     CHECK(app_zoom_percent() == 125);
     CHECK(platform_write_file(path, "{\"zoom_percent\":900}"));
@@ -3407,7 +3381,6 @@ static TEST_NOINLINE void test_wheel_settings(void) {
     scene_wheel(&scene, &view, 2, 0, true);
     CHECK(scene.main_scroll.target == 1264);
 
-    // Settings has its own rows even when no Spotify list has loaded.
     scene_init(&scene);
     view.authenticated = true;
     scene.home = false;
@@ -3714,7 +3687,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     scene_draw(&scene, &view, canvas);
     CHECK(scene.lyric_active == -1 && !scene.hits[HIT_LYRIC_FIRST].enabled);
 
-    /* Word-synced lyrics render line by line: no continuous animation once the line transition settles. */
     const char *word_json = "{\"hasWordSync\":true,\"lyricsfile\":\"version: '1.0'\\nlines:\\n"
                             "- text: 'First word '\\n  start_ms: 4000\\n  end_ms: 6000\\n  words:\\n"
                             "  - text: 'First '\\n    start_ms: 4000\\n    end_ms: 5000\\n"
@@ -3734,20 +3706,17 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     scene_layout(&scene, &view, 1280, 800);
     CHECK(!scene.lyric_animating);
 
-    /* Interlude dots render cleanly during a long gap (>= 3200ms). */
     view.playback.position_ms = 8000;
     scene_layout(&scene, &view, 1280, 800);
     scene_draw(&scene, &view, canvas);
     CHECK(scene.lyric_animating);
 
-    /* Pausing stops lyrics animation after scroll/transition settle. */
     view.playback.playing = false;
     scene.lyric_transition_ms = 0;
     scene.panel_scroll.active = false;
     scene_layout(&scene, &view, 1280, 800);
     CHECK(!scene.lyric_animating);
 
-    /* Fullscreen player bar auto-hide setting (issue #1627). */
     UiController ctrl;
     ui_controller_init(&ctrl, 1000);
     app_set_lyrics_hide_player_bar(false);
@@ -3777,7 +3746,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     ui_controller_layout(&ctrl, 1280, 800);
     CHECK(ctrl.scene.lyrics_fullscreen && ctrl.scene.side_panel.h == 800.0f);
 
-    /* Advance past the idle period and slide-out duration: header and controls both hide. */
     for (uint64_t t = 2050; t <= 4800; t += 50) {
         ui_controller_tick(&ctrl, t);
     }
@@ -3789,12 +3757,10 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     CHECK(!ctrl.scene.hits[HIT_SCROLL_PANEL].enabled);
     CHECK(ui_controller_cursor(&ctrl) == UI_CURSOR_NONE);
 
-    /* Keyboard shortcut Space still works while the controls are hidden. */
     worker->count = 0;
     CHECK(ui_controller_key(&ctrl, KEY_SPACE, false, 4850));
     CHECK(worker->count == 1);
 
-    /* Moving the pointer anywhere reveals header and controls. */
     ui_controller_motion(&ctrl, 640, 300, 4900, NULL);
     for (uint64_t t = 4950; t <= 5200; t += 50) {
         ui_controller_tick(&ctrl, t);
@@ -3805,7 +3771,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     CHECK(ctrl.scene.hits[HIT_PANEL_CLOSE].enabled && ctrl.scene.hits[HIT_LYRICS_FULLSCREEN].enabled);
     CHECK(ui_controller_cursor(&ctrl) != UI_CURSOR_NONE);
 
-    /* The volume slider stays collapsed until the volume icon is hovered, then expands. */
     CHECK(ctrl.scene.lyrics_volume_open == 0.0f && !ctrl.scene.hits[HIT_VOLUME].enabled);
     float collapsed_w = ctrl.scene.lyrics_controls.w;
     Rect mute = ctrl.scene.hits[HIT_MUTE].rect;
@@ -3818,7 +3783,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     CHECK(ctrl.scene.lyrics_volume_open == 1.0f && ctrl.scene.hits[HIT_VOLUME].enabled);
     CHECK(ctrl.scene.lyrics_controls.w > collapsed_w);
 
-    /* Moving onto the slider keeps it open; leaving the pill collapses it. */
     Rect slider = ctrl.scene.hits[HIT_VOLUME].rect;
     ui_controller_motion(&ctrl, slider.x + slider.w / 2, slider.y + slider.h / 2, 5430, NULL);
     ui_controller_tick(&ctrl, 5450);
@@ -3831,14 +3795,12 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     ui_controller_layout(&ctrl, 1280, 800);
     CHECK(ctrl.scene.lyrics_volume_open == 0.0f && !ctrl.scene.hits[HIT_VOLUME].enabled);
 
-    /* They hide again once the pointer stays idle. */
     for (uint64_t t = 5750; t <= 7900; t += 50) {
         ui_controller_tick(&ctrl, t);
     }
 
     CHECK(ctrl.scene.player_bar_reveal == 0.0f);
 
-    /* Dragging volume keeps the controls visible while the pointer is elsewhere. */
     ui_controller_motion(&ctrl, 640, 300, 7950, NULL);
     ctrl.scene.dragging = HIT_VOLUME;
     ui_controller_motion(&ctrl, 640, 200, 8000, NULL);
@@ -3849,7 +3811,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     CHECK(ctrl.scene.player_bar_reveal == 1.0f);
     ctrl.scene.dragging = HIT_NONE;
 
-    /* Leaving fullscreen immediately restores normal bar. */
     CHECK(ui_controller_key(&ctrl, KEY_ESCAPE, false, 10050));
     ui_controller_layout(&ctrl, 1280, 800);
     CHECK(!ctrl.scene.lyrics_fullscreen && ctrl.scene.player_bar_reveal == 1.0f &&
@@ -3857,7 +3818,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     app_set_lyrics_hide_player_bar(false);
     ui_controller_destroy(&ctrl);
 
-    /* Friend Activity equalizer animation runs only while visible playing friends exist. */
     Scene eq_scene;
     scene_init(&eq_scene);
     View eq_view = view;
@@ -3880,7 +3840,6 @@ static TEST_NOINLINE void test_lyrics_scene(Canvas *canvas) {
     CHECK(!eq_scene.eq_active);
     CHECK(!scene_tick(&eq_scene, eq_scene.last_ms + 64));
 
-    /* Now-playing bars in track rows reuse the friend equalizer and only move while playing. */
     eq_scene.animating = false;
     scene_draw_equalizer(&eq_scene, canvas, 10, 10, 0, false);
     CHECK(!eq_scene.eq_active && !eq_scene.animating);
@@ -4350,7 +4309,6 @@ static TEST_NOINLINE void test_intro_session_restore_and_player_links(void) {
     scene_hover(&controller.scene, HIT_PLAYER_SONG, 2000);
     CHECK(ui_controller_cursor(&controller) == UI_CURSOR_HAND);
 
-    // A like button with no answer yet shows the not-allowed cursor and ignores activation.
     View *shown = controller.snapshot;
     controller.snapshot = view;
     view->playback_like_unknown = true;
@@ -4431,7 +4389,6 @@ static TEST_NOINLINE void test_profile_social_loading_and_revisit(void) {
     copy_utf8(app_state.view.profile.name, sizeof(app_state.view.profile.name), "Listener");
     platform_unlock();
 
-    // Opening a profile starts one social request and one preview request; revisiting does not queue another.
     CHECK(app_profile_social_request("listener"));
     platform_lock();
     CHECK(friends->count == 2);
@@ -4490,7 +4447,6 @@ static TEST_NOINLINE void test_profile_social_loading_and_revisit(void) {
     CHECK(snapshot->profile_social.followers == 24 && snapshot->profile_social.following == 26);
     CHECK(!strcmp(snapshot->profile_social.user, "listener"));
 
-    // A genuine 429 backoff survives switching to another profile and blocks the revisit.
     app_profile_social_failure("friend", "Spotify returned 429");
     CHECK(app_profile_social_backed_off("friend"));
     CHECK(strstr(app_state.view.profile_social.error, "rate limiting") != NULL);
@@ -4675,7 +4631,6 @@ static TEST_NOINLINE void test_profile_people_backoff_retry(void) {
     copy_utf8(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
     platform_unlock();
 
-    // An ordinary open with no active backoff queues a bridge request immediately.
     CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
     platform_lock();
     CHECK(friends->count == 1);
@@ -4714,7 +4669,6 @@ static TEST_NOINLINE void test_profile_people_backoff_retry(void) {
     copy_utf8(app_state.view.profile_people.user, sizeof(app_state.view.profile_people.user), "listener");
     platform_unlock();
 
-    // The 429 backoff shows the stale cached list and queues nothing.
     CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
     platform_lock();
     CHECK(friends->count == 0);
@@ -4723,13 +4677,11 @@ static TEST_NOINLINE void test_profile_people_backoff_retry(void) {
     CHECK(app_state.view.profile_people.retry_ms > now);
     platform_unlock();
 
-    // Reopening during the same backoff still queues nothing.
     CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
     platform_lock();
     CHECK(friends->count == 0);
     platform_unlock();
 
-    // Once the backoff expires an ordinary open queues immediately again.
     platform_lock();
     app_state.view.profile_people.retry_ms = platform_milliseconds();
     platform_unlock();
@@ -4777,7 +4729,6 @@ static TEST_NOINLINE void test_profile_social_previews(void) {
     unsigned people_seq = app_state.profile_people_seq;
     platform_unlock();
 
-    // (a) An empty cache queues one composite preview job without touching the active page.
     CHECK(app_profile_previews_request("listener"));
     CHECK(app_profile_preview_loading(PROFILE_PEOPLE_FOLLOWERS, "listener"));
     CHECK(!app_profile_preview_loading(PROFILE_PEOPLE_FOLLOWERS, "other"));
@@ -4809,7 +4760,6 @@ static TEST_NOINLINE void test_profile_social_previews(void) {
     CHECK(seeded.action == ACTION_PROFILE_PEOPLE && (seeded.value & preview_flag) != 0 &&
           !strcmp(seeded.browse.query, "listener"));
 
-    // (b) Two fresh cache entries queue nothing.
     arm_profile_previews_test(friends);
     uint64_t now = platform_milliseconds();
     platform_lock();
@@ -4834,7 +4784,6 @@ static TEST_NOINLINE void test_profile_social_previews(void) {
     CHECK(friends->count == 0);
     platform_unlock();
 
-    // A cached result completing after Back cannot replace the newly opened profile.
     Job late = {.action = ACTION_PROFILE_PEOPLE,
                 .session = app_state.view.session_revision,
                 .value = app_state.profile_people_seq,
@@ -4846,7 +4795,6 @@ static TEST_NOINLINE void test_profile_social_previews(void) {
     CHECK(app_state.view.list.request.kind == BROWSE_PROFILE_PLAYLISTS);
     CHECK(app_state.view.profile_people.loaded);
 
-    // (c) A fresh kind plus a backed-off kind queues nothing and reports only that kind backed off.
     arm_profile_previews_test(friends);
     ProfilePerson *follower = calloc(1, sizeof(*follower));
     CHECK(follower != NULL);
@@ -4872,7 +4820,6 @@ static TEST_NOINLINE void test_profile_social_previews(void) {
     CHECK(friends->count == 0);
     platform_unlock();
 
-    // (d) The accessor reads bounded rows from either cache entry without a navigation.
     arm_profile_previews_test(friends);
     ProfilePerson *people = calloc(7, sizeof(*people));
     CHECK(people != NULL);
@@ -4905,7 +4852,6 @@ static TEST_NOINLINE void test_profile_social_previews(void) {
     CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "unknown", out, 6) == 0);
     CHECK(app_profile_previews_people(PROFILE_PEOPLE_FOLLOWERS, "listener", out, 0) == 0);
 
-    // A preview trigger never supersedes a queued full list request or invalidates its sequence.
     arm_profile_previews_test(friends);
     CHECK(app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
     CHECK(!app_profile_previews_request("listener"));
@@ -4952,7 +4898,6 @@ static TEST_NOINLINE void test_profile_previews_dedup_and_submit_backoff(void) {
     unsigned capacity = friends->capacity;
     CHECK(app_lane_for(ACTION_PROFILE_PEOPLE) == LANE_FRIENDS);
 
-    // Repeated layout requests for the same profile keep a single queued preview.
     CHECK(app_profile_previews_request("listener"));
     platform_lock();
     CHECK(friends->count == 1);
@@ -4964,7 +4909,6 @@ static TEST_NOINLINE void test_profile_previews_dedup_and_submit_backoff(void) {
     CHECK(friends->count == 1);
     platform_unlock();
 
-    // A newer profile supersedes the older pending preview instead of being dropped.
     CHECK(app_profile_previews_request("other"));
     platform_lock();
     CHECK(friends->count == 1);
@@ -4974,7 +4918,6 @@ static TEST_NOINLINE void test_profile_previews_dedup_and_submit_backoff(void) {
     CHECK(!strcmp(replaced.browse.query, "other"));
     CHECK((replaced.value & ~preview_flag) != (first.value & ~preview_flag));
 
-    // Failed scheduling records a short backoff and blocks repeated layout submissions.
     platform_lock();
     friends->count = 0;
     friends->head = 0;
@@ -5842,7 +5785,6 @@ static void test_song_credits_dialog(void) {
     CHECK(!scene.menu.open);
     CHECK(scene.credits_open);
 
-    // Needs-login state exposes the Continue with Spotify action inside the modal.
     view->credits = (TrackCredits){
         .state = CREDITS_NEEDS_LOGIN,
         .revision = 1,
@@ -5856,7 +5798,6 @@ static void test_song_credits_dialog(void) {
     CHECK(scene.hits[HIT_CREDITS_CLOSE].enabled);
     CHECK(scene.hits[HIT_CREDITS_ACTION].enabled);
 
-    // Compact ready credits size the modal to fit without excess empty space.
     view->credits = (TrackCredits){
         .state = CREDITS_READY,
         .revision = 2,
@@ -5882,7 +5823,6 @@ static void test_song_credits_dialog(void) {
     CHECK(scene.credits_panel.h < 380.0f);
     CHECK(!scene.hits[HIT_CREDITS_SCROLL].enabled);
 
-    // Ready state with many roles scrolls independently and supports clickable credited artists.
     view->credits = (TrackCredits){
         .state = CREDITS_READY,
         .revision = 3,
@@ -5929,11 +5869,9 @@ static void test_song_credits_dialog(void) {
     CHECK(scene.credits_scroll.offset > 0.0f);
     CHECK(scene.main_scroll.offset == main_before);
 
-    // Escape closes the modal.
     CHECK(scene_key(&scene, view, KEY_ESCAPE, false));
     CHECK(!scene.credits_open);
 
-    // Clicking outside the modal closes it too.
     scene_context_press(&scene, view, row.x + 80, row.y + row.h / 2);
     scene_layout(&scene, view, 1280, 640);
     scene_activate(&scene, view, (HitId)(HIT_CTX_FIRST + credits_idx));
@@ -5942,7 +5880,6 @@ static void test_song_credits_dialog(void) {
     scene_press(&scene, view, 4.0f, 4.0f, 100);
     CHECK(!scene.credits_open);
 
-    // Clicking a linked credited artist closes the modal and opens that artist page.
     scene_context_press(&scene, view, row.x + 80, row.y + row.h / 2);
     scene_layout(&scene, view, 1280, 640);
     scene_activate(&scene, view, (HitId)(HIT_CTX_FIRST + credits_idx));
@@ -5953,7 +5890,6 @@ static void test_song_credits_dialog(void) {
     CHECK(!scene.credits_open);
     CHECK(scene.section == BROWSE_ARTIST_ALBUMS);
 
-    // Settings refresh buttons animate while home_refresh_mask is active and settle when done.
     scene.home = false;
     scene.section = BROWSE_SETTINGS;
     view->home_refresh_mask = HOME_CACHE_MIXES;

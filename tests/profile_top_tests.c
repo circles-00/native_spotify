@@ -242,11 +242,9 @@ static void test_top_like_resolution_and_full_page(void) {
     const CatalogItem *liked = app_profile_top_track(0);
     CHECK(liked && liked->liked && !liked->like_unknown);
 
-    // The raw response value is ignored when the core has no like answer for the song yet.
     const CatalogItem *unknown = app_profile_top_track(1);
     CHECK(unknown && !unknown->liked && unknown->like_unknown);
 
-    // Optimistic pending likes and unlikes win until the worker confirms or fails them.
     platform_lock();
     app_state.pending_likes[0] = (PendingLike){.ticket = ++app_state.like_ticket, .liked = false};
     snprintf(app_state.pending_likes[0].id, sizeof(app_state.pending_likes[0].id), "%s", tracks[0].id);
@@ -270,7 +268,6 @@ static void test_top_like_resolution_and_full_page(void) {
     CHECK(snapshot->list.rows[1].liked && !snapshot->list.rows[1].like_unknown);
     CHECK(!app_state.collection[0].liked && app_state.collection[1].liked);
 
-    // Once the pending unlike settles the confirmed like shows again without a refresh flicker.
     platform_lock();
     app_state.pending_likes[0] = (PendingLike){0};
     platform_unlock();
@@ -290,7 +287,6 @@ static void test_top_submit_backoff_and_reset_clears_copies(void) {
     *content = (Worker){.running = true, .jobs = jobs, .capacity = 4};
     app_state.view.authenticated = true;
 
-    // A failed submission clears loading and backs off layout retries instead of hammering the lane.
     platform_lock();
     content->capacity = 0;
     content->count = 0;
@@ -329,7 +325,6 @@ static void test_top_submit_backoff_and_reset_clears_copies(void) {
     app_profile_top_open(BROWSE_TOP_TRACKS);
     CHECK(app_state.view.list.count == 2);
 
-    // Clearing the top state also drops the full-page list copy instead of re-exposing stale rows.
     platform_lock();
     app_profile_top_clear_locked();
     platform_unlock();
@@ -342,7 +337,6 @@ static void test_top_submit_backoff_and_reset_clears_copies(void) {
     CHECK(snapshot->list.count == 0 && snapshot->list.rows_count == 0);
     free(snapshot);
 
-    // A full session reset likewise leaves nothing for the next session to re-expose.
     platform_lock();
     app_profile_top_apply_locked(artists, 2, tracks, 2, platform_milliseconds());
     platform_unlock();

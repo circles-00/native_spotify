@@ -415,8 +415,6 @@ bool app_playlist_update(const char *playlist_id, const char *name, int make_pub
 bool app_playlist_remove(const char *playlist_id);
 bool app_playlist_add_track(const char *playlist_id, const char *track_id);
 bool app_playlist_remove_track(const char *playlist_id, const char *track_id);
-// Drops cached pages and saved songs for a playlist, so the next open fetches it again. For edits
-// made outside the app's playlist jobs, like the Shazam history playlist.
 void app_playlist_invalidate(const char *playlist_id);
 bool app_rec_seed_search(const char *query, SearchFilter filter);
 bool app_rec_seed_open(const RecSeedItem *container);

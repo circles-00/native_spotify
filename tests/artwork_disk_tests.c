@@ -94,7 +94,6 @@ static void test_round_trip_and_collisions(const char *directory) {
 
     check_missing(directory, urls[0]);
 
-    // Every URL in the set keeps its own file, so scrolling does not re-download collisions.
     for (unsigned i = 0; i < ARTWORK_DISK_WAYS; ++i) {
         CHECK(artwork_disk_save(directory, urls[i], payloads[i], sizeof(payloads[i])));
     }
@@ -103,7 +102,6 @@ static void test_round_trip_and_collisions(const char *directory) {
         check_load(directory, urls[i], payloads[i], sizeof(payloads[i]));
     }
 
-    // A fifth URL in a full set replaces the first way, and the others stay cached.
     CHECK(artwork_disk_save(directory, urls[ARTWORK_DISK_WAYS], payloads[ARTWORK_DISK_WAYS],
                             sizeof(payloads[ARTWORK_DISK_WAYS])));
     check_missing(directory, urls[0]);
@@ -129,7 +127,6 @@ static void test_malformed_entry(const char *directory) {
     const unsigned char payload[] = {1, 2, 3, 4};
     CHECK(artwork_disk_save(directory, url, payload, sizeof(payload)));
 
-    // A fresh directory puts the first URL in way 0 of its set.
     char path[PLATFORM_PATH_CAPACITY];
     int length = snprintf(path, sizeof(path), "%s/%03x-0.img", directory, url_set(url));
     CHECK(length > 0 && length < (int)sizeof(path));
@@ -143,7 +140,6 @@ static void test_malformed_entry(const char *directory) {
     free(file);
     check_missing(directory, url);
 
-    // Re-saving repairs the corrupt way instead of spending a second one.
     CHECK(artwork_disk_save(directory, url, payload, sizeof(payload)));
     check_load(directory, url, payload, sizeof(payload));
     char spare[PLATFORM_PATH_CAPACITY];

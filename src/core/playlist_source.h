@@ -3,11 +3,10 @@
 
 #include "api.h"
 
-// NOTE: Where the user's playlist list, their profile's public playlists, a playlist's songs and
-// playlist edits come from. The spclient source (the librespot bridge) answers while the bridge is
-// signed in, so it does not spend the Web API rate limit; otherwise, or when it fails, the public
-// Web API answers. Callers use the playlist_source_* functions and never pick a source themselves.
-// See docs/SPOTIFY_SOURCES.md.
+// NOTE: Where the user's playlist list, their profile's public playlists and a playlist's songs
+// come from. The spclient source (the librespot bridge) answers while the bridge is signed in, so
+// it does not spend the Web API rate limit; otherwise, or when it fails, the public Web API answers.
+// Callers use the playlist_source_* functions and never pick a source themselves.
 
 #define PLAYLIST_SOURCE_COUNT 2
 #define PLAYLIST_SOURCE_LIBRARY_LIMIT 250
@@ -23,7 +22,6 @@ typedef struct {
     // A token that changes whenever the playlist changes; tokens from different sources never match.
     bool (*snapshot)(Spotify *spotify, const char *id, char *out, size_t capacity,
                      char artwork[ARTWORK_URL_CAPACITY]);
-    // Removes one song from a playlist; false when this source could not do it.
     bool (*remove_track)(Spotify *spotify, const char *playlist_id, const char *track_id);
 } PlaylistSource;
 

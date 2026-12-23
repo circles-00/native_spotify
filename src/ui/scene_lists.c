@@ -317,7 +317,6 @@ void scene_layout_main_list(Scene *scene, const View *view) {
                       filter_visible && scene->list_filter[0]);
 
         if (playlist_controls) {
-            // Play, shuffle, then options, evenly spaced.
             scene_set_hit(scene, HIT_PLAYLIST_SHUFFLE, (Rect){x + 56, controls_y + 6, 32, 32}, true);
             scene_set_hit(scene, HIT_PLAYLIST_MORE, (Rect){x + 100, controls_y + 6, 32, 32}, true);
 

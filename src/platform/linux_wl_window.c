@@ -44,8 +44,6 @@ void linux_wl_surface_to_scene(const WlApp *app, float sx, float sy, float *out_
     *out_y = (sy - (float)csd_h) * ratio;
 }
 
-// Main xdg_surface, xdg_toplevel, decoration, activation, frame callback
-
 static void on_main_xdg_surface_configure(void *data, struct xdg_surface *surface, uint32_t serial) {
     WlApp *app = data;
     WlMainWindow *win = &app->main;
@@ -174,8 +172,6 @@ static const struct wl_callback_listener frame_listener = {
     .done = on_frame_done,
 };
 
-// Drawing
-
 static void draw_main(WlApp *app) {
     WlMainWindow *win = &app->main;
 
@@ -271,8 +267,6 @@ static void request_raise(WlApp *app) {
     xdg_activation_token_v1_set_app_id(win->activation_token, "native-spotify");
     xdg_activation_token_v1_commit(win->activation_token);
 }
-
-// Public Wayland entrypoints called by linux_backend.c
 
 void linux_wl_wake(void) {
     if (wl_notifications[1] >= 0) {

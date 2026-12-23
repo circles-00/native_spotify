@@ -803,7 +803,6 @@ static void test_atomic_write(void) {
     char text[64];
     snprintf(path, sizeof(path), "%s/settings.json", directory);
 
-    // A shorter rewrite replaces the whole file and leaves no temporary behind.
     CHECK(platform_write_file(path, "{\"zoom_percent\":125,\"search_radio\":true}"));
     CHECK(platform_write_file(path, "{}"));
     CHECK(platform_read_file(path, text, sizeof(text)) && !strcmp(text, "{}"));
@@ -812,7 +811,6 @@ static void test_atomic_write(void) {
     struct stat info;
     CHECK(stat(path, &info) == 0 && (info.st_mode & 0777) == 0600);
 
-    // A failed write keeps the original file intact.
     CHECK(chmod(directory, 0500) == 0);
     bool denied = !platform_write_file(path, "{\"zoom_percent\":200}");
     CHECK(chmod(directory, 0700) == 0);

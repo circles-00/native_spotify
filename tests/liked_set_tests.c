@@ -32,7 +32,6 @@ static void test_lookup_by_id_and_isrc(void) {
     CHECK(liked_set_has_id(&set, OTHER));
     CHECK(!liked_set_has_id(&set, ALBUM));
 
-    // Another release of the same recording matches by ISRC, in any letter case.
     CHECK(liked_set_has_isrc(&set, "USABC2400001"));
     CHECK(liked_set_has_isrc(&set, "usabc2400001"));
     CHECK(!liked_set_has_isrc(&set, "USABC2400009"));
@@ -79,7 +78,6 @@ static void test_build_sorts_and_drops_duplicates(void) {
     CHECK(strcmp(set.entries[0].id, set.entries[1].id) < 0);
     CHECK(liked_set_has_id(&set, OTHER));
 
-    // A duplicate keeps the ISRC that one of its copies had.
     CHECK(liked_set_has_isrc(&set, "USABC2400003"));
 
     liked_set_free(&set);
@@ -114,7 +112,6 @@ static void test_round_trip_and_rejected_files(void) {
     CHECK(!liked_set_read(&read, "not json"));
     CHECK(!liked_set_read(&read, NULL));
 
-    // An entry that is not a track ID is skipped rather than failing the whole file.
     CHECK(liked_set_read(&read, "{\"version\":1,\"account\":\"a\",\"total\":1,\"full_at\":1,"
                                 "\"items\":[[\"bad\",\"\"],[\"" SINGLE "\",\"\"]]}"));
     CHECK(read.count == 1);

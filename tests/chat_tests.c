@@ -221,7 +221,6 @@ static void test_flow(void) {
     run_queued();
     CHECK(fake.inbox == 1 && snapshot()->count == 3 && snapshot()->inbox_state == CHAT_READY);
 
-    // Opening a chat loads history, marks it read and resolves the shared song.
     app_chat_open(0);
     CHECK(snapshot()->open && snapshot()->history_state == CHAT_LOADING);
     run_queued();
@@ -230,7 +229,6 @@ static void test_flow(void) {
     CHECK(chat->history_count == 2 && fake.seen == 1 && fake.previews == 1);
     CHECK(!strcmp(chat->history[0].share_title, "Song") && !chat->chats[0].unread);
 
-    // Sending shows the message at once and clears it when history confirms delivery.
     CHECK(app_chat_send("  hello  "));
     CHECK(!strcmp(snapshot()->pending, "hello") && snapshot()->sending);
     CHECK(!app_chat_send("again"));
@@ -239,7 +237,6 @@ static void test_flow(void) {
     CHECK(!strcmp(fake.sent, "hello") && !snapshot()->pending[0] && !snapshot()->sending);
     CHECK(snapshot()->history_count == 3 && fake.previews == 1);
 
-    // A failed send restores the draft and reports the reason.
     fake.fail_send = true;
     CHECK(app_chat_send("again"));
     run_queued();
@@ -247,7 +244,6 @@ static void test_flow(void) {
     CHECK(!chat->pending[0] && !strcmp(chat->restore_draft, "again") && chat->restore_revision == 1);
     CHECK(!strcmp(chat->error, "Too many requests. Try again later."));
 
-    // Starting with someone who already has a conversation opens it without asking Spotify.
     fake.fail_send = false;
     app_chat_back();
     run_queued();
@@ -255,7 +251,6 @@ static void test_flow(void) {
     run_queued();
     CHECK(fake.directs == 0 && snapshot()->open && !strcmp(snapshot()->active.id, "chat-a"));
 
-    // A new person goes through Spotify's direct lookup, then loads that conversation.
     app_chat_back();
     run_queued();
     CHECK(!app_chat_start("bad name", "Bad", ""));
@@ -267,7 +262,6 @@ static void test_flow(void) {
     CHECK(chat->open && !strcmp(chat->active.id, "chat-new") && !strcmp(chat->active.name, "New Friend"));
     CHECK(chat->history_state == CHAT_READY);
 
-    // Sharing to a conversation sends the Spotify URI as a share.
     CHECK(!app_chat_share("chat-a", NULL, "Ana", "https://open.spotify.com/track/x"));
     CHECK(app_chat_share("chat-a", NULL, "Ana", "spotify:track:" TRACK_ID));
     CHECK(!app_chat_share("chat-a", NULL, "Ana", "spotify:track:" TRACK_ID));
@@ -275,18 +269,15 @@ static void test_flow(void) {
     CHECK(fake.shared && !strcmp(fake.sent, "spotify:track:" TRACK_ID) && fake.directs == 1);
     CHECK(!strcmp(app_state.view.status, "Shared with Ana"));
 
-    // Sharing with a friend who has no conversation looks them up first.
     CHECK(app_chat_share(NULL, "pal", "Pal", "spotify:album:" TRACK_ID));
     run_queued();
     CHECK(fake.directs == 2 && !strcmp(fake.direct_user, "pal") && !strcmp(fake.sent, "spotify:album:" TRACK_ID));
 
-    // Leaving before history arrives drops the stale result.
     app_chat_open(1);
     app_chat_back();
     run_queued();
     CHECK(!snapshot()->open && snapshot()->history_count == 0 && snapshot()->count == 3);
 
-    // Disconnecting wipes every conversation.
     platform_lock();
     app_chat_clear_locked();
     platform_unlock();

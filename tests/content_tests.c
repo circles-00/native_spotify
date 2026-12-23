@@ -102,27 +102,22 @@ static void test_like_precedence(void) {
     use_account();
     CatalogItem track = {.id = "0123456789abcdefghijkl"};
 
-    // A server answer for one song is used while the liked set is not complete.
     LikeStatus *status = &app_state.like_status[0];
     *status = (LikeStatus){.known = true, .liked = true};
     snprintf(status->id, sizeof(status->id), "%s", track.id);
     CHECK(app_song_liked(track.id, ""));
 
-    // Once the set is complete it answers instead.
     app_state.liked.full_at = 1;
     snprintf(app_state.liked.account, sizeof(app_state.liked.account), "listener");
     CHECK(!app_song_liked(track.id, ""));
 
-    // The user's own like in this app wins over a set built before it.
     app_state.liked_base_ms = 1;
     app_remember_like_locked(track.id, true);
     CHECK(app_song_liked(track.id, ""));
 
-    // A set built after that like wins again.
     app_state.liked_base_ms = platform_milliseconds() + 1;
     CHECK(!app_song_liked(track.id, ""));
 
-    // Before the set is complete, the artist likes scan still counts.
     app_liked_reset_locked();
     memset(app_state.like_status, 0, sizeof(app_state.like_status));
     app_state.likes = &track;
@@ -144,7 +139,6 @@ static void test_other_release_of_liked_song_shows_liked(void) {
     CHECK(app_song_liked(LIKED_ALBUM, LIKED_ISRC));
     CHECK(!app_song_liked(LIKED_ALBUM, ""));
 
-    // A set for another account answers nothing beyond its entries and is not treated as complete.
     snprintf(app_state.view.profile.id, sizeof(app_state.view.profile.id), "someone-else");
     CHECK(!app_liked_ready_locked());
 
@@ -177,7 +171,6 @@ static void test_liked_full_scan_keeps_likes_made_meanwhile(void) {
     CHECK(liked_set_has_id(&app_state.liked, LIKED_PHONE));
     CHECK(liked_set_has_id(&app_state.liked, LIKED_SINGLE));
 
-    // The like made during the scan is not lost when the scanned set replaces the old one.
     CHECK(liked_set_has_id(&app_state.liked, LIKED_ALBUM));
 
     free(text);
@@ -192,7 +185,6 @@ static void test_liked_delta_sync(void) {
     app_state.liked.full_at = 1;
     snprintf(app_state.liked.account, sizeof(app_state.liked.account), "listener");
 
-    // A song liked on another device is picked up from the newest page, stopping at a known song.
     static TrackPage page;
     const char *newest[] = {LIKED_PHONE, LIKED_SINGLE};
     page_of(&page, newest, 2, 2, false);
@@ -206,7 +198,6 @@ static void test_liked_delta_sync(void) {
     free(text);
     text = NULL;
 
-    // A song unliked elsewhere leaves the server total behind the set, which needs a full scan.
     const char *after_unlike[] = {LIKED_PHONE};
     page_of(&page, after_unlike, 1, 1, false);
     app_state.liked_delta_count = app_state.liked.count;
@@ -215,7 +206,6 @@ static void test_liked_delta_sync(void) {
     CHECK(text == NULL);
     CHECK(app_state.liked_offset == 0);
 
-    // Songs the set skips, such as local files, keep the counts apart without forcing a full scan.
     app_state.liked.total = 5;
     app_state.liked_offset = 0;
     app_state.liked_delta_count = app_state.liked.count;
@@ -231,29 +221,24 @@ static void test_unknown_until_answered(void) {
     use_account();
     CatalogItem song = {.kind = ITEM_TRACK, .id = LIKED_PHONE};
 
-    // No set, no check and no click yet: the heart is unknown rather than "not liked".
     app_resolve_song_like_locked(&song, false);
     CHECK(song.like_unknown && !song.liked);
 
-    // Songs in Liked Songs itself are known to be liked.
     app_resolve_song_like_locked(&song, true);
     CHECK(!song.like_unknown && song.liked);
 
-    // A server answer for the song makes it known.
     LikeStatus *status = &app_state.like_status[0];
     *status = (LikeStatus){.known = true, .liked = false};
     snprintf(status->id, sizeof(status->id), "%s", LIKED_PHONE);
     app_resolve_song_like_locked(&song, false);
     CHECK(!song.like_unknown && !song.liked);
 
-    // So does a complete liked set, for every song.
     memset(app_state.like_status, 0, sizeof(app_state.like_status));
     app_state.liked.full_at = 1;
     snprintf(app_state.liked.account, sizeof(app_state.liked.account), "listener");
     app_resolve_song_like_locked(&song, false);
     CHECK(!song.like_unknown && !song.liked);
 
-    // Other kinds of item never have a heart to resolve.
     CatalogItem album = {.kind = ITEM_ALBUM, .id = LIKED_ALBUM};
     app_liked_reset_locked();
     app_resolve_song_like_locked(&album, false);

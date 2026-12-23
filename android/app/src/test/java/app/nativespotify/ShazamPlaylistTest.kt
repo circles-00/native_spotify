@@ -122,14 +122,12 @@ class ShazamPlaylistTest {
         assertEquals(0, add.getInt("position"))
         assertEquals(uri, add.getJSONArray("uris").getString(0))
 
-        // The current items endpoint removes by URI only.
         val remove = JSONObject(shazamPlaylistRemoveBody(uri, 3, "items", "snapshot-123"))
         val item = remove.getJSONArray("items").getJSONObject(0)
         assertEquals(uri, item.getString("uri"))
         assertFalse(item.has("positions"))
         assertEquals("snapshot-123", remove.getString("snapshot_id"))
 
-        // The legacy tracks endpoint is position-aware and needs the snapshot.
         val legacy = JSONObject(shazamPlaylistRemoveBody(uri, 3, "tracks", "snapshot-123"))
         assertTrue(legacy.has("tracks"))
         assertFalse(legacy.has("items"))

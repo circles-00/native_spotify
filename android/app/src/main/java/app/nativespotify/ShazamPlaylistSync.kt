@@ -469,8 +469,6 @@ internal object ShazamPlaylist {
         }
     }
 
-    // The history playlist is also shown in the app's normal playlist views; drop their cached
-    // copy so they fetch the edit made here.
     private fun invalidatePlaylistCache(playlistId: String) {
         runCatching { NativeCore.playlistInvalidate(playlistId) }
             .onFailure { Log.w("Shazam", "Could not invalidate history playlist cache: ${it.message}") }

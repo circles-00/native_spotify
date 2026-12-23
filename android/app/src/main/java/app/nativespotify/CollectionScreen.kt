@@ -196,8 +196,6 @@ internal fun CollectionScreen(
 
     val confirmation = rememberActionConfirmation()
 
-    // Pulling down at the top refreshes the open list. The core bumps the list revision when the
-    // refreshed page arrives, and a short timeout covers a refresh that changes nothing.
     var refreshRevision by remember(list.kind, list.id) { mutableStateOf<Int?>(null) }
     val refreshing = refreshRevision != null && refreshRevision == list.revision
 

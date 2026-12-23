@@ -83,7 +83,6 @@ static void test_ttl_boundaries(void) {
     CHECK(!content_cache_fresh(now - CONTENT_CACHE_TTL_SECONDS, now));
     CHECK(!content_cache_fresh(0, now));
 
-    // A save time ahead of the clock (the clock moved back) is not trusted.
     CHECK(!content_cache_fresh(now + 5, now));
 }
 
@@ -117,23 +116,18 @@ static void test_saved_songs_round_trip(void) {
     CHECK(!strcmp(loaded.items[1].title, "Second") && !loaded.items[1].playable);
     free(loaded.items);
 
-    // Another account never sees this account's saved songs.
     CHECK(!playlist_track_cache_load("someone-else", PLAYLIST_ID, &loaded));
     CHECK(loaded.items == NULL);
 
-    // A playlist that never was saved is a miss, even when it shares nothing with the saved one.
     CHECK(!playlist_track_cache_load("listener", OTHER_ID, &loaded));
 
-    // An edit drops the saved songs.
     playlist_track_cache_forget(PLAYLIST_ID);
     CHECK(!playlist_track_cache_load("listener", PLAYLIST_ID, &loaded));
 
-    // Sign-out drops every saved playlist.
     CHECK(playlist_track_cache_save("listener", PLAYLIST_ID, "sp:abc", 1234, items, 2));
     playlist_track_cache_clear();
     CHECK(!playlist_track_cache_load("listener", PLAYLIST_ID, &loaded));
 
-    // Nothing is saved without an account or a snapshot to check it against later.
     CHECK(!playlist_track_cache_save("", PLAYLIST_ID, "sp:abc", 1234, items, 2));
     CHECK(!playlist_track_cache_save("listener", PLAYLIST_ID, "", 1234, items, 2));
 }
@@ -159,7 +153,6 @@ static void test_playlist_invalidate_drops_caches(void) {
     BrowsePage cached;
     CHECK(browse_cache_get(&app_state.browse_cache, &request, platform_milliseconds(), &cached));
 
-    // An edit made outside the playlist jobs drops every cached copy of that playlist.
     app_playlist_invalidate(PLAYLIST_ID);
 
     uint64_t now = platform_milliseconds();
@@ -169,10 +162,8 @@ static void test_playlist_invalidate_drops_caches(void) {
     PlaylistTrackCache loaded;
     CHECK(!playlist_track_cache_load("listener", PLAYLIST_ID, &loaded));
 
-    // Other playlists keep their cache.
     CHECK(browse_cache_get(&app_state.browse_cache, &other, now, &cached));
 
-    // An empty or missing id is ignored.
     app_playlist_invalidate("");
     app_playlist_invalidate(NULL);
     CHECK(browse_cache_get(&app_state.browse_cache, &other, now, &cached));
@@ -234,12 +225,10 @@ static void test_sources_fall_back_in_order(void) {
     TrackPage page = {0};
     char snapshot[64];
 
-    // The first source answering means the second is never asked.
     first_answers = true;
     CHECK(playlist_sources_tracks_page(sources, 2, &spotify, &request, &page));
     CHECK(page.count == 1 && first_calls == 1 && second_calls == 0);
 
-    // A failing first source hands the call to the next one.
     first_answers = false;
     CHECK(playlist_sources_tracks_page(sources, 2, &spotify, &request, &page));
     CHECK(page.count == 2 && first_calls == 2 && second_calls == 1);
@@ -247,7 +236,6 @@ static void test_sources_fall_back_in_order(void) {
     CHECK(playlist_sources_snapshot(sources, 2, &spotify, PLAYLIST_ID, snapshot, sizeof(snapshot), NULL));
     CHECK(!strcmp(snapshot, "web"));
 
-    // With no source answering, no stale snapshot is left behind.
     CHECK(!playlist_sources_snapshot(sources, 1, &spotify, PLAYLIST_ID, snapshot, sizeof(snapshot), NULL));
     CHECK(snapshot[0] == 0);
 }
@@ -282,8 +270,6 @@ static void test_profile_sources_fall_back_in_order(void) {
     CHECK(playlist_sources_library_page(sources, 2, &spotify, &request, &page));
     CHECK(first_calls == 1 && second_calls == 1 && page.count == 3);
 
-    // A profile listing with an owner query falls back the same way; the spclient source itself
-    // refuses it so the Web API answers.
     snprintf(request.query, sizeof(request.query), "friend");
     first_answers = true;
     CHECK(playlist_sources_library_page(sources, 2, &spotify, &request, &page));
@@ -316,17 +302,14 @@ static void test_remove_falls_back_in_order(void) {
     first_calls = 0;
     second_calls = 0;
 
-    // The first source removing the song means the second is never asked.
     first_answers = true;
     CHECK(playlist_sources_remove_track(sources, 2, &spotify, PLAYLIST_ID, SONG_ID));
     CHECK(first_calls == 1 && second_calls == 0);
 
-    // A failing first source hands the removal to the next one.
     first_answers = false;
     CHECK(playlist_sources_remove_track(sources, 2, &spotify, PLAYLIST_ID, SONG_ID));
     CHECK(first_calls == 2 && second_calls == 1);
 
-    // A source that cannot remove songs is skipped, and no source removing it reports failure.
     const PlaylistSource *mixed[] = {&page_only, &first};
     CHECK(!playlist_sources_remove_track(mixed, 2, &spotify, PLAYLIST_ID, SONG_ID));
     CHECK(first_calls == 3 && second_calls == 1);
@@ -407,22 +390,18 @@ static void test_spclient_profile_page_filters_public_owned(void) {
     CHECK(!strcmp(page.items[2].title, "Third public mine"));
     CHECK(page.offset == 0 && page.limit == BROWSE_PAGE_SIZE);
 
-    // An account name from the bridge wins over the Web API profile ID fallback.
     request.offset = 1;
     CHECK(playlist_spclient_profile_page(items, 5, "listener", &request, &page));
     CHECK(page.total == 3 && page.count == 2 && !page.has_next);
     CHECK(!strcmp(page.items[0].title, "Second public mine"));
 
-    // Without the bridge account, the request owner identifies the profile.
     request = (BrowseRequest){.kind = BROWSE_PROFILE_PLAYLISTS, .owner_id = "listener"};
     CHECK(playlist_spclient_profile_page(items, 5, "", &request, &page));
     CHECK(page.total == 3 && page.count == 3);
 
-    // A different signed-in bridge account cannot answer this profile; the Web API does.
     request = (BrowseRequest){.kind = BROWSE_PROFILE_PLAYLISTS, .owner_id = "friend"};
     CHECK(!playlist_spclient_profile_page(items, 5, "listener", &request, &page));
 
-    // Another user's profile is left to the Web API source.
     request = (BrowseRequest){.kind = BROWSE_PROFILE_PLAYLISTS, .query = "friend"};
     CHECK(!playlist_spclient_profile_page(items, 5, "listener", &request, &page));
     request = (BrowseRequest){.kind = BROWSE_PLAYLISTS};
@@ -446,7 +425,6 @@ static void test_profile_playlist_cache_keeps_each_profile(void) {
     browse_cache_store(&cache, &first, &first_page, 1000);
     browse_cache_store(&cache, &second, &second_page, 1001);
 
-    // Other profile listings are cached per query and ignore the owner id resolved from a header.
     BrowseRequest resolved = first;
     snprintf(resolved.owner_id, sizeof(resolved.owner_id), "friend");
     CHECK(browse_cache_get(&cache, &resolved, 1002, &cached));
@@ -454,7 +432,6 @@ static void test_profile_playlist_cache_keeps_each_profile(void) {
     CHECK(browse_cache_get(&cache, &second, 1002, &cached));
     CHECK(cached.count == 2);
 
-    // Own profile listings keep their own slot.
     BrowseRequest own = {.kind = BROWSE_PROFILE_PLAYLISTS};
     CHECK(!browse_cache_get(&cache, &own, 1002, &cached));
     browse_cache_store(&cache, &own, &first_page, 1003);
@@ -475,7 +452,6 @@ static void test_profile_playlists_survive_web_api_header_failure(void) {
     snprintf(own_cached.owner_id, sizeof(own_cached.owner_id), "listener");
     browse_cache_store(&app_state.browse_cache, &own_cached, &page, platform_milliseconds());
 
-    // The Web API profile header fails offline (no token), but the cached bridge listing opens.
     Job own_job = {.action = ACTION_BROWSE,
                    .browse = own,
                    .session = app_state.view.session_revision,
@@ -508,7 +484,6 @@ static void test_profile_playlists_survive_web_api_header_failure(void) {
     CHECK(!strcmp(app_state.view.list.request.owner_id, "friend"));
     CHECK(!app_state.view.viewed_profile.name[0]);
 
-    // Without a cached listing the failure is still reported, not hidden.
     app_reset_session();
     app_state.view.authenticated = true;
     other_job.session = app_state.view.session_revision;
@@ -829,7 +804,6 @@ static void test_profile_people_window_and_bridge_gate(void) {
     app_reset_session();
     app_state.view.friends.connected = false;
 
-    // The follower/following feature stays off until the spclient bridge is connected.
     CHECK(!app_profile_social_request("listener"));
     CHECK(!app_profile_people_open(PROFILE_PEOPLE_FOLLOWERS, "listener"));
 
@@ -857,7 +831,6 @@ static void test_profile_people_window_and_bridge_gate(void) {
     CHECK(!strcmp(out[0].user, "second") && !strcmp(out[1].user, "third"));
     CHECK(app_profile_people_rows(out, 3, 2) == 0);
 
-    // A cached list reopens without another bridge request while the bridge is connected.
     app_state.view.profile.id[0] = 0;
     snprintf(app_state.view.profile.id, sizeof(app_state.view.profile.id), "listener");
     app_state.view.friends.connected = true;
@@ -869,14 +842,12 @@ static void test_profile_people_window_and_bridge_gate(void) {
     CHECK(app_state.profile_people_items == people);
     CHECK(app_state.view.list.count == 0 && app_state.view.list.total == 0);
 
-    // The people page keeps its rows off the collection list, so snapshots stay in bounds.
     View *snapshot = calloc(1, sizeof(*snapshot));
     CHECK(snapshot != NULL);
     app_snapshot_into(snapshot);
     CHECK(snapshot->profile_people.loaded && snapshot->profile_people.rows_count == 3);
     CHECK(snapshot->list.count == 0);
 
-    // The filter pills narrow the grid without fetching the list again.
     CHECK(app_state.view.profile_people.has_artists && app_state.view.profile_people.has_friends);
     CHECK(app_profile_people_set_filter(PROFILE_PEOPLE_FILTER_ARTISTS));
     app_snapshot_into(snapshot);
@@ -893,7 +864,6 @@ static void test_profile_people_window_and_bridge_gate(void) {
     CHECK(app_profile_people_set_filter(PROFILE_PEOPLE_FILTER_ALL));
     free(snapshot);
 
-    // A list with only friends has no filter pills and stays on All.
     ProfilePerson *friends_only = calloc(1, sizeof(*friends_only));
     CHECK(friends_only != NULL);
     snprintf(friends_only[0].user, sizeof(friends_only[0].user), "onlyfriend");
@@ -924,7 +894,6 @@ static void test_profile_people_window_and_bridge_gate(void) {
     CHECK(app_state.view.profile_social.followers == 24);
     CHECK(app_state.view.profile_social.following == 26);
 
-    // A failed bridge profile lookup records the rate-limit backoff once.
     app_profile_social_failure("friend", "Spotify returned 429");
     CHECK(app_profile_social_backed_off("friend"));
     CHECK(strstr(app_state.view.profile_social.error, "rate limiting"));
@@ -994,7 +963,6 @@ static void test_startup_cache_freshness(void) {
     CHECK(app_startup_cache_fresh_locked(now));
     app_save_startup_cache();
 
-    // A restart shows the whole sidebar and Home from the file, still fresh.
     app_reset_session();
     CHECK(!app_startup_cache_fresh_locked(now));
     app_load_startup_cache_locked();
@@ -1002,16 +970,13 @@ static void test_startup_cache_freshness(void) {
     CHECK(app_state.library_synced_at == now - 60 && app_state.home_synced_at == now - 120);
     CHECK(app_startup_cache_fresh_locked(now));
 
-    // Once the TTL passes, the same cache is shown but counts as stale.
     CHECK(!app_startup_cache_fresh_locked(now + CONTENT_CACHE_TTL_SECONDS));
 
-    // Home that Spotify never confirmed keeps the cache stale.
     sign_in_with_sidebar(2);
     app_state.library_synced_at = now;
     app_state.home_synced_at = 0;
     CHECK(!app_startup_cache_fresh_locked(now));
 
-    // A sidebar still loading more pages is not saved as the whole list.
     app_state.home_synced_at = now;
     app_state.view.playlists.more = true;
     CHECK(!app_startup_cache_fresh_locked(now));

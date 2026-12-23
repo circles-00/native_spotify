@@ -718,7 +718,6 @@ static TEST_NOINLINE void test_other_and_states(void) {
     CHECK(recorded_text_rect(&record, error->profile_top.error) != NULL);
     CHECK(recorded_text_rect(&record, error->profile_social.error) == NULL);
 
-    // An expired retry must not turn a paint or scroll into another request.
     app_state.view.authenticated = true;
     app_state.view.profile_top.retry_ms = 0;
     unsigned revision = app_state.view.profile_top.revision;

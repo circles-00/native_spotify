@@ -645,42 +645,35 @@ static Queue *padded_queue(void) {
 }
 
 static void test_queue_sections(void) {
-    // Connect: one song a person added, then the context once; the rest is padding.
     Queue *queue = padded_queue();
     CHECK(queue_apply_connect(queue, "{\"playing\":\"spotify:track:elastic\",\"next\":["
                                      "{\"uri\":\"spotify:track:halsey\",\"queued\":true},"
                                      "{\"uri\":\"spotify:track:elastic\",\"queued\":false}]}"));
     CHECK(queue->count == 2 && queue->added == 1);
 
-    // A different song playing means the Connect list is about another queue.
     queue = padded_queue();
     CHECK(!queue_apply_connect(queue, "{\"playing\":\"spotify:track:other\",\"next\":[]}"));
     CHECK(queue->count == 6 && queue->added == 0);
 
-    // Without Connect, the repeating tail is dropped.
     queue = padded_queue();
     queue_trim_repeats(queue);
     CHECK(queue->count == 2 && !strcmp(queue->items[1].id, "elastic"));
 
-    // Even when the playing song carries another ID (relinked), the same song shows once.
     queue = padded_queue();
     snprintf(queue->current.id, sizeof(queue->current.id), "relinked");
     queue_trim_repeats(queue);
     CHECK(queue->count == 2);
 
-    // A song someone queued twice stays twice.
     queue = padded_queue();
     queue->added = 5;
     queue_trim_repeats(queue);
     CHECK(queue->count == 6);
 
-    // Only the repeating end is trimmed: one song twice at the end shows once.
     queue = padded_queue();
     snprintf(queue->items[3].id, sizeof(queue->items[3].id), "other");
     queue_trim_repeats(queue);
     CHECK(queue->count == 5 && !strcmp(queue->items[3].id, "other"));
 
-    // A list that does not end in repeats is left alone.
     queue = padded_queue();
     snprintf(queue->items[5].id, sizeof(queue->items[5].id), "last");
     snprintf(queue->items[3].id, sizeof(queue->items[3].id), "other");

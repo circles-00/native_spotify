@@ -82,7 +82,6 @@ static void test_jam_guest_permissions(void) {
     jam.volume_allowed = false;
     CHECK(jam_can_control(&jam, ACTION_NEXT) && jam_can_control(&jam, ACTION_VOLUME));
 
-    // A blocked guest command keeps the shown playback state and explains why.
     app_state.view.authenticated = true;
     app_state.view.jam = (Jam){.active = true, .queue_only = true};
     app_state.view.playback.playing = false;
@@ -261,7 +260,6 @@ static void test_jam_session_parsing(void) {
     CHECK(jam->active && !jam->owner && jam->queue_only && jam->has_link);
     CHECK(jam->volume_available && !jam->volume_allowed && jam->timestamp == 20);
 
-    // An older update for the same session is ignored.
     unsigned revision = jam->revision;
     CHECK(app_jam_apply_locked("{\"id\":\"s1\",\"owner\":true,\"timestamp\":10}", JAM_POLL));
     CHECK(jam->revision == revision && !jam->owner);
@@ -349,7 +347,6 @@ static void test_jam_queue_is_spotifys(void) {
     *spotify = (Queue){.count = 1, .received = 1, .total = 1, .has_current = true};
     copy_utf8(spotify->items[0].id, sizeof(spotify->items[0].id), "guest");
 
-    // Outside a Jam the app shows its own play order.
     static Queue shown;
     app_compose_queue_locked(spotify, &shown, 0);
     CHECK(shown.count == 2 && !strcmp(shown.items[0].id, "000000000000000000min1"));
@@ -401,7 +398,6 @@ static void test_jam_guest_removal(void) {
     app_state.workers[LANE_FRIENDS] = paused;
     platform_unlock();
 
-    // The host cannot be removed, and a list that changed since it was shown is refused.
     CHECK(!app_jam_remove(0, revision));
     CHECK(!app_jam_remove(1, revision + 1));
     CHECK(!app_jam_remove(5, revision));

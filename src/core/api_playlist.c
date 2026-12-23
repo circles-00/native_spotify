@@ -311,7 +311,6 @@ bool spotify_add_playlist_track(Spotify *spotify, const char *playlist_id, const
     return ok;
 }
 
-// The /items endpoint names the removed entries "items"; the legacy /tracks endpoint says "tracks".
 static char *playlist_remove_body(const char *key, const char *track_id) {
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
 

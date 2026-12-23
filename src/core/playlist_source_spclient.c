@@ -324,8 +324,6 @@ static bool spclient_snapshot(Spotify *spotify, const char *id, char *out, size_
     return ok;
 }
 
-// Removes the first copy of a song through spclient. The spclient edit needs the item's position,
-// so the playlist is scanned page by page until the song is found.
 static bool spclient_remove_track(Spotify *spotify, const char *playlist_id, const char *track_id) {
     char uri[64];
     snprintf(uri, sizeof(uri), "spotify:track:%s", track_id);

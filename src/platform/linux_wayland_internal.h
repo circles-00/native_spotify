@@ -232,7 +232,6 @@ typedef struct WlApp {
     LinuxCanvas backend;
 } WlApp;
 
-// SHM, scaling, and icon helpers (linux_wl_shm.c)
 int linux_wl_physical_dimension(int logical, unsigned scale_120);
 float linux_wl_display_scale(unsigned fractional_120, int int_scale);
 WlShmSlot *linux_wl_shm_acquire(struct wl_shm *shm, WlShmPool *pool, int width, int height, uint32_t format);
@@ -247,11 +246,9 @@ void linux_wl_scale_commit_surface(WlApp *app, WlScaleState *state, bool opaque)
 void linux_wl_set_toplevel_icon(WlApp *app);
 void linux_wl_destroy_toplevel_icon(WlApp *app);
 
-// Registry and output tracking (linux_wl_registry.c)
 void linux_wl_registry_init(WlApp *app);
 void linux_wl_registry_destroy(WlApp *app);
 
-// Clipboard (linux_wl_clipboard.c)
 void linux_wl_data_device_init(WlApp *app);
 void linux_wl_clipboard_destroy(WlApp *app);
 void linux_wl_copy_text(WlApp *app, const char *utf8);
@@ -259,20 +256,17 @@ void linux_wl_request_paste(WlApp *app, bool engine_key);
 void linux_wl_handle_paste_fd(WlApp *app);
 void linux_wl_check_paste_timeout(WlApp *app, uint64_t now);
 
-// Pointer and cursors (linux_wl_pointer.c)
 void linux_wl_pointer_attach(WlApp *app);
 void linux_wl_pointer_detach(WlApp *app);
 void linux_wl_pointer_destroy(WlApp *app);
 void linux_wl_apply_cursor(WlApp *app, WlCursorKind kind);
 void linux_wl_sync_main_cursor(WlApp *app);
 
-// Keyboard and seat (linux_wl_keyboard.c)
 bool linux_wl_ctrl_active(const WlApp *app);
 void linux_wl_seat_bind(WlApp *app, struct wl_seat *seat, uint32_t version);
 void linux_wl_input_destroy(WlApp *app);
 void linux_wl_handle_repeat_timer(WlApp *app);
 
-// Client-side decorations fallback (linux_wl_csd.c)
 int linux_wl_csd_height(const WlApp *app);
 WlCsdHit linux_wl_csd_hit_test(int width, int height, bool maximized, float x, float y);
 WlCursorKind linux_wl_csd_cursor(WlCsdHit hit);
@@ -283,7 +277,6 @@ bool linux_wl_csd_press(WlApp *app, float x, float y, uint32_t serial);
 bool linux_wl_csd_release(WlApp *app, float x, float y);
 void linux_wl_csd_leave(WlApp *app);
 
-// Mini player on Wayland (linux_wl_mini.c)
 void linux_wl_mini_open(WlApp *app);
 void linux_wl_mini_close(WlApp *app);
 void linux_wl_mini_draw(WlApp *app);
@@ -294,7 +287,6 @@ void linux_wl_mini_pointer_scroll(WlApp *app, int direction);
 void linux_wl_mini_key(WlApp *app, uint32_t keycode, xkb_keysym_t sym, bool shift, bool pressed);
 void linux_wl_mini_focus_out(WlApp *app);
 
-// Main window coordinate helpers (linux_wl_window.c)
 float linux_wl_view_scale(const WlApp *app);
 void linux_wl_surface_to_scene(const WlApp *app, float sx, float sy, float *out_x, float *out_y);
 

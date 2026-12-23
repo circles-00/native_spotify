@@ -97,7 +97,6 @@ static void test_scrolled_away_covers_stay_cached(void) {
     store.frame = 1;
     const unsigned playlist = 300;
 
-    // NOTE: Each frame shows a window of 30 rows, like a scrolling track list.
     for (unsigned first = 0; first + 30 <= playlist; first += 10) {
         ++store.frame;
 
@@ -116,7 +115,6 @@ static void test_scrolled_away_covers_stay_cached(void) {
         }
     }
 
-    // NOTE: The covers nearest the bottom stay cached; the ones furthest back were replaced first.
     ++store.frame;
     unsigned cached = 0;
 
@@ -137,7 +135,6 @@ static void test_scrolled_away_covers_stay_cached(void) {
 
     CHECK(cached == ARTWORK_CACHE_LIMIT);
 
-    // NOTE: Scrolling back over the cached rows finds every cover without another download.
     for (unsigned i = playlist - 30; i < playlist; ++i) {
         char url[128];
         cover_url(url, sizeof(url), "row", i);
@@ -169,7 +166,6 @@ static void test_budget_drops_pixels_before_files(void) {
 
     CHECK(count > 10);
 
-    // NOTE: A new frame leaves the old covers off screen; one more tile must not grow the total.
     ++store.frame;
     CHECK(artwork_store_reserve(&store, tile));
     CHECK(artwork_store_bytes(&store) + tile <= ARTWORK_MEMORY_LIMIT);
