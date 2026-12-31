@@ -149,6 +149,7 @@ static void raster_image_bilinear(const RasterSurface *surface, const Image *ima
                                   int bottom) {
     float inv_x = (float)image->width / rw;
     float inv_y = (float)image->height / rh;
+    bool simple = surface->round_clip_depth == 0;
 
     for (int y = top; y < bottom; ++y) {
         float py = (float)y + 0.5f;
@@ -163,7 +164,8 @@ static void raster_image_bilinear(const RasterSurface *surface, const Image *ima
 
         for (int x = left; x < right; ++x) {
             float px = (float)x + 0.5f;
-            float cov = raster_masked_coverage(surface, frame, px, py);
+            bool full = simple && raster_shape_full(frame, px, py);
+            float cov = full ? 1.0f : raster_masked_coverage(surface, frame, px, py);
 
             if (cov <= 0.0f) {
                 continue;
@@ -377,8 +379,8 @@ void canvas_raster_image(const RasterSurface *surface, const Image *image, Rect 
         return;
     }
 
-    bool area_x = rw < (float)image->width;
-    bool area_y = rh < (float)image->height;
+    bool area_x = rw * 2.0f < (float)image->width;
+    bool area_y = rh * 2.0f < (float)image->height;
 
     if (!area_x && !area_y) {
         raster_image_bilinear(surface, image, &frame, rx, ry, rw, rh, left, top, right, bottom);
@@ -387,6 +389,7 @@ void canvas_raster_image(const RasterSurface *surface, const Image *image, Rect 
 
     float inv_x = (float)image->width / rw;
     float inv_y = (float)image->height / rh;
+    bool simple = surface->round_clip_depth == 0;
 
     for (int y = top; y < bottom; ++y) {
         float py = (float)y + 0.5f;
@@ -394,7 +397,8 @@ void canvas_raster_image(const RasterSurface *surface, const Image *image, Rect 
 
         for (int x = left; x < right; ++x) {
             float px = (float)x + 0.5f;
-            float cov = raster_masked_coverage(surface, &frame, px, py);
+            bool full = simple && raster_shape_full(&frame, px, py);
+            float cov = full ? 1.0f : raster_masked_coverage(surface, &frame, px, py);
 
             if (cov <= 0.0f) {
                 continue;

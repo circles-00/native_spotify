@@ -31,6 +31,8 @@ typedef struct {
     float pointer_x;
     float pointer_y;
     int zoom_percent;
+    unsigned refresh_hz;
+    uint64_t frame_interval_ns;
 } UiController;
 
 void ui_controller_init(UiController *controller, uint64_t now);
@@ -50,6 +52,8 @@ bool ui_controller_press(UiController *controller, float x, float y, uint64_t no
 void ui_controller_release(UiController *controller, float x, float y, uint64_t now);
 void ui_controller_context_press(UiController *controller, float x, float y);
 bool ui_controller_zoom(UiController *controller, int direction);
+void ui_controller_set_refresh_rate(UiController *controller, unsigned refresh_hz);
+uint64_t ui_controller_frame_interval_ns(const UiController *controller);
 int ui_controller_zoom_percent(const UiController *controller);
 UiShortcutResult ui_controller_shortcut(UiController *controller, char key, bool ctrl);
 bool ui_controller_copy(UiController *controller, char *out, size_t capacity, bool cut);

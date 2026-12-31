@@ -13,7 +13,7 @@
 #define SETTINGS_ROW_GAP 10.0f
 #define SETTINGS_BOTTOM_PADDING 40.0f
 
-typedef enum { ROW_SECTION, ROW_TOGGLE, ROW_ACTION, ROW_CHOICE } RowKind;
+typedef enum { ROW_SECTION, ROW_TOGGLE, ROW_ACTION, ROW_CHOICE, ROW_FRAME_RATE } RowKind;
 
 typedef struct {
     RowKind kind;
@@ -36,6 +36,7 @@ static float row_height(RowKind kind) {
     case ROW_TOGGLE:
         return 88.0f;
     case ROW_CHOICE:
+    case ROW_FRAME_RATE:
         return 112.0f;
     case ROW_ACTION:
     default:
@@ -54,6 +55,9 @@ static unsigned add_row(SettingsRow *rows, unsigned count, RowKind kind, HitId i
 
 static unsigned settings_rows(SettingsRow *rows) {
     unsigned count = 0;
+
+    count = add_row(rows, count, ROW_SECTION, HIT_NONE, "Appearance");
+    count = add_row(rows, count, ROW_FRAME_RATE, HIT_NONE, NULL);
 
     count = add_row(rows, count, ROW_SECTION, HIT_NONE, "Playback");
     count = add_row(rows, count, ROW_TOGGLE, HIT_SETTING_SEARCH_RADIO, NULL);
@@ -127,6 +131,17 @@ static Rect choice_segment(Rect card, unsigned index) {
     return (Rect){card.x + 20.0f + segment * (float)index, card.y + card.h - 48.0f, segment, 32.0f};
 }
 
+static Rect frame_rate_segment(Rect card, unsigned index) {
+    float width = card.w - 40.0f;
+
+    if (width > 420.0f) {
+        width = 420.0f;
+    }
+
+    float segment = width / 2.0f;
+    return (Rect){card.x + 20.0f + segment * (float)index, card.y + card.h - 48.0f, segment, 32.0f};
+}
+
 static bool spotify_source_ready(const View *view) {
     return friends_available() && view->friends.connected;
 }
@@ -156,6 +171,11 @@ void settings_scene_layout(Scene *scene, const View *view) {
                 scene->hits[HIT_SETTING_SOURCE_AUTO + option] =
                     (Hit){choice_segment(card, option), visible && usable};
             }
+        } else if (row->kind == ROW_FRAME_RATE) {
+            scene->hits[HIT_SETTING_FRAME_RATE_SMOOTH] =
+                (Hit){frame_rate_segment(card, 0), visible};
+            scene->hits[HIT_SETTING_FRAME_RATE_LOW_POWER] =
+                (Hit){frame_rate_segment(card, 1), visible};
         }
     }
 }
@@ -242,6 +262,34 @@ static void draw_choice(const Scene *scene, const View *view, Canvas *canvas, co
         canvas->box(canvas->context, pill, pill.h * 0.5f, fill);
         canvas->text(canvas->context, source_labels[option], pill, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
                      text);
+    }
+}
+
+static void draw_frame_rate(const Scene *scene, const View *view, Canvas *canvas, const SettingsRow *row) {
+    Rect card = row_rect(scene, row);
+    float width = text_width(card, 40);
+    bool low_power = view->settings.frame_rate_mode == FRAME_RATE_LOW_POWER;
+
+    draw_card(scene, canvas, card, HIT_NONE);
+    label(canvas, "Frame rate", (Rect){card.x + 20, card.y + 16, width, 22}, 14, true, DARK_TEXT);
+    label(canvas,
+          low_power ? "Caps rendering near 60 fps to save battery."
+                    : "Matches your display refresh rate, up to 165 fps.",
+          (Rect){card.x + 20, card.y + 40, width, 18}, 12, false, DARK_MUTED);
+
+    static const char *const labels[2] = {"Smooth", "60 fps (low power)"};
+    const HitId ids[2] = {HIT_SETTING_FRAME_RATE_SMOOTH, HIT_SETTING_FRAME_RATE_LOW_POWER};
+
+    for (unsigned option = 0; option < 2; ++option) {
+        Rect segment = scene->hits[ids[option]].rect;
+        bool selected = (view->settings.frame_rate_mode == FRAME_RATE_LOW_POWER) == (option == 1);
+        float hover = scene->hover[ids[option]];
+        Rect pill = {segment.x + 2, segment.y, segment.w - 4, segment.h};
+        Color fill = selected ? color_mix(DARK_ACCENT, DARK_ACCENT_HOVER, hover)
+                              : color_mix(DARK_CONTROL, DARK_CONTROL_HOVER, hover);
+        canvas->box(canvas->context, pill, pill.h * 0.5f, fill);
+        canvas->text(canvas->context, labels[option], pill, 12, TEXT_BOLD | TEXT_CENTER | TEXT_VCENTER,
+                     selected ? DARK_BODY : DARK_TEXT);
     }
 }
 
@@ -376,6 +424,9 @@ void settings_scene_draw(Scene *scene, const View *view, Canvas *canvas) {
             break;
         case ROW_CHOICE:
             draw_choice(scene, view, canvas, row);
+            break;
+        case ROW_FRAME_RATE:
+            draw_frame_rate(scene, view, canvas, row);
             break;
         case ROW_ACTION:
             draw_action(scene, view, canvas, row);

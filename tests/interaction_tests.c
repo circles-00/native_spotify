@@ -14,6 +14,7 @@
 #include "ui/canvas_raster.h"
 #include "ui/controller.h"
 #include "ui/dark_palette.h"
+#include "ui/frame_pacing.h"
 #include "ui/scene.h"
 #include "ui/scene_draw_internal.h"
 #include "ui/scene_internal.h"
@@ -4071,6 +4072,23 @@ static TEST_NOINLINE void test_playlist_sorting_and_settings(void) {
     app_snapshot_into(view);
     CHECK(view->settings.rec_provider == 0);
 
+    CHECK(view->settings.frame_rate_mode == FRAME_RATE_SMOOTH);
+    Rect smooth = scene.hits[HIT_SETTING_FRAME_RATE_SMOOTH].rect;
+    Rect low_power = scene.hits[HIT_SETTING_FRAME_RATE_LOW_POWER].rect;
+    CHECK(scene.hits[HIT_SETTING_FRAME_RATE_SMOOTH].enabled &&
+          scene.hits[HIT_SETTING_FRAME_RATE_LOW_POWER].enabled && smooth.x < low_power.x);
+    CHECK(scene_hit(&scene, low_power.x + low_power.w * 0.5f, low_power.y + low_power.h * 0.5f) ==
+          HIT_SETTING_FRAME_RATE_LOW_POWER);
+    scene_activate(&scene, view, HIT_SETTING_FRAME_RATE_LOW_POWER);
+    app_snapshot_into(view);
+    CHECK(view->settings.frame_rate_mode == FRAME_RATE_LOW_POWER);
+    app_initialize();
+    app_snapshot_into(view);
+    CHECK(view->settings.frame_rate_mode == FRAME_RATE_LOW_POWER);
+    CHECK(app_set_frame_rate_mode(FRAME_RATE_SMOOTH) && !app_set_frame_rate_mode(7));
+    app_snapshot_into(view);
+    CHECK(view->settings.frame_rate_mode == FRAME_RATE_SMOOTH);
+
     CatalogItem p1 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij01", .title = "Playlist One"};
     CatalogItem p2 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij02", .title = "Playlist Two"};
     CatalogItem p3 = {.kind = ITEM_PLAYLIST, .id = "0123456789abcdefghij03", .title = "Playlist Three"};
@@ -5915,6 +5933,43 @@ static void test_song_credits_dialog(void) {
     free(view);
 }
 
+static TEST_NOINLINE void test_frame_pacing(void) {
+    CHECK(frame_pacing_rate(60, FRAME_RATE_SMOOTH) == 60);
+    CHECK(frame_pacing_rate(120, FRAME_RATE_SMOOTH) == 120);
+    CHECK(frame_pacing_rate(144, FRAME_RATE_SMOOTH) == 144);
+    CHECK(frame_pacing_rate(165, FRAME_RATE_SMOOTH) == 165);
+    CHECK(frame_pacing_rate(240, FRAME_RATE_SMOOTH) == 120);
+    CHECK(frame_pacing_rate(320, FRAME_RATE_SMOOTH) == 160);
+    CHECK(frame_pacing_rate(360, FRAME_RATE_SMOOTH) == 120);
+
+    CHECK(frame_pacing_rate(60, FRAME_RATE_LOW_POWER) == 60);
+    CHECK(frame_pacing_rate(120, FRAME_RATE_LOW_POWER) == 60);
+    CHECK(frame_pacing_rate(144, FRAME_RATE_LOW_POWER) == 48);
+    CHECK(frame_pacing_rate(165, FRAME_RATE_LOW_POWER) == 55);
+    CHECK(frame_pacing_rate(240, FRAME_RATE_LOW_POWER) == 60);
+    CHECK(frame_pacing_rate(320, FRAME_RATE_LOW_POWER) == 53);
+    CHECK(frame_pacing_rate(360, FRAME_RATE_LOW_POWER) == 60);
+    CHECK(frame_pacing_rate(0, FRAME_RATE_SMOOTH) == 60);
+    CHECK(frame_pacing_rate(10000, FRAME_RATE_SMOOTH) == 60);
+    CHECK(frame_pacing_period_ns(60, FRAME_RATE_SMOOTH) == 16666667);
+    CHECK(frame_pacing_period_ns(144, FRAME_RATE_SMOOTH) == 6944444);
+    CHECK(frame_pacing_period_ns(240, FRAME_RATE_SMOOTH) == 8333333);
+
+    UiController controller = {0};
+    ui_controller_init(&controller, 1000);
+    CHECK(controller.refresh_hz == 60);
+    ui_controller_set_refresh_rate(&controller, 144);
+    CHECK(controller.refresh_hz == 144);
+    CHECK(ui_controller_frame_interval_ns(&controller) == frame_pacing_period_ns(144, app_frame_rate_mode()));
+    app_set_frame_rate_mode(FRAME_RATE_LOW_POWER);
+    ui_controller_set_refresh_rate(&controller, 144);
+    CHECK(ui_controller_frame_interval_ns(&controller) == frame_pacing_period_ns(144, FRAME_RATE_LOW_POWER));
+    app_set_frame_rate_mode(FRAME_RATE_SMOOTH);
+    ui_controller_set_refresh_rate(&controller, 144);
+    CHECK(ui_controller_frame_interval_ns(&controller) == frame_pacing_period_ns(144, FRAME_RATE_SMOOTH));
+    ui_controller_destroy(&controller);
+}
+
 int main(void) {
     CHECK(test_storage_init());
 
@@ -5968,6 +6023,7 @@ int main(void) {
     test_recent_search_popup();
     test_wheel_settings();
     test_view_zoom();
+    test_frame_pacing();
     test_artist_likes();
     test_optimistic_likes();
     test_playlist_add_feedback();

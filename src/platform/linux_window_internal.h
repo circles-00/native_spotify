@@ -20,6 +20,8 @@ typedef struct {
     bool lyrics_fullscreen;
     bool space_down;
     int width, height;
+    unsigned refresh_hz;
+    int xrandr_event_base;
     float display_scale;
     char clipboard_text[SEARCH_CAPACITY];
     size_t clipboard_size;

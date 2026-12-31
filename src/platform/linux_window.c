@@ -1,9 +1,10 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "linux_backend_internal.h"
 #include "linux_window_internal.h"
 #include "app.h"
 #include "app_name.h"
 #include "linux_media.h"
+#include "platform.h"
 #include "ui.h"
 
 #include <X11/XKBlib.h>
@@ -11,6 +12,7 @@
 #include <X11/Xresource.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
+#include <X11/extensions/Xrandr.h>
 #include <X11/keysym.h>
 #include <cairo/cairo-xlib.h>
 #include <errno.h>
@@ -19,6 +21,7 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 static int notifications[2] = {-1, -1};
@@ -67,6 +70,79 @@ static float read_display_scale(Display *display) {
 float linux_view_scale(const NativeWindow *window) {
     return scene_view_scale((float)window->width, (float)window->height, window->display_scale,
                             ui_controller_zoom_percent(&window->controller));
+}
+
+static unsigned mode_refresh_hz(const XRRScreenResources *resources, RRMode id) {
+    if (!resources) {
+        return 60;
+    }
+
+    for (int i = 0; i < resources->nmode; ++i) {
+        const XRRModeInfo *mode = &resources->modes[i];
+
+        if (mode->id != id || !mode->hTotal || !mode->vTotal) {
+            continue;
+        }
+
+        double hz = (double)mode->dotClock / ((double)mode->hTotal * (double)mode->vTotal);
+        unsigned rounded = (unsigned)(hz + 0.5);
+
+        if (rounded >= 24 && rounded <= 1000) {
+            return rounded;
+        }
+    }
+
+    return 60;
+}
+
+static unsigned read_x11_refresh_hz(NativeWindow *window) {
+    Window root = RootWindow(window->display, DefaultScreen(window->display));
+    XRRScreenResources *resources = XRRGetScreenResourcesCurrent(window->display, root);
+
+    if (!resources) {
+        return 60;
+    }
+
+    int wx = 0;
+    int wy = 0;
+    Window child = None;
+    XTranslateCoordinates(window->display, window->handle, root, 0, 0, &wx, &wy, &child);
+    long cx = (long)wx + window->width / 2;
+    long cy = (long)wy + window->height / 2;
+    unsigned chosen = 0;
+    unsigned fallback = 60;
+
+    for (int i = 0; i < resources->ncrtc; ++i) {
+        XRRCrtcInfo *crtc = XRRGetCrtcInfo(window->display, resources, resources->crtcs[i]);
+
+        if (!crtc) {
+            continue;
+        }
+
+        if (crtc->mode != None) {
+            unsigned hz = mode_refresh_hz(resources, crtc->mode);
+            fallback = hz;
+
+            if (cx >= crtc->x && cx < crtc->x + (long)crtc->width && cy >= crtc->y &&
+                cy < crtc->y + (long)crtc->height) {
+                chosen = hz;
+            }
+        }
+
+        XRRFreeCrtcInfo(crtc);
+    }
+
+    XRRFreeScreenResources(resources);
+    return chosen ? chosen : fallback;
+}
+
+static void update_x11_refresh(NativeWindow *window) {
+    unsigned hz = read_x11_refresh_hz(window);
+
+    if (window->refresh_hz != hz || window->controller.refresh_hz != hz) {
+        window->refresh_hz = hz;
+        ui_controller_set_refresh_rate(&window->controller, hz);
+    }
 }
 
 static void draw(NativeWindow *window) {
@@ -222,6 +298,15 @@ int linux_x11_run(bool smoke_test) {
 
     XkbSetDetectableAutoRepeat(window->display, True, NULL);
 
+    int xrandr_error = 0;
+
+    if (XRRQueryExtension(window->display, &window->xrandr_event_base, &xrandr_error)) {
+        XRRSelectInput(window->display, RootWindow(window->display, screen),
+                       RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask);
+    }
+
+    update_x11_refresh(window);
+
     window->clipboard = XInternAtom(window->display, "CLIPBOARD", False);
     window->utf8 = XInternAtom(window->display, "UTF8_STRING", False);
     window->targets = XInternAtom(window->display, "TARGETS", False);
@@ -257,6 +342,7 @@ int linux_x11_run(bool smoke_test) {
     }
 
     bool running = !smoke_test;
+    uint64_t next_frame_ns = 0;
 
     while (running) {
         bool dirty = false;
@@ -265,6 +351,20 @@ int linux_x11_run(bool smoke_test) {
         while (XPending(window->display)) {
             XEvent event;
             XNextEvent(window->display, &event);
+
+            if (window->xrandr_event_base && event.type == window->xrandr_event_base + RRScreenChangeNotify) {
+                XRRUpdateConfiguration(&event);
+                update_x11_refresh(window);
+                dirty = true;
+                continue;
+            }
+
+            if (window->xrandr_event_base && event.type == window->xrandr_event_base + RRNotify &&
+                ((XRRNotifyEvent *)&event)->subtype == RRNotify_CrtcChange) {
+                update_x11_refresh(window);
+                dirty = true;
+                continue;
+            }
 
             if (window->mini_handle && event.xany.window == window->mini_handle) {
                 if (linux_mini_event(window, &event, &mini_dirty)) {
@@ -293,6 +393,7 @@ int linux_x11_run(bool smoke_test) {
                 window->width = event.xconfigure.width;
                 window->height = event.xconfigure.height;
                 cairo_xlib_surface_set_size(window->surface, window->width, window->height);
+                update_x11_refresh(window);
                 dirty = true;
                 break;
             case ClientMessage:
@@ -437,17 +538,53 @@ int linux_x11_run(bool smoke_test) {
             mini_dirty = true;
         }
 
-        if (window->controller.scene.animating) {
-            ui_controller_tick(&window->controller, linux_milliseconds());
-            dirty = true;
+        uint64_t now_ns = platform_nanoseconds();
+        bool animating = window->controller.scene.animating;
 
-            if (ui_controller_cursor(&window->controller) != window->applied_cursor) {
-                linux_apply_cursor(window);
+        if (!animating) {
+            next_frame_ns = 0;
+        }
+
+        bool ticked = false;
+
+        if (animating) {
+            if (next_frame_ns == 0) {
+                next_frame_ns = now_ns;
+            }
+
+            if (now_ns >= next_frame_ns) {
+                ui_controller_tick(&window->controller, linux_milliseconds());
+                dirty = true;
+                ticked = true;
+
+                if (ui_controller_cursor(&window->controller) != window->applied_cursor) {
+                    linux_apply_cursor(window);
+                }
             }
         }
 
-        if (dirty) {
+        animating = window->controller.scene.animating;
+
+        if (dirty && (!animating || ticked)) {
+            uint64_t frame_start = platform_nanoseconds();
             draw(window);
+
+            uint64_t period = ui_controller_frame_interval_ns(&window->controller);
+
+            if (period == 0) {
+                period = 16666667;
+            }
+
+            if (window->controller.scene.animating) {
+                uint64_t base = next_frame_ns ? next_frame_ns : frame_start;
+                next_frame_ns = base + period;
+
+                if (next_frame_ns <= frame_start) {
+                    next_frame_ns = frame_start + period;
+                }
+            } else {
+                next_frame_ns = 0;
+            }
         }
 
         if (mini_dirty && window->mini_handle) {
@@ -465,9 +602,27 @@ int linux_x11_run(bool smoke_test) {
 
         struct pollfd descriptors[] = {{ConnectionNumber(window->display), POLLIN, 0},
                                        {notifications[0], POLLIN, 0}};
+        struct timespec timeout = {0};
+        const struct timespec *timeout_ptr = NULL;
 
-        if (poll(descriptors, 2, window->controller.scene.animating ? 16 : sync_timeout) < 0 &&
-            errno != EINTR) {
+        if (window->controller.scene.animating) {
+            uint64_t wait_now = platform_nanoseconds();
+            uint64_t wait_ns = next_frame_ns > wait_now ? next_frame_ns - wait_now : 0;
+
+            if (sync_timeout >= 0 && wait_ns > (uint64_t)sync_timeout * 1000000ULL) {
+                wait_ns = (uint64_t)sync_timeout * 1000000ULL;
+            }
+
+            timeout.tv_sec = (time_t)(wait_ns / 1000000000ULL);
+            timeout.tv_nsec = (long)(wait_ns % 1000000000ULL);
+            timeout_ptr = &timeout;
+        } else if (sync_timeout >= 0) {
+            timeout.tv_sec = sync_timeout / 1000;
+            timeout.tv_nsec = (long)(sync_timeout % 1000) * 1000000L;
+            timeout_ptr = &timeout;
+        }
+
+        if (ppoll(descriptors, 2, timeout_ptr, NULL) < 0 && errno != EINTR) {
             break;
         }
     }

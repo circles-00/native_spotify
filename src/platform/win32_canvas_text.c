@@ -4,6 +4,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 #define TEXT_BATCH_LIMIT 512
@@ -21,6 +22,48 @@ struct WindowsTextBatch {
     WindowsText entries[TEXT_BATCH_LIMIT];
     unsigned count;
 };
+
+#define GLYPH_CACHE_SIZE 512
+
+typedef struct {
+    HFONT font;
+    wchar_t ch;
+    GLYPHMETRICS metrics;
+    bool valid;
+} GlyphCacheEntry;
+
+static GlyphCacheEntry glyph_cache[GLYPH_CACHE_SIZE];
+
+static bool cached_glyph(HDC paint, HFONT font, wchar_t ch, GLYPHMETRICS *metrics) {
+    unsigned slot = (unsigned)((((uintptr_t)font >> 6) ^ ((unsigned)ch * 2654435761u)) %
+                               GLYPH_CACHE_SIZE);
+
+    for (unsigned probe = 0; probe < GLYPH_CACHE_SIZE; ++probe) {
+        GlyphCacheEntry *entry = &glyph_cache[(slot + probe) % GLYPH_CACHE_SIZE];
+
+        if (!entry->valid) {
+            MAT2 transform = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+
+            if (GetGlyphOutlineW(paint, ch, GGO_METRICS, metrics, 0, NULL, &transform) == GDI_ERROR) {
+                return false;
+            }
+
+            entry->font = font;
+            entry->ch = ch;
+            entry->metrics = *metrics;
+            entry->valid = true;
+            return true;
+        }
+
+        if (entry->font == font && entry->ch == ch) {
+            *metrics = entry->metrics;
+            return true;
+        }
+    }
+
+    MAT2 transform = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    return GetGlyphOutlineW(paint, ch, GGO_METRICS, metrics, 0, NULL, &transform) != GDI_ERROR;
+}
 
 static HRGN create_round_clip_region(Rect rect, float radius, float scale) {
     if (rect.w <= 0.0f || rect.h <= 0.0f) {
@@ -110,6 +153,8 @@ void win32_occlude_text(WindowsCanvas *backend, Rect rect, float radius) {
 }
 
 void win32_clear_fonts(WindowsCanvas *backend) {
+    memset(glyph_cache, 0, sizeof(glyph_cache));
+
     for (unsigned i = 0; i < ARRAYSIZE(backend->fonts); ++i) {
         for (unsigned weight = 0; weight < ARRAYSIZE(backend->fonts[i]); ++weight) {
             if (backend->fonts[i][weight]) {
@@ -133,14 +178,13 @@ static HFONT canvas_font(WindowsCanvas *backend, float size, bool bold) {
     if (!backend->fonts[slot][weight]) {
         backend->fonts[slot][weight] = CreateFontW(
             -pixel(backend, size), 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-            OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS,
-            backend->native_text ? CLEARTYPE_QUALITY : ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Inter");
+            OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Inter");
     }
 
     return backend->fonts[slot][weight];
 }
 
-static void center_text(HDC paint, const wchar_t *text, RECT *area, bool horizontal) {
+static void center_text(HDC paint, HFONT font, const wchar_t *text, RECT *area, bool horizontal) {
     TEXTMETRICW metrics;
     GetTextMetricsW(paint, &metrics);
     int top = INT_MAX;
@@ -148,12 +192,11 @@ static void center_text(HDC paint, const wchar_t *text, RECT *area, bool horizon
     int left = INT_MAX;
     int right = INT_MIN;
     int advance = 0;
-    MAT2 transform = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
 
     for (const wchar_t *p = text; *p; ++p) {
         GLYPHMETRICS glyph;
 
-        if (GetGlyphOutlineW(paint, *p, GGO_METRICS, &glyph, 0, NULL, &transform) == GDI_ERROR) {
+        if (!cached_glyph(paint, font, *p, &glyph)) {
             area->top += (area->bottom - area->top - metrics.tmHeight) / 2;
             return;
         }
@@ -314,7 +357,8 @@ static void draw_multiline_text(HDC paint, const wchar_t *utf16, RECT area, unsi
     }
 }
 
-void win32_text(void *context, const char *value, Rect rect, float size, unsigned style, Color value_color) {
+static void win32_text_impl(void *context, const char *value, Rect rect, float size, unsigned style,
+                            Color value_color) {
     if (!value || !value[0] || rect.w <= 0.0f || size <= 0.0f) {
         return;
     }
@@ -353,15 +397,40 @@ void win32_text(void *context, const char *value, Rect rect, float size, unsigne
         return;
     }
 
-    HGDIOBJ previous = SelectObject(backend->paint, canvas_font(backend, size, bold));
-    SetTextColor(backend->paint, color(value_color));
-    SetBkMode(backend->paint, TRANSPARENT);
     RECT area = bounds(backend, rect);
+    RECT clip = {0};
+    int clip_kind = GetClipBox(backend->paint, &clip);
+
+    if (clip_kind == NULLREGION || clip_kind == ERROR || area.right <= clip.left ||
+        area.left >= clip.right || area.bottom <= clip.top || area.top >= clip.bottom) {
+        return;
+    }
+
+    HFONT font = canvas_font(backend, size, bold);
+
+    if (backend->selected_font != font) {
+        SelectObject(backend->paint, font);
+        backend->selected_font = font;
+    }
+
+    COLORREF ink = color(value_color);
+
+    if (!backend->text_color_valid || backend->text_color != ink) {
+        SetTextColor(backend->paint, ink);
+        backend->text_color = ink;
+        backend->text_color_valid = true;
+    }
+
+    if (!backend->transparent_ink) {
+        SetBkMode(backend->paint, TRANSPARENT);
+        backend->transparent_ink = true;
+    }
+
     bool center_ink =
         (style & (TEXT_CENTER | TEXT_VCENTER)) == (TEXT_CENTER | TEXT_VCENTER) && (style & TEXT_BOLD);
 
     if (center_ink) {
-        center_text(backend->paint, utf16, &area, true);
+        center_text(backend->paint, font, utf16, &area, true);
     }
 
     if (style & TEXT_INPUT) {
@@ -374,7 +443,6 @@ void win32_text(void *context, const char *value, Rect rect, float size, unsigne
             DrawTextW(backend->paint, utf16, -1, &area,
                       DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
             RestoreDC(backend->paint, saved);
-            SelectObject(backend->paint, previous);
             return;
         }
     }
@@ -383,7 +451,6 @@ void win32_text(void *context, const char *value, Rect rect, float size, unsigne
 
     if (!single_line) {
         draw_multiline_text(backend->paint, utf16, area, style);
-        SelectObject(backend->paint, previous);
         return;
     }
 
@@ -391,7 +458,14 @@ void win32_text(void *context, const char *value, Rect rect, float size, unsigne
               (style & TEXT_CENTER ? DT_CENTER : DT_LEFT) |
                   ((style & TEXT_VCENTER) && !center_ink ? DT_VCENTER : 0) | DT_NOPREFIX | DT_END_ELLIPSIS |
                   DT_NOCLIP | DT_SINGLELINE);
-    SelectObject(backend->paint, previous);
+}
+
+void win32_text(void *context, const char *value, Rect rect, float size, unsigned style, Color value_color) {
+    if (!value || !value[0] || rect.w <= 0.0f || size <= 0.0f) {
+        return;
+    }
+
+    win32_text_impl(context, value, rect, size, style, value_color);
 }
 
 static float measure_font(void *context, const char *value, float size, bool bold) {

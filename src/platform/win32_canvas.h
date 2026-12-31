@@ -33,7 +33,12 @@ typedef struct WindowsCanvas {
     HGDIOBJ frame_original;
     int frame_width, frame_height;
     RasterRoundClip clips[RASTER_CLIP_LIMIT];
+    RasterRoundClip round_clips[RASTER_CLIP_LIMIT];
     unsigned clip_depth;
+    HFONT selected_font;
+    COLORREF text_color;
+    bool text_color_valid;
+    bool transparent_ink;
 } WindowsCanvas;
 
 bool windows_buffer_resize(WindowsBuffer *buffer, HDC compatible, int width, int height);

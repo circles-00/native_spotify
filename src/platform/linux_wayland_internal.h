@@ -83,6 +83,7 @@ typedef struct {
     struct wl_output *output;
     uint32_t name;
     int scale;
+    int refresh_mhz;
 } WlOutputEntry;
 
 typedef struct {
@@ -98,6 +99,7 @@ typedef struct {
     int logical_h;
     int phys_w;
     int phys_h;
+    int refresh_hz;
     bool scale_dirty;
 } WlScaleState;
 
@@ -144,6 +146,8 @@ typedef struct {
     bool decoration_known;
     bool lyrics_fullscreen;
     bool frame_pending;
+    bool frame_arrived;
+    unsigned frame_phase;
     WlCsdHit csd_hot;
     WlCsdHit csd_pressed;
     uint64_t csd_last_click_ms;

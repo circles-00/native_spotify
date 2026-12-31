@@ -114,10 +114,13 @@ typedef struct {
 
 const CatalogItem *list_row(const ListView *list, unsigned index);
 
+typedef enum { FRAME_RATE_SMOOTH = 0, FRAME_RATE_LOW_POWER = 1 } FrameRateMode;
+
 typedef struct {
     bool search_radio;
     bool lyrics_hide_player_bar;
     int rec_provider; // RecProviderChoice: where radio and mixes get their songs
+    int frame_rate_mode; // FrameRateMode: smooth matches the display up to 165 fps
     float library_width;
     float panel_width;
     bool library_collapsed;
@@ -399,6 +402,8 @@ void app_engine_restart(void);
 bool app_set_search_radio(bool enabled);
 bool app_set_lyrics_hide_player_bar(bool enabled);
 bool app_set_rec_provider(int choice);
+int app_frame_rate_mode(void);
+bool app_set_frame_rate_mode(int mode);
 bool app_regenerate_home_suggestions(unsigned mask);
 bool app_rec_generate(const RecEngine *engine);
 bool app_rec_play_preview(unsigned start_index);

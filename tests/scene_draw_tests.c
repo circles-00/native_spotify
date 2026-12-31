@@ -22,6 +22,8 @@ typedef struct {
     unsigned calls;
     int depth;
     bool underflow;
+    bool like_tooltip;
+    Rect like_tooltip_box;
 } Recorder;
 
 // FNV-1a over explicit little endian words, independent of padding and pointer values.
@@ -77,6 +79,11 @@ static void gradient(void *context, Rect rect, float radius, Color top, Color bo
 
 static void draw_text(void *context, const char *value, Rect rect, float size, unsigned flags, Color color) {
     Recorder *r = command(context, "text");
+
+    if (!strcmp(value, "Loading liked songs…")) {
+        r->like_tooltip = true;
+        r->like_tooltip_box = rect;
+    }
 
     // Home selects one of these greetings using local time.
     if (!strcmp(value, "Good morning") || !strcmp(value, "Good afternoon") ||
@@ -289,6 +296,55 @@ static bool check_frame(Golden frame) {
     return true;
 }
 
+static bool check_like_tooltip(void) {
+    static Scene scene;
+    static View view;
+    scene_init(&scene);
+    memset(&view, 0, sizeof(view));
+    view.authenticated = true;
+
+    if (!playback_parse(PLAYER_FIXTURE, &view.playback)) {
+        return false;
+    }
+
+    snprintf(view.playback.uri, sizeof(view.playback.uri), "spotify:track:0123456789abcdefghijkl");
+    view.playback_like_unknown = true;
+    scene_layout(&scene, &view, 1280, 800);
+
+    if (!scene.hits[HIT_PLAYER_LIKE].enabled) {
+        return false;
+    }
+
+    Recorder idle = {.hash = UINT64_C(14695981039346656037)};
+    Canvas idle_canvas = {&idle,    box,  gradient, draw_text, path,   ellipse, measure,
+                          image,    clip, unclip,   retain,    replay, release, NULL};
+    scene_draw(&scene, &view, &idle_canvas);
+
+    if (idle.like_tooltip) {
+        return false;
+    }
+
+    scene_hover(&scene, HIT_PLAYER_LIKE, 1000);
+    Recorder hovered = {.hash = UINT64_C(14695981039346656037)};
+    Canvas hovered_canvas = {&hovered, box,  gradient, draw_text, path,   ellipse, measure,
+                             image,    clip, unclip,   retain,    replay, release, NULL};
+    scene_draw(&scene, &view, &hovered_canvas);
+
+    if (!hovered.like_tooltip || hovered.like_tooltip_box.x < 8 || hovered.like_tooltip_box.y < 8 ||
+        hovered.like_tooltip_box.x + hovered.like_tooltip_box.w > scene.width - 8 ||
+        hovered.like_tooltip_box.y + hovered.like_tooltip_box.h > scene.height - 8) {
+        return false;
+    }
+
+    view.playback_like_unknown = false;
+    Recorder known = {.hash = UINT64_C(14695981039346656037)};
+    Canvas known_canvas = {&known,    box,  gradient, draw_text, path,   ellipse, measure,
+                           image,    clip, unclip,   retain,    replay, release, NULL};
+    scene_draw(&scene, &view, &known_canvas);
+
+    return !known.like_tooltip;
+}
+
 int main(void) {
     int failures = 0;
 
@@ -296,6 +352,11 @@ int main(void) {
         if (!check_frame(frames[i])) {
             ++failures;
         }
+    }
+
+    if (!check_like_tooltip()) {
+        fprintf(stderr, "LIKE_TOOLTIP failed\n");
+        ++failures;
     }
 
     return failures != 0;

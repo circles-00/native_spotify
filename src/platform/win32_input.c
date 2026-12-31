@@ -1,5 +1,6 @@
 #include "win32_window_internal.h"
 #include "app.h"
+#include "platform.h"
 #include "ui.h"
 
 #include <windowsx.h>
@@ -12,6 +13,7 @@ static WINDOWPLACEMENT windowed_placement;
 void win32_animate(void) {
     WindowState *main_window = win32_window_state();
 
+    main_window->force_full_paint = true;
     win32_sync_mini_window();
 
     if (main_window->lyrics_fullscreen != main_window->controller.scene.lyrics_fullscreen) {
@@ -42,12 +44,9 @@ void win32_animate(void) {
         }
     }
 
-    if (main_window->controller.scene.animating && !main_window->timer_active) {
-        SetTimer(main_window->window, 1, 16, NULL);
-        main_window->timer_active = true;
+    if (!main_window->controller.scene.animating || IsIconic(main_window->window)) {
+        InvalidateRect(main_window->window, NULL, FALSE);
     }
-
-    InvalidateRect(main_window->window, NULL, FALSE);
 }
 
 static void refresh_layout(void) {
@@ -275,7 +274,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         if (main_window->caption_pressed || (hover && GetCapture() != hwnd)) {
-            ui_controller_leave(&main_window->controller, GetTickCount64());
+            ui_controller_leave(&main_window->controller, platform_milliseconds());
             SetCursor(LoadCursorW(NULL, IDC_ARROW));
 
             if (main_window->controller.scene.animating) {
@@ -287,14 +286,14 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
 
         bool cursor_changed = false;
         bool changed =
-            ui_controller_motion(&main_window->controller, x, y, GetTickCount64(), &cursor_changed);
+            ui_controller_motion(&main_window->controller, x, y, platform_milliseconds(), &cursor_changed);
 
         if (cursor_changed) {
             apply_cursor();
         }
 
         if (changed || (main_window->controller.scene.animating &&
-                        GetTickCount64() >= main_window->controller.scene.last_ms + 14)) {
+                        platform_milliseconds() >= main_window->controller.scene.last_ms + 14)) {
             win32_animate();
         }
 
@@ -304,7 +303,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSELEAVE:
         tracking = false;
         main_window->caption_hover = CAPTION_NONE;
-        ui_controller_leave(&main_window->controller, GetTickCount64());
+        ui_controller_leave(&main_window->controller, platform_milliseconds());
         win32_animate();
         return 0;
 
@@ -326,7 +325,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         ui_controller_press(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)),
-                            win32_logical(GET_Y_LPARAM(lparam)), GetTickCount64());
+                            win32_logical(GET_Y_LPARAM(lparam)), platform_milliseconds());
         SetFocus(hwnd);
         SetCapture(hwnd);
         win32_animate();
@@ -351,7 +350,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         ui_controller_release(&main_window->controller, win32_logical(GET_X_LPARAM(lparam)),
-                              win32_logical(GET_Y_LPARAM(lparam)), GetTickCount64());
+                              win32_logical(GET_Y_LPARAM(lparam)), platform_milliseconds());
         copy_pending(hwnd);
         ReleaseCapture();
         refresh_layout();
@@ -384,7 +383,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         bool page = lines == WHEEL_PAGESCROLL;
         ui_controller_wheel(&main_window->controller, win32_logical(point.x), win32_logical(point.y),
                             -(float)GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA, page ? 0 : lines, page,
-                            GetTickCount64());
+                            platform_milliseconds());
         win32_animate();
         return 0;
     }
@@ -445,7 +444,7 @@ LRESULT win32_input(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
         SceneKey mapped;
 
         if (win32_mapped_key(wparam, &mapped)) {
-            ui_controller_key_mods(&main_window->controller, mapped, shift, ctrl, GetTickCount64());
+            ui_controller_key_mods(&main_window->controller, mapped, shift, ctrl, platform_milliseconds());
             copy_pending(hwnd);
             refresh_layout();
         }

@@ -18,11 +18,15 @@ uint64_t platform_seconds(void) {
     return platform_milliseconds() / 1000;
 }
 
-uint64_t platform_milliseconds(void) {
+uint64_t platform_nanoseconds(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
 
-    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+    return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+}
+
+uint64_t platform_milliseconds(void) {
+    return platform_nanoseconds() / 1000000;
 }
 
 void platform_sleep(unsigned milliseconds) {

@@ -58,7 +58,7 @@ Native Spotify uses around **20 MB of RAM on Windows** and runs on desktop **wit
 
 | Feature | What you get |
 | --- | --- |
-| **Native desktop** | Win32/GDI on Windows, Wayland (X11 fallback) + Cairo/Pango on Linux. Media keys, HiDPI scaling, zoom, detachable mini player. Layered memory and persistent disk caching keeps artwork fast and stable across pages and restarts. |
+| **Native desktop** | Win32/GDI on Windows, Wayland (X11 fallback) + Cairo/Pango on Linux. Media keys, HiDPI scaling, zoom, smooth high refresh rendering with a low power 60 fps option, detachable mini player. Layered memory and persistent disk caching keeps artwork fast and stable across pages and restarts. |
 | **Android** | Jetpack Compose with in-app audio, MediaSession controls, Now Playing and Sleep Timer. Full-screen lyrics keep the display awake. |
 | **Discovery & Mixtapes** | Discover Weekly, Release Radar, Daily Mixes, Song Radio and a **Mixtape Builder** with presets and playlist export. |
 | **Lyrics & Credits** | Live-synced lyrics via [LRCLIB](https://lrclib.net/) and **Song Credits**. |

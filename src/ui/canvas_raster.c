@@ -140,6 +140,27 @@ RoundShape raster_round_shape(Rect rect, float radius, float scale) {
                         1.0f};
 }
 
+bool raster_shape_full(const RoundShape *shape, float px, float py) {
+    if (!shape) {
+        return true;
+    }
+
+    float dx = px > shape->cx ? px - shape->cx : shape->cx - px;
+    float dy = py > shape->cy ? py - shape->cy : shape->cy - py;
+
+    if (dx + 0.5f > shape->hx + shape->radius || dy + 0.5f > shape->hy + shape->radius) {
+        return false;
+    }
+
+    if (shape->radius <= 0.0f || dx + 0.5f <= shape->hx || dy + 0.5f <= shape->hy) {
+        return true;
+    }
+
+    float far_x = dx + 0.5f - shape->hx;
+    float far_y = dy + 0.5f - shape->hy;
+    return far_x * far_x + far_y * far_y <= shape->radius * shape->radius;
+}
+
 static float span_half_width(RoundShape shape, float y) {
     float dy = y - shape.cy;
     float edge = (dy < 0 ? -dy : dy) - shape.hy;

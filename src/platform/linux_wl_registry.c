@@ -20,12 +20,29 @@ static void on_output_geometry(void *data, struct wl_output *output, int32_t x, 
 
 static void on_output_mode(void *data, struct wl_output *output, uint32_t flags, int32_t width,
                            int32_t height, int32_t refresh) {
-    (void)data;
-    (void)output;
-    (void)flags;
     (void)width;
     (void)height;
-    (void)refresh;
+    WlApp *app = data;
+
+    if (!(flags & WL_OUTPUT_MODE_CURRENT) || refresh <= 0) {
+        return;
+    }
+
+    for (unsigned i = 0; i < app->globals.output_count; ++i) {
+        if (app->globals.outputs[i].output == output) {
+            app->globals.outputs[i].refresh_mhz = refresh;
+
+            if (app->main.scale.surface) {
+                linux_wl_scale_refresh_outputs(app, &app->main.scale);
+            }
+
+            if (app->mini.surface) {
+                linux_wl_scale_refresh_outputs(app, &app->mini.scale);
+            }
+
+            break;
+        }
+    }
 }
 
 static void on_output_done(void *data, struct wl_output *output) {

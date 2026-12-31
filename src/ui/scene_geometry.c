@@ -322,9 +322,8 @@ HitId scene_hit(const Scene *scene, float x, float y) {
         bool content_control = (i >= HIT_ROW_FIRST && i <= HIT_ROW_LAST) ||
                                (i >= HIT_ROW_LIKE_FIRST && i <= HIT_POPULAR_LIKE_LAST) ||
                                (i >= HIT_PROFILE_FOLLOWERS && i <= HIT_PROFILE_SHOW_ALL_FOLLOWING) ||
-                               i == HIT_ARTIST_LIKES || i == HIT_SETTING_SEARCH_RADIO ||
-                               i == HIT_SETTING_LYRICS_HIDE_BAR ||
-                               (i >= HIT_SETTING_REGEN_MIXES && i <= HIT_SETTING_SOURCE_SPOTIFY) ||
+                               i == HIT_ARTIST_LIKES ||
+                               (i >= HIT_SETTING_SEARCH_RADIO && i <= HIT_SETTING_SOURCE_SPOTIFY) ||
                                (i >= HIT_PLAYLIST_EDIT && i <= HIT_PLAYLIST_ADD_SONG) ||
                                (i >= HIT_ROW_REMOVE_FIRST && i <= HIT_ROW_REMOVE_LAST) ||
                                (i >= HIT_BUILDER_SEARCH && i <= HIT_BUILDER_PREVIEW_REMOVE_LAST);

@@ -68,6 +68,8 @@ void scene_hover(Scene *scene, HitId target, uint64_t now) {
 bool scene_tick(Scene *scene, uint64_t now) {
     uint64_t elapsed = now > scene->last_ms ? now - scene->last_ms : 0;
     scene->last_ms = now;
+    scene->damage = (Rect){0};
+    scene->damage_full = false;
 
     if (elapsed > 64) {
         elapsed = 64;
@@ -233,11 +235,32 @@ bool scene_tick(Scene *scene, uint64_t now) {
     bool lyric_moving = scene->lyric_animating;
     bool jam_moving = jam_ui_tick(scene, elapsed);
 
-    bool active = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
-                  scene->add_song_due != 0 || scene->builder_loading || refresh_moving ||
-                  home_refresh_moving || play_moving || bar_moving || volume_moving || eq_moving ||
-                  lyric_moving || main_moving || library_moving || panel_moving || history_moving ||
-                  credits_moving || jam_moving;
+    bool global_moving = scene->intro_screen || scene->search_due != 0 || scene->builder_search_due != 0 ||
+                         scene->add_song_due != 0 || scene->builder_loading || refresh_moving ||
+                         home_refresh_moving || play_moving || bar_moving || volume_moving ||
+                         lyric_moving || credits_moving || jam_moving;
+    bool active = global_moving || eq_moving || main_moving || library_moving || panel_moving ||
+                  history_moving;
+
+    if (global_moving) {
+        scene->damage_full = true;
+    }
+
+    if (main_moving) {
+        scene_damage_union(&scene->damage, scene->content);
+    }
+
+    if (library_moving) {
+        scene_damage_union(&scene->damage, scene->library_rows);
+    }
+
+    if (panel_moving) {
+        scene_damage_union(&scene->damage, scene->side_panel);
+    }
+
+    if (history_moving) {
+        scene_damage_union(&scene->damage, scene->search_history_panel);
+    }
 
     if (library_moving) {
         scene->library_first = (unsigned)(scene->library_scroll.offset / LIBRARY_ROW_HEIGHT);
@@ -282,6 +305,18 @@ bool scene_tick(Scene *scene, uint64_t now) {
         scene->hover[i] = difference > 0 ? (difference <= step ? target : scene->hover[i] + step)
                                          : (-difference <= step ? target : scene->hover[i] - step);
         active = scene->hover[i] != target || active;
+        Rect hit = scene->hits[i].rect;
+        scene_damage_union(&scene->damage, (Rect){hit.x - 3.0f, hit.y - 3.0f, hit.w + 6.0f, hit.h + 6.0f});
+    }
+
+    if (eq_moving && scene->eq_damage.w > 0.0f && scene->eq_damage.h > 0.0f) {
+        scene_damage_union(&scene->damage, scene->eq_damage);
+    } else if (eq_moving && !global_moving && scene->damage.w <= 0.0f) {
+        scene->damage_full = true;
+    }
+
+    if (!scene->damage_full && (scene->damage.w <= 0.0f || scene->damage.h <= 0.0f)) {
+        scene->damage_full = true;
     }
 
     scene->animating = active;

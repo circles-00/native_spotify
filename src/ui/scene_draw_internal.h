@@ -21,5 +21,6 @@ void scene_draw_login(Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_setup(const Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_search_history(const Scene *scene, const View *view, Canvas *canvas);
 void scene_draw_dialogs(Scene *scene, const View *view, Canvas *canvas);
+void scene_draw_like_tooltip(const Scene *scene, const View *view, Canvas *canvas);
 
 #endif

@@ -297,6 +297,7 @@ void linux_wl_scale_init(WlApp *app, WlScaleState *state, struct wl_surface *sur
     state->logical_h = initial_h;
     state->phys_w = initial_w;
     state->phys_h = initial_h;
+    state->refresh_hz = 60;
 
     wl_surface_add_listener(surface, &surface_listener, app);
 
@@ -325,20 +326,39 @@ void linux_wl_scale_destroy(WlScaleState *state) {
 
 void linux_wl_scale_refresh_outputs(WlApp *app, WlScaleState *state) {
     int max_scale = 1;
+    int refresh_hz = 0;
 
     for (unsigned i = 0; i < state->entered_count; ++i) {
         for (unsigned j = 0; j < app->globals.output_count; ++j) {
-            if (app->globals.outputs[j].output == state->entered[i] &&
-                app->globals.outputs[j].scale > max_scale) {
+            if (app->globals.outputs[j].output != state->entered[i]) {
+                continue;
+            }
+
+            if (app->globals.outputs[j].scale > max_scale) {
                 max_scale = app->globals.outputs[j].scale;
             }
+
+            int hz = (app->globals.outputs[j].refresh_mhz + 500) / 1000;
+
+            if (hz >= 24 && hz <= 1000 && hz > refresh_hz) {
+                refresh_hz = hz;
+            }
         }
+    }
+
+    if (!refresh_hz) {
+        refresh_hz = state->refresh_hz;
     }
 
     if (state->int_scale != max_scale) {
         state->int_scale = max_scale;
         state->scale_dirty = true;
         linux_wl_scale_update_metrics(state, state->logical_w, state->logical_h);
+    }
+
+    if (state->refresh_hz != refresh_hz) {
+        state->refresh_hz = refresh_hz;
+        state->scale_dirty = true;
     }
 }
 

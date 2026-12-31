@@ -192,6 +192,7 @@ static void pin_frame_artwork(const Scene *scene, const View *view) {
 }
 
 void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
+    scene->eq_damage = (Rect){0};
     pin_frame_artwork(scene, view);
     canvas->box(canvas->context, (Rect){0, 0, scene->width, scene->height}, 0, DARK_BODY);
 
@@ -296,4 +297,5 @@ void scene_draw(Scene *scene, const View *view, Canvas *canvas) {
     scene_draw_setup(scene, view, canvas);
 
     scene_draw_dialogs(scene, view, canvas);
+    scene_draw_like_tooltip(scene, view, canvas);
 }

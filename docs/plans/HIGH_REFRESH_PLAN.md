@@ -11,7 +11,26 @@
 
 ## Status
 
-Not started. Planned, not scheduled.
+Implemented in the desktop frontends and Settings: shared frame pacing rule,
+Wayland frame-callback divisor pacing with output refresh detection, X11 XRandR
+refresh detection and deadline pacing, Windows monitor-refresh detection with a
+fixed QueryPerformanceCounter grid, high-resolution waitable timer, and
+automatic extra divisor steps when draw cost exceeds the frame budget. The
+persisted **Frame rate** setting lives under Settings, Appearance. Windows uses
+partial dirty-region redraw for hover, equalizer, and scroll animations, GDI
+blits for flat boxes and images, and raster fast paths for rounded interiors.
+Opt-in frame timing logs are available through `NATIVE_RENDER_TIMING=1` on
+Windows. Not done: dead supersampling present code cleanup, battery-based
+default, Windows vsync-phase locking through a dedicated DWM vsync source, and
+runtime verification on a high refresh desktop or 120 Hz Android device.
+
+Research check: the approach matches common browser and game pacing practice:
+target rates are whole divisors of the display refresh, frames are checked
+against the display budget, sustained over-budget frames step down to the next
+even divisor, and unchanged regions are not repainted. The remaining known gap
+is that the Windows timer grid is a high-resolution software clock rather than
+a DWM vblank callback; browsers use a dedicated DWM vsync source to phase-lock
+frames, which is listed above as follow-up work.
 
 ## Goal
 
@@ -49,7 +68,7 @@ Default cap: **165 fps**. Low power cap: **60 fps**.
 | --- | --- | --- |
 | 60 Hz | 60 | 60 |
 | 120 Hz | 120 | 60 |
-| 144 Hz | 144 | 72 |
+| 144 Hz | 144 | 48 |
 | 165 Hz | 165 | 55 |
 | 240 Hz | 120 | 60 |
 | 320 Hz | 160 | 53 |

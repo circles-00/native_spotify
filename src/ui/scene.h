@@ -218,6 +218,8 @@ typedef enum {
     HIT_LYRIC_LAST = HIT_LYRIC_FIRST + LYRICS_LINE_LIMIT - 1,
     HIT_SETTING_SEARCH_RADIO,
     HIT_SETTING_LYRICS_HIDE_BAR,
+    HIT_SETTING_FRAME_RATE_SMOOTH,
+    HIT_SETTING_FRAME_RATE_LOW_POWER,
     HIT_SETTING_REGEN_MIXES,
     HIT_SETTING_REGEN_PLAYLISTS,
     HIT_SETTING_REGEN_TRACKS,
@@ -461,6 +463,8 @@ typedef struct {
     HitId hot, focus, dragging, pressed;
     bool keyboard_focus;
     bool home, setup_popup, pending_browse, select_all, animating, intro_screen, login_screen;
+    Rect damage, eq_damage;
+    bool damage_full;
     BrowseKind section;
     SearchFilter search_filter;
     float search_scroll;
@@ -665,6 +669,23 @@ unsigned scene_columns(float width);
 void scene_layout(Scene *scene, const View *view, float width, float height);
 void scene_draw(Scene *scene, const View *view, Canvas *canvas);
 bool scene_contains(Rect rect, float x, float y);
+
+static inline void scene_damage_union(Rect *damage, Rect rect) {
+    if (rect.w <= 0.0f || rect.h <= 0.0f) {
+        return;
+    }
+
+    if (damage->w <= 0.0f || damage->h <= 0.0f) {
+        *damage = rect;
+        return;
+    }
+
+    float right = damage->x + damage->w > rect.x + rect.w ? damage->x + damage->w : rect.x + rect.w;
+    float bottom = damage->y + damage->h > rect.y + rect.h ? damage->y + damage->h : rect.y + rect.h;
+    float left = damage->x < rect.x ? damage->x : rect.x;
+    float top = damage->y < rect.y ? damage->y : rect.y;
+    *damage = (Rect){left, top, right - left, bottom - top};
+}
 #define LYRICS_CHROME_IDLE_MS 2000u
 
 float scene_chrome_reveal(const Scene *scene);
@@ -701,7 +722,7 @@ void scene_wheel(Scene *scene, const View *view, float notches, unsigned lines, 
 const CatalogItem *scene_like_item(const Scene *scene, const View *view, HitId id);
 
 // The state of one song's like button. Unknown means no answer has arrived yet: the heart is drawn
-// dimmed, ignores clicks, and shows the not-allowed cursor.
+// dimmed, ignores clicks, shows the not-allowed cursor, and explains the wait on hover.
 typedef struct {
     bool liked;
     bool unknown;

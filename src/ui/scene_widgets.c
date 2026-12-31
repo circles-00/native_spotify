@@ -41,6 +41,7 @@ void scene_draw_equalizer(Scene *scene, Canvas *canvas, float x, float y, unsign
 
         // NOTE: Bars only keep the frame clock running while they are on screen and playing.
         scene->eq_active = true;
+        scene_damage_union(&scene->eq_damage, (Rect){x - 2.0f, y - 2.0f, 16.0f, 19.0f});
 
         if (!scene->animating) {
             scene->last_ms = platform_milliseconds();
@@ -314,4 +315,44 @@ void scene_draw_song_heart(const Scene *scene, Canvas *canvas, HitId id, SongHea
 
     canvas_icon(canvas, heart.liked ? ICON_HEART : ICON_HEART_OUTLINE, icon,
                 heart.liked ? DARK_ACCENT : color_mix(DARK_MUTED, DARK_TEXT, scene->hover[id]));
+}
+
+void scene_draw_like_tooltip(const Scene *scene, const View *view, Canvas *canvas) {
+    HitId id = scene->hot;
+
+    if (id == HIT_NONE || id >= HIT_COUNT || !scene->hits[id].enabled ||
+        !scene_song_heart_unknown(scene, view, id)) {
+        return;
+    }
+
+    const char *text = "Loading liked songs…";
+    float text_width = canvas->measure ? canvas->measure(canvas->context, text, 12)
+                                       : (float)strlen(text) * 6.0f;
+    float width = text_width + 24;
+    float height = 30;
+    Rect target = scene->hits[id].rect;
+    float x = target.x + (target.w - width) * 0.5f;
+    float y = target.y - height - 8;
+
+    if (y < 8) {
+        y = target.y + target.h + 8;
+    }
+
+    if (x < 8) {
+        x = 8;
+    }
+
+    if (x + width > scene->width - 8) {
+        x = scene->width - width - 8;
+    }
+
+    if (y + height > scene->height - 8) {
+        y = scene->height - height - 8;
+    }
+
+    Rect box = {x, y, width, height};
+    canvas->box(canvas->context, (Rect){box.x - 1, box.y - 1, box.w + 2, box.h + 2}, box.h * 0.5f + 1,
+                DARK_BORDER);
+    canvas->box(canvas->context, box, box.h * 0.5f, DARK_SHEET);
+    canvas->text(canvas->context, text, box, 12, TEXT_CENTER | TEXT_VCENTER, DARK_TEXT);
 }

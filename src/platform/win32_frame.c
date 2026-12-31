@@ -3,6 +3,10 @@
 
 #include <windowsx.h>
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
 WindowState *win32_window_state(void) {
     static WindowState state = {.dpi = 96, .scene_scale = 1.0f};
     return &state;
@@ -139,6 +143,67 @@ static float client_scale(RECT client, UINT dpi) {
                             ui_controller_zoom_percent(&main_window->controller));
 }
 
+bool win32_frame_timer_init(WindowState *state) {
+    state->frame_timer =
+        CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    state->frame_timer_high_res = state->frame_timer != NULL;
+
+    if (!state->frame_timer) {
+        state->frame_timer = CreateWaitableTimerExW(NULL, NULL, 0, TIMER_ALL_ACCESS);
+    }
+
+    return state->frame_timer != NULL;
+}
+
+void win32_frame_timer_destroy(WindowState *state) {
+    if (state->frame_timer) {
+        CloseHandle(state->frame_timer);
+        state->frame_timer = NULL;
+    }
+}
+
+void win32_wait_for_frame(WindowState *state, uint64_t remaining_ns) {
+    uint64_t units = (remaining_ns + 99) / 100;
+
+    if (units == 0) {
+        units = 1;
+    }
+
+    if (units > (uint64_t)INT64_MAX) {
+        units = (uint64_t)INT64_MAX;
+    }
+
+    if (state->frame_timer) {
+        LARGE_INTEGER due = {.QuadPart = -(LONGLONG)units};
+
+        if (SetWaitableTimer(state->frame_timer, &due, 0, NULL, NULL, FALSE)) {
+            MsgWaitForMultipleObjectsEx(1, &state->frame_timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            return;
+        }
+    }
+
+    DWORD delay = (DWORD)((remaining_ns + 999999) / 1000000);
+
+    if (delay == 0) {
+        delay = 1;
+    }
+
+    Sleep(delay);
+}
+
+void win32_erase_background(HWND hwnd, HDC dc) {
+    RECT client;
+    GetClientRect(hwnd, &client);
+    HBRUSH brush = CreateSolidBrush(RGB((DARK_BODY >> 16) & 255, (DARK_BODY >> 8) & 255, DARK_BODY & 255));
+
+    if (!brush) {
+        return;
+    }
+
+    FillRect(dc, &client, brush);
+    DeleteObject(brush);
+}
+
 void win32_layout(void) {
     WindowState *main_window = win32_window_state();
 
@@ -214,11 +279,11 @@ void win32_paint(HWND hwnd) {
     main_window->scene_scale = client_scale(client, main_window->dpi);
     windows_canvas_begin(&main_window->backend, &main_window->paint_buffer, main_window->scene_scale,
                          &canvas);
+    bool partial = main_window->partial_paint && main_window->paint_damage.w > 0.0f &&
+                   main_window->paint_damage.h > 0.0f;
 
-    if (main_window->controller.scene.animating &&
-        !ui_controller_tick(&main_window->controller, GetTickCount64()) && main_window->timer_active) {
-        KillTimer(hwnd, 1);
-        main_window->timer_active = false;
+    if (partial) {
+        canvas.clip(canvas.context, main_window->paint_damage, 0);
     }
 
     win32_refresh_cursor();
@@ -226,13 +291,44 @@ void win32_paint(HWND hwnd) {
     ui_controller_draw(&main_window->controller, win32_logical(client.right), win32_logical(client.bottom),
                        &canvas);
 
-    if (main_window->controller.scene.animating && !main_window->timer_active) {
-        SetTimer(hwnd, 1, 16, NULL);
-        main_window->timer_active = true;
+    draw_caption(hwnd, &canvas);
+
+    if (partial) {
+        canvas.unclip(canvas.context);
     }
 
-    draw_caption(hwnd, &canvas);
-    main_window->painted =
-        BitBlt(screen, 0, 0, client.right, client.bottom, main_window->paint_buffer.dc, 0, 0, SRCCOPY) != 0;
+    if (partial) {
+        float scale = main_window->scene_scale;
+        int left = (int)(main_window->paint_damage.x * scale) - 1;
+        int top = (int)(main_window->paint_damage.y * scale) - 1;
+        int right = (int)((main_window->paint_damage.x + main_window->paint_damage.w) * scale) + 2;
+        int bottom = (int)((main_window->paint_damage.y + main_window->paint_damage.h) * scale) + 2;
+
+        if (left < 0) {
+            left = 0;
+        }
+
+        if (top < 0) {
+            top = 0;
+        }
+
+        if (right > client.right) {
+            right = client.right;
+        }
+
+        if (bottom > client.bottom) {
+            bottom = client.bottom;
+        }
+
+        if (right > left && bottom > top) {
+            main_window->painted = BitBlt(screen, left, top, right - left, bottom - top,
+                                          main_window->paint_buffer.dc, left, top, SRCCOPY) != 0;
+        }
+    } else {
+        main_window->painted =
+            BitBlt(screen, 0, 0, client.right, client.bottom, main_window->paint_buffer.dc, 0, 0, SRCCOPY) != 0;
+    }
+
+    main_window->partial_paint = false;
     EndPaint(hwnd, &state);
 }

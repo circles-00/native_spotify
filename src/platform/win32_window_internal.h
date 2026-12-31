@@ -10,6 +10,14 @@ enum { CAPTION_BUTTON_WIDTH = 40, CAPTION_BUTTON_HEIGHT = 38 };
 
 typedef struct {
     HWND window;
+    HANDLE frame_timer;
+    HMONITOR monitor;
+    unsigned refresh_hz;
+    uint64_t frame_cost_ns;
+    Rect paint_damage;
+    bool partial_paint;
+    bool force_full_paint;
+    bool frame_timer_high_res;
     UINT dpi;
     float scene_scale;
     UiController controller;
@@ -18,7 +26,6 @@ typedef struct {
     HWND mini_window;
     CaptionButton caption_hover, caption_pressed;
     bool painted;
-    bool timer_active;
     bool lyrics_fullscreen;
 } WindowState;
 
@@ -34,10 +41,14 @@ LRESULT win32_frame_hit(HWND hwnd, LPARAM position);
 void win32_layout(void);
 bool win32_mapped_key(WPARAM key, SceneKey *mapped);
 void win32_paint(HWND hwnd);
+void win32_erase_background(HWND hwnd, HDC dc);
 void win32_close_mini(void);
 void win32_sync_mini_window(void);
 void win32_animate(void);
 void win32_refresh_cursor(void);
+bool win32_frame_timer_init(WindowState *state);
+void win32_frame_timer_destroy(WindowState *state);
+void win32_wait_for_frame(WindowState *state, uint64_t remaining_ns);
 LRESULT CALLBACK win32_mini_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
 #endif

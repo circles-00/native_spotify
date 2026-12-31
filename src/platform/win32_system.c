@@ -40,12 +40,32 @@ bool platform_sha256(const char *text, unsigned char out[32]) {
     return result == 0;
 }
 
+uint64_t platform_nanoseconds(void) {
+    static LARGE_INTEGER frequency;
+
+    if (!frequency.QuadPart) {
+        if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+            return GetTickCount64() * 1000000ULL;
+        }
+    }
+
+    LARGE_INTEGER counter;
+
+    if (!QueryPerformanceCounter(&counter)) {
+        return GetTickCount64() * 1000000ULL;
+    }
+
+    uint64_t ticks = (uint64_t)counter.QuadPart;
+    uint64_t per_second = (uint64_t)frequency.QuadPart;
+    return (ticks / per_second) * 1000000000ULL + (ticks % per_second) * 1000000000ULL / per_second;
+}
+
 uint64_t platform_seconds(void) {
-    return GetTickCount64() / 1000;
+    return platform_nanoseconds() / 1000000000ULL;
 }
 
 uint64_t platform_milliseconds(void) {
-    return GetTickCount64();
+    return platform_nanoseconds() / 1000000ULL;
 }
 
 void platform_sleep(unsigned milliseconds) {

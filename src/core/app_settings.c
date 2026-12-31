@@ -32,8 +32,10 @@ static bool zoom_valid(int percent) {
 }
 
 void app_load_settings(void) {
-    app_state.view.settings =
-        (AppSettings){.search_radio = true, .lyrics_hide_player_bar = true, .zoom_percent = APP_ZOOM_DEFAULT};
+    app_state.view.settings = (AppSettings){.search_radio = true,
+                                            .lyrics_hide_player_bar = true,
+                                            .frame_rate_mode = FRAME_RATE_SMOOTH,
+                                            .zoom_percent = APP_ZOOM_DEFAULT};
     char path[PLATFORM_PATH_CAPACITY];
     char text[4096];
 
@@ -50,6 +52,7 @@ void app_load_settings(void) {
     yyjson_val *panel_width = yyjson_obj_get(root, "panel_width");
     yyjson_val *client_id = yyjson_obj_get(root, "client_id");
     yyjson_val *rec_provider = yyjson_obj_get(root, "rec_provider");
+    yyjson_val *frame_rate = yyjson_obj_get(root, "frame_rate");
     yyjson_val *zoom_percent = yyjson_obj_get(root, "zoom_percent");
 
     if (yyjson_is_bool(search_radio)) {
@@ -83,6 +86,10 @@ void app_load_settings(void) {
         app_state.view.settings.rec_provider = (int)rec_provider_choice_parse(yyjson_get_str(rec_provider));
     }
 
+    if (yyjson_is_str(frame_rate) && !strcmp(yyjson_get_str(frame_rate), "low_power")) {
+        app_state.view.settings.frame_rate_mode = FRAME_RATE_LOW_POWER;
+    }
+
     if (yyjson_is_int(zoom_percent) && zoom_valid((int)yyjson_get_int(zoom_percent))) {
         app_state.view.settings.zoom_percent = (int)yyjson_get_int(zoom_percent);
     }
@@ -107,6 +114,9 @@ void app_save_settings_locked(void) {
         yyjson_mut_obj_add_str(
             doc, root, "rec_provider",
             rec_provider_choice_name((RecProviderChoice)app_state.view.settings.rec_provider));
+        yyjson_mut_obj_add_str(doc, root, "frame_rate",
+                               app_state.view.settings.frame_rate_mode == FRAME_RATE_LOW_POWER ? "low_power"
+                                                                                              : "smooth");
 
         if (client_id_valid(app_state.view.settings.client_id)) {
             yyjson_mut_obj_add_str(doc, root, "client_id", app_state.view.settings.client_id);
@@ -381,6 +391,32 @@ bool app_set_rec_provider(int choice) {
             app_regenerate_home_suggestions(HOME_CACHE_MIXES | HOME_CACHE_PLAYLISTS);
         }
 
+        app_wake();
+    }
+
+    return true;
+}
+
+int app_frame_rate_mode(void) {
+    platform_lock();
+    int mode = app_state.view.settings.frame_rate_mode;
+    platform_unlock();
+
+    return mode == FRAME_RATE_LOW_POWER ? FRAME_RATE_LOW_POWER : FRAME_RATE_SMOOTH;
+}
+
+bool app_set_frame_rate_mode(int mode) {
+    if (mode != FRAME_RATE_SMOOTH && mode != FRAME_RATE_LOW_POWER) {
+        return false;
+    }
+
+    platform_lock();
+    bool changed = app_state.view.settings.frame_rate_mode != mode;
+    app_state.view.settings.frame_rate_mode = mode;
+    app_save_settings_locked();
+    platform_unlock();
+
+    if (changed) {
         app_wake();
     }
 

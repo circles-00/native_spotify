@@ -1,9 +1,10 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "linux_backend_internal.h"
 #include "linux_media.h"
 #include "linux_wayland_internal.h"
 #include "app.h"
 #include "app_name.h"
+#include "platform.h"
 
 #include <cairo/cairo.h>
 #include <errno.h>
@@ -14,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int wl_notifications[2] = {-1, -1};
@@ -162,6 +164,7 @@ static void on_frame_done(void *data, struct wl_callback *callback, uint32_t tim
 
     wl_callback_destroy(callback);
     app->main.frame_pending = false;
+    app->main.frame_arrived = true;
 
     if (app->controller.scene.animating) {
         app->dirty = true;
@@ -171,6 +174,25 @@ static void on_frame_done(void *data, struct wl_callback *callback, uint32_t tim
 static const struct wl_callback_listener frame_listener = {
     .done = on_frame_done,
 };
+
+static void schedule_frame_callback(WlApp *app) {
+    WlMainWindow *win = &app->main;
+
+    if (!win->surface || win->frame_pending) {
+        return;
+    }
+
+    win->frame_callback = wl_surface_frame(win->surface);
+    wl_callback_add_listener(win->frame_callback, &frame_listener, app);
+    win->frame_pending = true;
+}
+
+static unsigned main_frame_divisor(const WlApp *app) {
+    const WlMainWindow *win = &app->main;
+    uint64_t period_ns = ui_controller_frame_interval_ns(&app->controller);
+    uint64_t vblanks = (period_ns * (uint64_t)win->scale.refresh_hz + 500000000ULL) / 1000000000ULL;
+    return vblanks > 0 ? (unsigned)vblanks : 1;
+}
 
 static void draw_main(WlApp *app) {
     WlMainWindow *win = &app->main;
@@ -227,9 +249,7 @@ static void draw_main(WlApp *app) {
     linux_wl_scale_commit_surface(app, sc, true);
 
     if (app->controller.scene.animating && !win->frame_pending) {
-        win->frame_callback = wl_surface_frame(win->surface);
-        wl_callback_add_listener(win->frame_callback, &frame_listener, app);
-        win->frame_pending = true;
+        schedule_frame_callback(app);
     }
 
     slot->busy = true;
@@ -555,16 +575,50 @@ int linux_wl_run(bool smoke_test, bool *connected_out) {
             }
         }
 
+        ui_controller_set_refresh_rate(&app->controller, (unsigned)win->scale.refresh_hz);
+
         uint64_t now = linux_milliseconds();
         linux_wl_check_paste_timeout(app, now);
 
-        if (app->controller.scene.animating) {
-            ui_controller_tick(&app->controller, now);
-            app->dirty = true;
-            linux_wl_sync_main_cursor(app);
+        bool animating = app->controller.scene.animating;
+
+        if (!animating) {
+            win->frame_phase = 0;
+
+            if (win->frame_arrived) {
+                win->frame_arrived = false;
+            }
+        } else if (win->frame_arrived) {
+            win->frame_arrived = false;
+            unsigned divisor = main_frame_divisor(app);
+
+            if (++win->frame_phase > divisor) {
+                win->frame_phase = divisor;
+            }
+
+            if (win->frame_phase == divisor) {
+                win->frame_phase = 0;
+                ui_controller_tick(&app->controller, now);
+                app->dirty = true;
+                linux_wl_sync_main_cursor(app);
+            } else {
+                schedule_frame_callback(app);
+                wl_surface_commit(win->surface);
+            }
+        } else if (!win->frame_pending) {
+            if (app->dirty) {
+                ui_controller_tick(&app->controller, now);
+                app->dirty = true;
+                linux_wl_sync_main_cursor(app);
+            } else {
+                schedule_frame_callback(app);
+                wl_surface_commit(win->surface);
+            }
         }
 
-        if (app->dirty && (!win->frame_pending || !app->controller.scene.animating)) {
+        animating = app->controller.scene.animating;
+
+        if (app->dirty && (!animating || !win->frame_pending)) {
             draw_main(app);
         }
 
@@ -611,13 +665,23 @@ int linux_wl_run(bool smoke_test, bool *connected_out) {
             fds[nfds++] = (struct pollfd){app->clip.paste_fd, POLLIN, 0};
         }
 
-        int timeout = app->controller.scene.animating ? 16 : sync_timeout;
+        struct timespec timeout = {0};
+        const struct timespec *timeout_ptr = NULL;
 
-        if (app->clip.paste_fd >= 0 && (timeout < 0 || timeout > 100)) {
-            timeout = 100;
+        if (sync_timeout >= 0) {
+            timeout.tv_sec = sync_timeout / 1000;
+            timeout.tv_nsec = (long)(sync_timeout % 1000) * 1000000L;
+            timeout_ptr = &timeout;
         }
 
-        int ready = poll(fds, nfds, timeout);
+        if (app->clip.paste_fd >= 0 && (!timeout_ptr || timeout.tv_sec > 0 ||
+                                        timeout.tv_nsec > 100000000L)) {
+            timeout.tv_sec = 0;
+            timeout.tv_nsec = 100000000L;
+            timeout_ptr = &timeout;
+        }
+
+        int ready = ppoll(fds, nfds, timeout_ptr, NULL);
 
         if (ready < 0) {
             wl_display_cancel_read(app->display);

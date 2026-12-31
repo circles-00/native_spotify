@@ -185,6 +185,7 @@ add_library(presentation STATIC
   src/ui/builder_layout.c
   src/ui/builder_draw.c
   src/ui/scroll.c
+  src/ui/frame_pacing.c
   src/ui/icons.c
   src/ui/canvas_raster.c
   src/ui/raster_shapes.c
@@ -202,7 +203,7 @@ if(WIN32)
   target_sources(core PRIVATE src/platform/win32_system.c src/platform/win32_image.c
     src/platform/win32_engine.c src/platform/win32_data_dir.c)
   target_compile_definitions(core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0a00)
-  target_link_libraries(core PUBLIC winhttp bcrypt advapi32 shell32 ws2_32 ole32 windowscodecs uuid)
+  target_link_libraries(core PUBLIC winhttp bcrypt advapi32 shell32 ws2_32 ole32 windowscodecs uuid winmm)
 
   if(ENABLE_SPOTIFY_BRIDGE)
     set(SPOTIFY_BRIDGE_WIN_GNU_LIB
@@ -271,7 +272,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
 
   pkg_check_modules(PLATFORM REQUIRED IMPORTED_TARGET libcurl openssl gio-2.0)
-  pkg_check_modules(UI REQUIRED IMPORTED_TARGET x11 xext cairo pangocairo fontconfig)
+  pkg_check_modules(UI REQUIRED IMPORTED_TARGET x11 xext xrandr cairo pangocairo fontconfig)
   pkg_check_modules(WEBP QUIET IMPORTED_TARGET libwebp)
   find_package(JPEG REQUIRED)
   find_package(PNG REQUIRED)

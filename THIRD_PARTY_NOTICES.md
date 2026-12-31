@@ -9,12 +9,11 @@ Native Spotify is licensed under the [MIT License](LICENSE). It bundles or links
 - **QR Code generator library (C)** by Project Nayuki, v1.8.0: MIT License (`vendor/qrcodegen/LICENSE`). Draws the Jam invite QR code on desktop and Android; added because no existing dependency encodes QR codes and the shared C core keeps both platforms identical.
 - **wayland-protocols**: MIT License (`vendor/wayland-protocols/LICENSE`). Protocol XML definitions used on Linux with `wayland-scanner` to generate client bindings for native Wayland (`xdg-shell`, `viewporter`, `xdg-decoration`, `fractional-scale`, `cursor-shape`, `tablet-v2`, `xdg-activation`, `xdg-toplevel-icon`).
 
-## Linux system libraries (Wayland)
+## Linux system libraries (X11 and Wayland)
 
-When built with `ENABLE_WAYLAND=ON`, the Linux frontend links against system Wayland and keyboard libraries (no GTK, Qt, or OpenGL required):
-
-- **libwayland** (`wayland-client`, `wayland-cursor`): MIT License.
-- **libxkbcommon**: MIT License.
+- **libXrandr**: MIT License. Reads the current monitor refresh rate on X11 so animations follow the display instead of a fixed 60 fps timer.
+- **libwayland** (`wayland-client`, `wayland-cursor`): MIT License. Used with `ENABLE_WAYLAND=ON` (the default when available).
+- **libxkbcommon**: MIT License. Used with the Wayland frontend.
 
 ## Optional Spotify bridge (`rust/spotify_bridge`)
 

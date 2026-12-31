@@ -18,6 +18,7 @@ bool platform_random(unsigned char *out, size_t size);
 bool platform_sha256(const char *text, unsigned char out[32]);
 uint64_t platform_seconds(void);
 uint64_t platform_milliseconds(void);
+uint64_t platform_nanoseconds(void);
 void platform_sleep(unsigned milliseconds);
 void platform_wipe(void *data, size_t size);
 bool platform_http(const char *method, const char *url, const char *token, const char *body, bool form,

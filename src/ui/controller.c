@@ -1,5 +1,6 @@
 #include "controller.h"
 #include "artwork_cache.h"
+#include "frame_pacing.h"
 #include "scene_internal.h"
 #include "ui.h"
 #include <stdlib.h>
@@ -57,6 +58,24 @@ void ui_controller_init(UiController *controller, uint64_t now) {
     controller->artwork_scope = 0;
     controller->scene.last_ms = now;
     controller->zoom_percent = app_zoom_percent();
+    controller->refresh_hz = 60;
+    controller->frame_interval_ns = frame_pacing_period_ns(60, app_frame_rate_mode());
+}
+
+void ui_controller_set_refresh_rate(UiController *controller, unsigned refresh_hz) {
+    if (refresh_hz < 24 || refresh_hz > 1000) {
+        refresh_hz = 60;
+    }
+
+    if (controller->refresh_hz != refresh_hz) {
+        controller->refresh_hz = refresh_hz;
+    }
+
+    controller->frame_interval_ns = frame_pacing_period_ns(controller->refresh_hz, app_frame_rate_mode());
+}
+
+uint64_t ui_controller_frame_interval_ns(const UiController *controller) {
+    return controller->frame_interval_ns;
 }
 
 // direction > 0 zooms in, < 0 zooms out and 0 restores 100%. Returns true when
@@ -184,6 +203,8 @@ void ui_controller_layout(UiController *controller, float width, float height) {
     }
 
     artwork_reset(view->session_revision);
+    controller->frame_interval_ns =
+        frame_pacing_period_ns(controller->refresh_hz, view->settings.frame_rate_mode);
     scene_layout(&controller->scene, view, width, height);
 
     if (queue_needs_resnapshot(&controller->scene, view)) {
@@ -202,6 +223,8 @@ void ui_controller_draw(UiController *controller, float width, float height, Can
     }
 
     artwork_reset(view->session_revision);
+    controller->frame_interval_ns =
+        frame_pacing_period_ns(controller->refresh_hz, view->settings.frame_rate_mode);
     scene_layout(&controller->scene, view, width, height);
 
     bool queue_changed = queue_needs_resnapshot(&controller->scene, view);

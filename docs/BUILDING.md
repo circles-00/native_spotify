@@ -34,7 +34,7 @@ The Linux ZIP is not an AppImage or a fully static bundle. It targets Ubuntu
 
 ```sh
 sudo apt-get install ca-certificates libwayland-client0 libwayland-cursor0 libxkbcommon0 \
-  libx11-6 libxext6 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
+  libx11-6 libxext6 libxrandr2 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
   libfontconfig1 libjpeg-turbo8 libpng16-16 libwebp7 libcurl4 libssl3 libglib2.0-0
 ```
 
@@ -73,7 +73,7 @@ On Debian/Ubuntu:
 
 ```sh
 sudo apt-get install build-essential cmake pkg-config libwayland-dev libxkbcommon-dev \
-  libx11-dev libxext-dev libcairo2-dev libpango1.0-dev libfontconfig1-dev \
+  libx11-dev libxext-dev libxrandr-dev libcairo2-dev libpango1.0-dev libfontconfig1-dev \
   libjpeg-dev libpng-dev libcurl4-openssl-dev libssl-dev libglib2.0-dev
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

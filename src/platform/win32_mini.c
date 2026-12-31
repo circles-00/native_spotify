@@ -78,6 +78,7 @@ LRESULT CALLBACK win32_mini_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         }
     }
     case WM_ERASEBKGND:
+        win32_erase_background(hwnd, (HDC)wparam);
         return 1;
     case WM_PAINT: {
         PAINTSTRUCT state;

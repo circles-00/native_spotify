@@ -429,6 +429,12 @@ void scene_activate_controls(Scene *scene, const View *view, HitId id) {
     case HIT_SETTING_LYRICS_HIDE_BAR:
         app_set_lyrics_hide_player_bar(!view->settings.lyrics_hide_player_bar);
         return;
+    case HIT_SETTING_FRAME_RATE_SMOOTH:
+        app_set_frame_rate_mode(FRAME_RATE_SMOOTH);
+        return;
+    case HIT_SETTING_FRAME_RATE_LOW_POWER:
+        app_set_frame_rate_mode(FRAME_RATE_LOW_POWER);
+        return;
     case HIT_SETTING_REGEN_MIXES:
         app_regenerate_home_suggestions(HOME_CACHE_MIXES);
         return;

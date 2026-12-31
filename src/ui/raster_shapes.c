@@ -17,21 +17,73 @@ void canvas_raster_round_rect(const RasterSurface *surface, Rect rect, float rad
     int top_y = raster_floor_int(ry - 0.5f);
     int bottom_y = raster_ceil_int(ry + rh + 0.5f);
     raster_clamp_bounds(surface, &left, &top_y, &right, &bottom_y);
+
+    if (left >= right || top_y >= bottom_y) {
+        return;
+    }
+
     float opacity = top == bottom && top >> 24 ? (float)(top >> 24) / 255.0f : 1.0f;
+    bool simple = surface->round_clip_depth == 0;
+    bool solid_opaque = simple && top == bottom && opacity >= 1.0f;
+    int outer_left = raster_ceil_int(shape.cx - shape.hx - shape.radius);
+    int outer_right = raster_floor_int(shape.cx + shape.hx + shape.radius);
+    int inner_left = raster_ceil_int(shape.cx - shape.hx);
+    int inner_right = raster_floor_int(shape.cx + shape.hx);
 
     for (int y = top_y; y < bottom_y; ++y) {
         float py = (float)y + 0.5f;
+        float dy = py > shape.cy ? py - shape.cy : shape.cy - py;
         float t = rh > 1.0f ? (py - ry) / rh : 0.0f;
         Color row_color = top == bottom ? top : color_mix(top, bottom, t);
         uint32_t red = (row_color >> 16) & 255;
         uint32_t green = (row_color >> 8) & 255;
         uint32_t blue = row_color & 255;
 
+        if (solid_opaque) {
+            int span_left = 0;
+            int span_right = 0;
+
+            if (dy + 0.5f <= shape.hy) {
+                span_left = outer_left > left ? outer_left : left;
+                span_right = outer_right < right ? outer_right : right;
+            } else if (dy + 0.5f <= shape.hy + shape.radius) {
+                span_left = inner_left > left ? inner_left : left;
+                span_right = inner_right < right ? inner_right : right;
+            }
+
+            uint32_t packed = (red << 16) | (green << 8) | blue;
+            uint32_t *row = surface->pixels + y * surface->width;
+
+            for (int x = span_left; x < span_right; ++x) {
+                row[x] = packed;
+            }
+        }
+
         for (int x = left; x < right; ++x) {
+            if (solid_opaque) {
+                bool covered = false;
+
+                if (dy + 0.5f <= shape.hy) {
+                    covered = x >= outer_left && x < outer_right;
+                } else if (dy + 0.5f <= shape.hy + shape.radius) {
+                    covered = x >= inner_left && x < inner_right;
+                }
+
+                if (covered) {
+                    continue;
+                }
+            }
+
             float px = (float)x + 0.5f;
-            float coverage = raster_masked_coverage(surface, &shape, px, py);
+            bool full = simple && raster_shape_full(&shape, px, py);
+            float coverage = full ? 1.0f : raster_masked_coverage(surface, &shape, px, py);
 
             if (coverage <= 0.0f) {
+                continue;
+            }
+
+            if (full && opacity >= 1.0f) {
+                surface->pixels[y * surface->width + x] = (red << 16) | (green << 8) | blue;
                 continue;
             }
 
@@ -106,6 +158,10 @@ void canvas_raster_path(const RasterSurface *surface, const Point *source, unsig
     int top = raster_floor_int(min_y - half - 1.5f);
     int bottom = raster_ceil_int(max_y + half + 1.5f);
     raster_clamp_bounds(surface, &left, &top, &right, &bottom);
+
+    if (left >= right || top >= bottom) {
+        return;
+    }
 
     uint32_t red = (value >> 16) & 255;
     uint32_t green = (value >> 8) & 255;
@@ -189,6 +245,10 @@ void canvas_raster_ellipse(const RasterSurface *surface, Rect rect, bool fill, f
     int top = raster_floor_int(cy - ry - half);
     int bottom = raster_ceil_int(cy + ry + half);
     raster_clamp_bounds(surface, &left, &top, &right, &bottom);
+
+    if (left >= right || top >= bottom) {
+        return;
+    }
 
     uint32_t red = (value >> 16) & 255;
     uint32_t green = (value >> 8) & 255;
